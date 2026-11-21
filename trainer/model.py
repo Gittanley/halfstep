@@ -19,6 +19,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from trainer.moe import MoEFFN
+
 
 @dataclass(frozen=True)
 class ModelCfg:
@@ -34,6 +36,9 @@ class ModelCfg:
     norm: str = "layer"       # layer | rms; RMSNorm drops the mean subtraction and its bias
     depth: int = 0            # 0 = layers; > layers reuses blocks cyclically at equal compute
     qk_norm: bool = False     # RMS-normalise q and k per head; bounds logits so a higher LR is safe
+    n_experts: int = 0        # 0 = dense MLP; >1 replaces it with top-k routed full-width experts
+    top_k: int = 2            # experts used per token (active params = top_k / n_experts of the FFN)
+    moe_aux: float = 0.01     # load-balance loss weight; 0 disables the router term
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -52,9 +57,13 @@ class Block(nn.Module):
         self.ln1, self.ln2 = norm(d), norm(d)
         self.qkv = nn.Linear(d, 3 * d, bias=False)
         self.proj = nn.Linear(d, d, bias=False)
-        self.w1 = nn.Linear(d, cfg.ffn, bias=False)
-        self.w2 = nn.Linear(cfg.ffn, d, bias=False)
+        if cfg.n_experts > 1:
+            self.moe = MoEFFN(d, cfg.ffn, cfg.n_experts, cfg.top_k)
+        else:
+            self.w1 = nn.Linear(d, cfg.ffn, bias=False)
+            self.w2 = nn.Linear(cfg.ffn, d, bias=False)
         self.qk_norm = cfg.qk_norm
+        self._aux = None      # router load-balance term, reset by every forward
         if cfg.qk_norm:
             self.qn, self.kn = nn.RMSNorm(hd), nn.RMSNorm(hd)
 
@@ -62,6 +71,19 @@ class Block(nn.Module):
         if self.checkpoint and self.training:
             return torch.utils.checkpoint.checkpoint(self._fwd, x, use_reentrant=False)
         return self._fwd(x)
+
+    def _mlp(self, x):
+        """Dense GELU FFN, or the routed experts when `n_experts > 1`.
+
+        The aux term accumulates on the model because the router's gradient has to reach the loss and
+        the block has one return value. Only training accumulates it, and every forward resets it.
+        """
+        if getattr(self, "moe", None) is None:
+            return self.w2(F.gelu(self.w1(x)))
+        out, aux = self.moe(x)
+        if self.training:
+            self._aux = aux if self._aux is None else self._aux + aux
+        return out
 
     def cached(self, x, past=None):
         """Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
@@ -88,7 +110,7 @@ class Block(nn.Module):
             y = F.scaled_dot_product_attention(q, k, v, is_causal=False)
         y = y.transpose(1, 2).reshape(B, T, D)
         x = x + self.proj(y)
-        x = x + self.w2(F.gelu(self.w1(self.ln2(x))))
+        x = x + self._mlp(self.ln2(x))
         return x, (k, v)
 
     def cached_static(self, x, kb, vb, offset):
@@ -117,7 +139,7 @@ class Block(nn.Module):
         y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow)
         y = y.transpose(1, 2).reshape(B, 1, D)
         x = x + self.proj(y)
-        x = x + self.w2(F.gelu(self.w1(self.ln2(x))))
+        x = x + self._mlp(self.ln2(x))
         return x
 
     def _fwd(self, x):
@@ -131,7 +153,7 @@ class Block(nn.Module):
         y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         y = y.transpose(1, 2).reshape(B, T, D)
         x = x + self.proj(y)
-        x = x + self.w2(F.gelu(self.w1(self.ln2(x))))
+        x = x + self._mlp(self.ln2(x))
         return x
 
 
@@ -153,6 +175,7 @@ class TinyLM(nn.Module):
                 self.off_w = nn.Parameter(torch.empty(cfg.n_pages, self.off_size, cfg.d))
         elif not cfg.tied:
             self.head = nn.Linear(cfg.d, cfg.vocab, bias=False)
+        self._aux = None
         self.apply(self._init)
         if cfg.n_pages:
             nn.init.normal_(self.page_w, std=0.02)
@@ -166,6 +189,7 @@ class TinyLM(nn.Module):
 
     def body(self, idx):
         B, T = idx.shape
+        self._aux = None      # one forward, one aux term: a stale value would double-count the router loss
         x = self.emb(idx) + self.pos(torch.arange(T, device=idx.device))[None]
         # depth sharing: fewer unique blocks applied more times. Compute is set by depth, parameters by
         # layers, so this is the only knob that moves params-per-quality at fixed FLOPs.
@@ -215,8 +239,15 @@ class TinyLM(nn.Module):
     def loss(self, out, targets):
         """The single loss path. Callers must not choose a loss for the head type themselves:
         pairing a flat cross entropy with a factorized head trains a different distribution
-        and raises nothing."""
-        return head_nll(out, targets, self.cfg)
+        and raises nothing.
+
+        The MoE load-balance term is added here, and only here, so a routed model cannot be trained
+        while silently skipping the router's own gradient.
+        """
+        nll = head_nll(out, targets, self.cfg)
+        if self._aux is not None and self.cfg.moe_aux:
+            nll = nll + self.cfg.moe_aux * self._aux
+        return nll
 
     def forward(self, idx):
         h = self.body(idx)

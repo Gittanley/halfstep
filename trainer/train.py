@@ -13,6 +13,7 @@ Resume:
 continues at the checkpointed step with the checkpointed data position and optimizer moments.
 """
 import argparse
+import dataclasses
 import time
 
 import torch
@@ -60,6 +61,23 @@ def _make_on_step(args, model, opt, ev, dev, train_cfg, source):
     return on_step
 
 
+def _add_model_flags(ap):
+    """Flags that change the model or its numerics, kept out of main() to stay readable."""
+    ap.add_argument("--experts", type=int, default=0,
+                    help="0 = dense MLP; N replaces the FFN with N full-width routed experts")
+    ap.add_argument("--top-k", type=int, default=2, help="experts per token when --experts > 1")
+    ap.add_argument("--amp", default="none", choices=["none", "fp16"],
+                    help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
+
+
+def _build_model(args, rung, dev):
+    """Rung config, with the FFN optionally replaced by routed experts."""
+    cfg = rung.model
+    if args.experts:
+        cfg = dataclasses.replace(cfg, n_experts=args.experts, top_k=args.top_k)
+    return TinyLM(cfg).to(dev)
+
+
 def _report(hist, dt, rung, dev):
     """Throughput, peak memory and the loss span, printed once per run."""
     done = len(hist)
@@ -101,8 +119,7 @@ def main(argv=None):
     ap.add_argument("--eval-batches", type=int, default=8)
     ap.add_argument("--compile", action="store_true",
                     help="torch.compile the training step: measured 1.155x here (needs triton on Windows)")
-    ap.add_argument("--amp", default="none", choices=["none", "fp16"],
-                    help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
+    _add_model_flags(ap)
     ap.set_defaults(deterministic=True)
     args = ap.parse_args(argv)
 
@@ -113,7 +130,7 @@ def main(argv=None):
     dev = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
     torch.manual_seed(0)
-    model = TinyLM(rung.model).to(dev)
+    model = _build_model(args, rung, dev)
     if args.qat != "none":
         print("qat: %s (%d linear layers)"
               % (args.qat, apply_qat(model, None if args.qat == "weights" else "token")))

@@ -315,5 +315,10 @@ Dead ends, do not retry:
   rate and there are no tensor cores. Capacity lever only; Kaggle T4 (fp16 TC) is the opposite case.
 - 1B BitNet-alike design is `docs/superpowers/specs/2026-11-21-1b-bitnet-kaggle-design.md`: dense 1B
   needs ~55 weeks of Kaggle quota, a 1B-total/180M-active MoE needs 1-3 weeks. Awaiting the pick.
+- MoE built in `trainer/moe.py` (6 tests) and measured in torch: 3.6-12x cost per active FLOP
+  (dense 10,249 tok/s vs 2,847 top-1, 839 top-2 at 96.8M total; 4,045 MiB = at the 4 GB cap).
+  Grouped-GEMM kernel is therefore a prerequisite for the sparse 1B, not an optimisation.
+- 1B path resumed: plan C approved (dense 300M first, grow by expert replication), corpus
+  FineWeb-Edu sample-10BT, objective = capability per parameter.
 - Generation today: 84-113 tok/s eager greedy, ~47 tok/s through `bench/generate.py` on CPU; the KV
   cache is exact but buys nothing on this card, and torch's CUDA-graph path is measured chaos.

@@ -264,27 +264,34 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:211  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:223  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (258 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
-  @dataclass(frozen=True) class ModelCfg  #:24  
-    def __post_init__(self)  #:38  
-  class Block(nn.Module)  #:45  
-    def __init__(self, cfg)  #:46  
-    def forward(self, x)  #:61  
-    def cached(self, x, past=None)  #:66  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:94  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:123  
-  class TinyLM(nn.Module)  #:138  
-    def __init__(self, cfg: ModelCfg)  #:139  
-    @staticmethod def _init(m)  #:163  
-    def body(self, idx)  #:167  
-    def head_weights(self)  #:176  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def forward_cached(self, idx, past=None, offset=0)  #:184  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:196  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:204  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:215  The single loss path. Callers must not choose a loss for the head type themselves:
-    def forward(self, idx)  #:221  
-  def head_nll(out, targets, cfg: ModelCfg)  #:236  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:257  
+# trainer/model.py (289 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+  @dataclass(frozen=True) class ModelCfg  #:26  
+    def __post_init__(self)  #:43  
+  class Block(nn.Module)  #:50  
+    def __init__(self, cfg)  #:51  
+    def forward(self, x)  #:70  
+    def _mlp(self, x)  #:75  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def cached(self, x, past=None)  #:88  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:116  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:145  
+  class TinyLM(nn.Module)  #:160  
+    def __init__(self, cfg: ModelCfg)  #:161  
+    @staticmethod def _init(m)  #:186  
+    def body(self, idx)  #:190  
+    def head_weights(self)  #:200  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def forward_cached(self, idx, past=None, offset=0)  #:208  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:220  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:228  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:239  The single loss path. Callers must not choose a loss for the head type themselves:
+    def forward(self, idx)  #:252  
+  def head_nll(out, targets, cfg: ModelCfg)  #:267  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:288  
+
+# trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
+  def _mlp(d, ffn)  #:17  
+  class MoEFFN(nn.Module)  #:21  Top-k routed FFN. Caller adds `cfg.moe_aux * aux` to the loss so the router stays balanced.
+    def __init__(self, d, ffn, n_experts, top_k=2, shared=True)  #:29  
+    def forward(self, x)  #:38  Returns (out, aux). aux is the Switch-style load-balance term, 1.0 when routing is uniform.
 
 # trainer/q158.py (123 lines) -- trainer/q158.py -- ternary (BitNet b1.58) 2-bit codec.
   CODES_PER_BYTE = ...  #:14
@@ -352,12 +359,14 @@ that needs the body.
     def set_state(self, state)  #:63  
   def as_source(data, seed=0)  #:67  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (159 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
-  def _build_eval(args, rung)  #:30  Fixed held-out batches, or None when eval is off.
-  def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:42  Per-step logging plus periodic held-out eval and checkpointing.
-  def _report(hist, dt, rung, dev)  #:63  Throughput, peak memory and the loss span, printed once per run.
-  def _compile(model, on)  #:75  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def main(argv=None)  #:81  
+# trainer/train.py (176 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+  def _build_eval(args, rung)  #:31  Fixed held-out batches, or None when eval is off.
+  def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:43  Per-step logging plus periodic held-out eval and checkpointing.
+  def _add_model_flags(ap)  #:64  Flags that change the model or its numerics, kept out of main() to stay readable.
+  def _build_model(args, rung, dev)  #:73  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev)  #:81  Throughput, peak memory and the loss span, printed once per run.
+  def _compile(model, on)  #:93  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def main(argv=None)  #:99  
 
 # bench/__init__.py (0 lines)
 
@@ -901,6 +910,14 @@ that needs the body.
   def test_tied_factorized_head_adds_only_the_page_table()  #:180  
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
+
+# tests/test_moe.py (82 lines)
+  def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  
+  def test_every_token_reaches_exactly_top_k_experts()  #:26  
+  def test_aux_loss_is_one_when_routing_is_uniform()  #:49  
+  def test_router_receives_gradient_through_the_model_loss()  #:58  
+  def test_aux_is_not_accumulated_across_forwards()  #:69  
+  def test_top_k_outside_range_is_refused()  #:80  
 
 # tests/test_pack.py (81 lines)
   ROOT = ...  #:13

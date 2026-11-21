@@ -1,6 +1,8 @@
 # 1B BitNet-alike English model, trained on Kaggle -- design (draft, awaiting pick)
 
-Status: proposal. Nothing built. The measured inputs are in `docs/MEASURED.md`; the numbers below
+Status: **C approved** (2026-11-21). Corpus: FineWeb-Edu sample-10BT (English, deduplicated,
+ODC-By) with WikiText-103 held out for the probe. Objective: **capability per parameter**, which is
+why sharing levers win ties over FLOP-saving levers. The measured inputs are in `docs/MEASURED.md`; the numbers below
 labelled **(measured)** come from this repo, **(est)** are arithmetic from known rates, and **(lit)**
 is literature range.
 
@@ -89,6 +91,25 @@ gives a shippable artifact early and the 1B path afterwards, with the same code.
 | 3. MoE-ify, 1B total / 180M active, 20-step dry run | Kaggle | 40 min | fits 16 GB, loss finite, MFU printed |
 | 4. Full B run, 2-4B tokens with resume | Kaggle | 1-3 weeks quota | beats dense 180M at equal tokens by 0.02 nats |
 | 5. Export + coherence + throughput table | local | 1 h | artifact size, tok/s, distinct-n |
+
+## Measured before any large run: torch MoE is not the sparse path (2026-11-21)
+
+The reference rung, 20 steps, same shards and seeds, `--experts N`:
+
+| arm | total params | tok/s | peak VRAM |
+|---|---:|---:|---:|
+| dense MLP | 29,639,680 | **10,249** | 1,962 MiB |
+| 4 experts, top-1 | 96,764,928 | 2,847 | 3,402 MiB |
+| 2 experts, top-2 | 63,202,304 | 2,172 | 3,638 MiB |
+| 4 experts, top-2 | 96,764,928 | **839** | **4,045 MiB (at the 4 GB cap)** |
+
+Per active FLOP, routed experts cost 3.6-12x more than dense in torch: a per-expert gather issues small
+matrix multiplies, and at 96.8M fp32 the optimizer state alone puts the run at the VRAM ceiling. So:
+
+1. **A grouped-GEMM kernel is a prerequisite** for stage 3-4 of this plan (2-4 sessions of CUDA work),
+   not an optimisation to add later.
+2. Local runs cannot host a 1B model at all, even sparsely: 96.8M fp32 already peaks at 4.0 GB.
+3. This does not change the compute arithmetic, which is what the C-vs-B decision rested on.
 
 ## Open choices for you
 

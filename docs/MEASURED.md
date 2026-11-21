@@ -6,6 +6,22 @@ and where a result was later corrected the correction is stated rather than the 
 Machine: GTX 1650 SUPER (TU116, cc 7.5, 20 SMs, no tensor cores, **4.00 GB** VRAM), Xeon E5-2620 v3.
 Host is shared and noisy, so ratios are gated ahead of absolute rates.
 
+## Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP
+
+Reference rung, 20 steps, identical shards and seeds, `--experts N` on the torch loop.
+
+| arm | total params | tok/s | peak VRAM |
+|---|---:|---:|---:|
+| dense MLP | 29,639,680 | 10,249 | 1,962 MiB |
+| 4 experts, top-1 | 96,764,928 | 2,847 | 3,402 MiB |
+| 2 experts, top-2 | 63,202,304 | 2,172 | 3,638 MiB |
+| 4 experts, top-2 | 96,764,928 | 839 | 4,045 MiB |
+
+Routing goes through a per-expert python gather, so each token's work becomes several small GEMMs, and
+the 96.8M arms sit at the 4 GB VRAM cap where allocation paging compounds it. Conclusion: a sparse 1B
+needs a grouped-GEMM kernel before it is worth measuring for quality; torch MoE cannot even be used as
+a proxy.
+
 ## fp16 autocast on the reference rung: a capacity lever, not a speed lever
 
 20 steps of the reference rung (batch 8 x 512), three repeats each, `--amp` flag, identical seeds and

@@ -58,40 +58,41 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Environment: how to work in this repo without being reminded  #:244
   Context budget: the repo does not fit in the window  #:271
 
-## NOTES.md (319 lines, 29.5 KB)
+## NOTES.md (324 lines, 29.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
 
-## docs/MEASURED.md (559 lines, 29.8 KB)
+## docs/MEASURED.md (575 lines, 30.5 KB)
   Measured results: the training stack  #:1
-  fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:9
-  1. Arithmetic ceilings  #:24
-  2. GEMMs in the integer stack  #:37
-  3. The reference run (the shipped model)  #:48
-  4. Configuration surface: exhausted  #:65
-  5. Training VRAM (`bench/ckpt_vram.py`)  #:88
-  6. Compression, measured as loss rather than as weight error (`bench/quant_eval_ref.py`)  #:103
-  7. Quality screens on the torch ladder  #:136
-  8. Method and capacity screens on smaller standard corpora  #:153
-  9. Bit-width frontier, host tax, and generation  #:214
-  Is it a transformer LM, and is the attention actually used?  #:256
-  10. Process rules this session added  #:278
-  11. Not measured, and open  #:288
-  12. Post-ladder method results  #:313
-  Optimisers  #:318
-  Weight reuse in depth (ModelCfg.depth)  #:335
-  Does shrinking the model save total time? Yes  #:342
-  Bit-width frontier (T1.1)  #:357
-  Depth sharing across horizons  #:362
-  Tokenizer vocabulary  #:368
-  Near-duplicate rate  #:394
-  Compressing the tables (the tied embedding is 66% of the file)  #:411
-  The quantiser grid bug and what it invalidated  #:429
-  Other arms measured this segment  #:445
-  Evaluation suite (`bench/eval_suite.py`)  #:454
-  Depth sharing at reference scale (TinyStories)  #:491
-  KV cache for generation: correct, and no speedup on this hardware  #:509
-  Attempts to make cached decoding faster: unstable, not a lever  #:534
+  Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
+  fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
+  1. Arithmetic ceilings  #:40
+  2. GEMMs in the integer stack  #:53
+  3. The reference run (the shipped model)  #:64
+  4. Configuration surface: exhausted  #:81
+  5. Training VRAM (`bench/ckpt_vram.py`)  #:104
+  6. Compression, measured as loss rather than as weight error (`bench/quant_eval_ref.py`)  #:119
+  7. Quality screens on the torch ladder  #:152
+  8. Method and capacity screens on smaller standard corpora  #:169
+  9. Bit-width frontier, host tax, and generation  #:230
+  Is it a transformer LM, and is the attention actually used?  #:272
+  10. Process rules this session added  #:294
+  11. Not measured, and open  #:304
+  12. Post-ladder method results  #:329
+  Optimisers  #:334
+  Weight reuse in depth (ModelCfg.depth)  #:351
+  Does shrinking the model save total time? Yes  #:358
+  Bit-width frontier (T1.1)  #:373
+  Depth sharing across horizons  #:378
+  Tokenizer vocabulary  #:384
+  Near-duplicate rate  #:410
+  Compressing the tables (the tied embedding is 66% of the file)  #:427
+  The quantiser grid bug and what it invalidated  #:445
+  Other arms measured this segment  #:461
+  Evaluation suite (`bench/eval_suite.py`)  #:470
+  Depth sharing at reference scale (TinyStories)  #:507
+  KV cache for generation: correct, and no speedup on this hardware  #:525
+  Attempts to make cached decoding faster: unstable, not a lever  #:550
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1
