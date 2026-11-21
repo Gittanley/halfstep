@@ -240,3 +240,27 @@ These recurred in one session each. Apply them before reporting any rate.
 - A metric must see a known positive before its null is believed (self-test on an edited copy).
 - One GPU job at a time; two trainers on one 4 GB card slow both 2-3x and the numbers look real.
 - Every performance claim needs its verification line in the same answer. No verification, no claim.
+
+## Environment: how to work in this repo without being reminded
+
+Tools, and when each is the right one:
+
+- `codemode` runs JavaScript that calls the other tools. Use it whenever a task needs more than two
+  independent tool calls: read ten files, grep five patterns, or apply the same fix across ten files
+  in one script. One call instead of ten, and the whole fix pass lands in a single turn. This is the
+  default for anything described as "at max speed", "the whole repo", or "all of them".
+- `bash` is Git Bash on Windows, so POSIX syntax and `/c/...` paths, but the user's own shell is
+  PowerShell and gets no backslash continuation. Grep and line counts are fastest here.
+- `read` before `edit`; `edit` needs exact current text, so never reconstruct it from memory.
+- Verifications belong in ONE bash call: `ruff check` then `pytest -q`, tailed. A claim of "fixed"
+  without that output in the same answer is not a claim.
+- Long jobs (a training arm, a sweep) go to a background shell writing a log, then one wait loop that
+  greps the log. Never poll one sleepy command per message.
+
+Facts about this machine that change what is safe: Windows WDDM on a 4 GB GTX 1650 SUPER (cc 7.5, no
+tensor cores), Python 3.14.8, torch 2.14.1+cu130, nvcc 13.4, MSVC 14.44, ruff, pytest, sentencepiece.
+`data/` is 4.2 GB and ignored; the shipped `.npz` artifacts and the tokenizers are tracked on purpose.
+CUDA work is one job at a time. `python -m kaggle quota` is a read-only CLI call, not a run.
+
+Default posture when the user has not asked for something new: finish the task in this turn, verify it
+in this turn, and report what was and was not checked. Do not ask permission for work already requested.
