@@ -393,14 +393,14 @@ that needs the body.
     def set_state(self, state)  #:63  
   def as_source(data, seed=0)  #:67  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (184 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (189 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:31  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:43  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:64  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:77  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev)  #:89  Throughput, peak memory and the loss span, printed once per run.
-  def _compile(model, on)  #:101  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def main(argv=None)  #:107  
+  def _build_model(args, rung, dev)  #:80  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev)  #:94  Throughput, peak memory and the loss span, printed once per run.
+  def _compile(model, on)  #:106  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def main(argv=None)  #:112  
 
 # bench/__init__.py (0 lines)
 
