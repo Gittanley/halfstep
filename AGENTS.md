@@ -229,3 +229,14 @@ These recurred in one session each. Apply them before reporting any rate.
   write_text that meets a non-ASCII character truncates the target file to zero bytes before it fails.
 - Rebuilding a doc from memory is only safe if the result is verified: after a destructive write, check
   the byte/line count and that the file still parses or lints.
+
+## Run discipline (rules the user set, persisted here so a compaction cannot lose them)
+
+- Do not start a run the user has not asked for. Say what it costs and wait for the word.
+- Quote the cost of a sweep in minutes BEFORE starting it, not after.
+- Dry-run any new arm for 20 steps before paying for the real horizon.
+- Check the expected effect size against the harness gate before launching an arm. A sweep that must
+  come back null is not measurement; when a knob measures below the gate twice, stop sweeping it.
+- A metric must see a known positive before its null is believed (self-test on an edited copy).
+- One GPU job at a time; two trainers on one 4 GB card slow both 2-3x and the numbers look real.
+- Every performance claim needs its verification line in the same answer. No verification, no claim.

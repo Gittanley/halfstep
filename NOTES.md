@@ -293,3 +293,21 @@ Dead ends, do not retry:
 - Long prose: 512 native is coherent (383 words, distinct-5gram 0.847, worst 5-gram x4). Windowed 1024 0.824;
   2048 0.564; 4096 0.279 with a 5-gram 23 times. The tail stays grammatical - what collapses is VARIETY (same
   Lily opening template), not the decoder. Files logs/prose_2048.txt and logs/prose_512.txt.
+
+## Session state (written 2026-11-21, so a compaction cannot lose it)
+
+- Repo is now under git: `eb5b095` initial import + audit fixes, `56d6024` deleted two superseded
+  export scripts, `a253a51` retrieval guard test. 200 tests pass, ruff clean. Tree clean.
+- Audit is `docs/AUDIT.md`, 15 of 17 findings fixed. Open: #6 (nothing stops two GPU jobs from
+  sharing the card) and #10 (the transformer body exists three times in `trainer/model.py`).
+- Audit fixes worth remembering: accumulation now divides by the chunk count it takes (it silently
+  mis-scaled loss by chunks/accum before), `load_ckpt` uses `weights_only=True`, shipped-path asserts
+  became raises, `codes_agreement` and `eval_set` are gone, retrieval no longer truncates its fact.
+- Pending decision, not started: retrain the reference rung with `loop4` (4 unique blocks, depth 8,
+  -42.5% block params for +0.0191 nats, 11% faster steps) to ship ~6.6 MiB instead of 8.86 MiB.
+  12 h local for a full epoch; Kaggle's GPU is dead for this account, so local or nothing.
+- Deferred, costed, unstarted: fused decode/training kernel (6-12 sessions, the only real speed
+  lever left), MTP heads, kv quantisation, max-autotune (+5%), chunked cross-entropy, doc-length
+  filtering, a second TinyStories epoch (~0.01 nats for 12 h).
+- Generation today: 84-113 tok/s eager greedy, ~47 tok/s through `bench/generate.py` on CPU; the KV
+  cache is exact but buys nothing on this card, and torch's CUDA-graph path is measured chaos.
