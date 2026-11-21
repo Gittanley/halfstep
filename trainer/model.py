@@ -41,6 +41,7 @@ class ModelCfg:
     moe_aux: float = 0.01     # load-balance loss weight; 0 disables the router term
     int_gemm: bool = False    # block projections through the dp4a kernels instead of fp32 cuBLAS
     int_dw: bool = False      # weight gradients integer too (per-tensor int8 scales)
+    int_head: bool = False    # the tied head GEMM through the dp4a kernels (ternary, not int8)
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -271,6 +272,20 @@ class TinyLM(nn.Module):
             nll = nll + self.cfg.moe_aux * self._aux
         return nll
 
+    def _head(self, h, m):
+        """Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`."""
+        if not (self.cfg.int_gemm and self.cfg.int_head) or not h.is_cuda:
+            return F.linear(h, m)
+        from trainer.inttorch import int_linear, pack_all  # noqa: PLC0415
+
+        cache = getattr(self, "_head_pack", None)
+        if cache is None or cache[0] is not m or cache[1] != m._version:
+            cache = (m, m._version, *pack_all(m))
+            self._head_pack = cache
+        # the head's dlogits are ~1e-4 each (8192-way softmax), so a per-tensor int8 scale
+        # annihilates almost all of them: measured val 20.2 after 700 steps. fp32 dW here.
+        return int_linear(h, m, False, cache[2:])
+
     def forward(self, idx):
         h = self.body(idx)
         if self.cfg.n_pages:
@@ -283,7 +298,7 @@ class TinyLM(nn.Module):
                  if self.cfg.tied else self.off_w)
             off = torch.einsum("btd,pod->btpo", h, w)
             return page, off
-        return F.linear(h, self.head_weights())
+        return self._head(h, self.head_weights())
 
 
 def head_nll(out, targets, cfg: ModelCfg):

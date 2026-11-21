@@ -95,6 +95,11 @@ def lib():
     d.intgemm_dw_dev.restype = ctypes.c_int
     d.intqacts_dev.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_int, ctypes.c_int]
     d.intqacts_dev.restype = ctypes.c_int
+    for _n, _a in (("intqmax_dev", [ctypes.c_void_p] * 3 + [ctypes.c_int] * 2),
+                   ("intqfixed_dev", [ctypes.c_void_p] * 4 + [ctypes.c_int] * 2)):
+        _f = getattr(d, _n)
+        _f.argtypes = _a
+        _f.restype = ctypes.c_int
     d.intgemm_bench_pair.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                     ctypes.c_int, ctypes.c_int, f32p]
     d.intgemm_bench_pair.restype = ctypes.c_int

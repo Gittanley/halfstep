@@ -704,3 +704,37 @@ Quality, `bench/method_screen.py` micro rung, wt2, 700 steps, 3 paired seeds, ga
 **The +1.44-nat integer-wgrad gap does not reproduce on the real model.** It was measured on the
 standalone device MLP, which had its own optimiser, schedule and per-tensor scaling; on the actual
 transformer, integer dW is inside noise. That rejection should not be quoted again.
+
+### The integer quantiser and the tied head (stage C, continued)
+
+Two bugs found by running, both in the translation layer rather than the kernels. First, quantising
+each row with its own scale and then multiplying the wgrad result back by the TENSOR maximum
+reweights every row by the ratio of its maximum to the global one: measured +0.5 nats on wt2, and the
+first screen read it as "integer dW is unstable". The fix is two kernels, `intqmax_dev` then
+`intqfixed_dev`, so the codes and the scale are the same object; `quantize_acts_t` keeps the per-row
+kernel because the forward and dX GEMMs can use a per-row scale. Second, the head's dlogits are about
+1e-4 each (8192-way softmax over a batch), so a per-tensor int8 scale annihilates nearly all of them:
+integer head dW reached val 20.2 in 700 steps. The head therefore keeps an fp32 dW.
+
+Reference rung, 20 steps, batch 8x512, clean GPU:
+
+| arm | ms/step | tok/s | vs base |
+|---|---:|---:|---:|
+| base (fp32 cuBLAS) | 397.5 | 10,304 | 1.00x |
+| int_gemm + int_dw | 324.0 | 12,641 | 1.23x |
+| + int_head | **304.3** | **13,461** | **1.31x** |
+
+Quality, `bench/method_screen.py` micro rung, wt2, 700 steps, 3 paired seeds, gate 0.2 nats:
+
+| arm | mean val | paired vs base |
+|---|---:|---|
+| base | 5.5261 | - |
+| int_dw | 5.5274 | +0.0013 (sd 0.0367) |
+| int_head | 5.9526 | **+0.4265** (sd 0.3311, se 0.1911) |
+
+**`int_head` is rejected.** The +0.43 nats are not the integer arithmetic: the shipped head is int8
+and costs 0.0001. They are the ternary codebook, which is the only codebook these kernels accept, so
+the head GEMMs need an int8 weight kernel before that 20 ms is worth taking. `int_dw` is a null.
+
+Also measured the same day: at contention the base step measured 953 ms instead of 397 ms (a game
+holding the GPU), so a timing is only quoted when `nvidia-smi` shows the card idle.

@@ -112,6 +112,63 @@ EXPORT int intgemm_dx(const signed char *h_do, const unsigned char *h_codes_t,
     return 0;
 }
 
+// Per-tensor quantisation for the wgrad GEMM, which sums over tokens so a per-row scale cannot be
+// factored out. Two launches: max first, then quantise with the SAME scale. Mixing a per-row code
+// with a per-tensor scale (the first version of this) reweights rows by up to the ratio of their
+// maxima: measured +0.5 nats on the real model.
+__global__ void qmax_rows_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+                                 float * __restrict__ s_max, int M, int N)
+{
+    __shared__ float warp_max[32];
+    const int row = blockIdx.x;
+    const float *xr = x + (size_t)row * N;
+    float mx = 0.f;
+    for (int i = threadIdx.x; i < N; i += blockDim.x)
+        mx = fmaxf(mx, fabsf(xr[i] * (gamma ? gamma[i] : 1.f)));
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1)
+        mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, off));
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    if (lane == 0) warp_max[warp] = mx;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float m = 0.f;
+        const int nw = (blockDim.x + 31) >> 5;
+        for (int w = 0; w < nw; w++) m = fmaxf(m, warp_max[w]);
+        atomicMax((int *)s_max, __float_as_int(m > 0.f ? m / 127.f : 1.f));
+    }
+}
+
+__global__ void qfixed_kernel(const float * __restrict__ x, const float * __restrict__ d_scale,
+                              signed char * __restrict__ q, float * __restrict__ s, int M, int N)
+{
+    const float scale = *d_scale;
+    const float inv = scale > 0.f ? 1.f / scale : 0.f;
+    const int row = blockIdx.x;
+    const float *xr = x + (size_t)row * N;
+    if (threadIdx.x == 0) s[row] = scale;
+    for (int i = threadIdx.x; i < N; i += blockDim.x) {
+        int iv = __float2int_rn(xr[i] * inv);
+        iv = iv > 127 ? 127 : (iv < -127 ? -127 : iv);
+        q[(size_t)row * N + i] = (signed char)iv;
+    }
+}
+
+EXPORT int intqmax_dev(const float *d_x, const float *d_gamma, float *d_s_max, int M, int N)
+{
+    if (M <= 0 || N <= 0 || !d_x || !d_s_max) return 1;
+    qmax_rows_kernel<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
+}
+
+EXPORT int intqfixed_dev(const float *d_x, const float *d_scale, signed char *d_q, float *d_s,
+                         int M, int N)
+{
+    if (M <= 0 || N <= 0 || !d_x || !d_q || !d_scale) return 1;
+    qfixed_kernel<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
+}
+
 // One kernel for "quantise a 2-D float tensor to int8, per-row absmax, optionally times gamma".
 // This is the translation layer the integer GEMM needs at every boundary. Doing it with torch
 // elementwise ops cost 183 ms of a 376 ms step (profiled: 963 + 4x480 elementwise launches plus

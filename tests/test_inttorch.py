@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from trainer import q158
-from trainer.inttorch import int_linear, pack_t, quantize_acts_t, ternary_t
+from trainer.inttorch import int_linear, pack_t, quantize_acts_t, quantize_tensor_t, ternary_t
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 
@@ -86,3 +86,16 @@ def test_dw_is_the_exact_fp32_matmul():
     want = dy.t() @ x
     rel = (w.grad - want).abs().max() / want.abs().max()
     assert rel < 1e-6, "relative error %.3e" % rel
+
+
+@cuda
+def test_tensor_quantiser_writes_codes_with_one_scale():
+    """The wgrad GEMM factors ONE scale out of a sum over tokens. Codes written with per-row scales
+    and then multiplied back by the tensor maximum reweight every row by its own maximum; that
+    cost +0.5 nats on wt2 before it was found."""
+    torch.manual_seed(0)
+    x = torch.randn(64, 512, device="cuda") * torch.linspace(1.0, 8.0, 64, device="cuda")[:, None]
+    q, s = quantize_tensor_t(x)
+    want = (x / s).round().clamp_(-127, 127)
+    assert float((q.float() - want).abs().max()) == 0.0
+    assert abs(s - float(x.abs().max()) / 127.0) < 1e-6

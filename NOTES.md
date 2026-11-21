@@ -350,3 +350,9 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   G-MAC in 66.8 ms = 4.6 T-MAC/s. Step is now attention 57 + head sgemm 38 + glue/optimiser.
   Quality micro n=3: int +0.0060, int_dw -0.0431 (gate 0.2) -> +1.44 nats does NOT reproduce.
   Next levers: integer tied head (~32 ms), attention (57 ms).
+
+- Quantiser bug: per-row codes x per-tensor scale = +0.5 nats. Fixed with intqmax_dev + intqfixed_dev
+  (one scale for both). int_dw now +0.0013 (null).
+- int_head: 1.31x (304.3 ms) but +0.4265 nats on micro -> REJECTED. Cause is the ternary codebook,
+  not integer arithmetic. Next lever there = int8 weight kernel for the head (~30 min, ~0.0001 cost).
+- Timing only counts when nvidia-smi is idle: a game on the card gave 953 ms for the same step.

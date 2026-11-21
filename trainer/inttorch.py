@@ -62,9 +62,23 @@ def quantize_acts_t(x, gamma=None):
 
 
 def quantize_tensor_t(x):
-    """Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale."""
-    q, s = quantize_acts_t(x)
-    return q, float(s.max())
+    """Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale.
+
+    Codes are written with that same single scale. Quantising per row and then scaling by the
+    tensor maximum reweights rows by their own maxima, which measured +0.5 nats on wt2.
+    """
+    if not x.is_cuda:
+        scale = x.abs().max().clamp_min(1e-12) / 127.0
+        return torch.round(x / scale).clamp_(-127, 127).to(torch.int8).contiguous(), float(scale)
+    d = defs_for_torch()
+    x = x.contiguous()
+    T, K = x.shape
+    smax = torch.zeros(1, device=x.device, dtype=torch.float32)
+    _check(d.intqmax_dev(_ptr(x), None, _ptr(smax), T, K), "intqmax_dev")
+    q = torch.empty(T, K, device=x.device, dtype=torch.int8)
+    s = torch.empty(T, device=x.device, dtype=torch.float32)
+    _check(d.intqfixed_dev(_ptr(x), _ptr(smax), _ptr(q), _ptr(s), T, K), "intqfixed_dev")
+    return q, float(smax)
 
 
 def ternary_t(w):

@@ -33,6 +33,7 @@ ARMS = {
     # integer GEMM path in torch: forward and dX integer, then dW integer as well
     "int": {"int_gemm": True},
     "int_dw": {"int_gemm": True, "int_dw": True},
+    "int_head": {"int_gemm": True, "int_dw": True, "int_head": True},
     "muon": "muon",
     "muon_lr10": "muon_lr10",
     # eval protocol matched to the small rung so losses are comparable across rungs
