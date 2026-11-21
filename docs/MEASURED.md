@@ -600,3 +600,43 @@ warm-up, which is what the spread is.
 Verdict: keep the cache for correctness (it is exact) and for batched or quantised kv later, but treat decode
 speed as unpaved in torch. The reliable lever is a hand-written decode loop with fixed buffers, which is the
 same body of work as the fused kernel.
+
+### Integer GEMM at the step's real shapes (CUDA transformer, stage A)
+
+The step profile is 87% fp32 SGEMM (`volta_sgemm_32x128`), 13% mem-efficient attention, 4.4%
+elementwise, so any speed work here is a statement about GEMM. The headline 4.13 T-MAC/s was measured
+on one large square shape; a GEMM's rate is a function of K, and the model multiplies with K=512. These
+are device-resident, median of 5, T = 4096 tokens (`bench/fwd_shape.cu`, `bench/dx_shape.cu`,
+`bench/dw_shape.cu`):
+
+| operation | shape N x K | integer ms | integer T-MAC/s | torch fp32 ms | torch T-MAC/s | speedup |
+|---|---|---:|---:|---:|---:|---:|
+| forward proj | 512 x 512 | 0.268 | 4.00 | 1.08 | 0.99 | 4.0x |
+| forward qkv | 512 x 1536 | 0.702 | 4.59 | 3.20 | 1.01 | 4.6x |
+| forward w1 | 512 x 2048 | 0.922 | 4.66 | 4.08 | 1.05 | 4.4x |
+| forward w2 | 2048 x 512 | 0.922 | 4.66 | 3.48 | 1.23 | 3.8x |
+| forward total | | **2.82** | 4.5 | **11.84** | 1.04 | **4.2x** |
+| dX proj | 512 x 512 | 0.281 | 3.83 | | | |
+| dX qkv | 512 x 1536 | 0.715 | 4.50 | | | |
+| dX w1 | 512 x 2048 | 0.991 | 4.33 | | | |
+| dX w2 | 2048 x 512 | 1.010 | 4.25 | | | |
+| dX total | | **3.00** | 4.2 | | | |
+| dW fp32 (v2 kernel) | any | 13.52 | 0.77-0.99 | ~11.8 | ~1.0 | 0.9x |
+
+So at the shapes the model actually uses the integer path is **4.2x the forward and 4.2x the
+activation gradient**, and its own fp32 weight-gradient kernel is no faster than torch's. Per-layer
+torch GEMM is 35.4 ms (three matmuls); the hybrid (integer forward, integer dX, torch dW) is 17.6 ms,
+a 2.0x GEMM speedup, and an all-integer dW at the measured 3.4 T-MAC/s would make it 10.1 ms, 3.5x.
+
+An earlier reading of 0.12-0.55 T-MAC/s came from `trainer/intops.bench_pair` and from the host-copy
+wrappers: those numbers include host-to-device transfers per call, which at 1 G-MAC per layer dominate
+the kernel. The device-resident numbers above are the ones that matter for an integrated step.
+
+Integration overheads, measured on the same shapes: per-token activation quantisation 0.58 ms per
+4096x512 tensor, ternary repack 0.80 ms per 2048x512 weight, dequantisation is inside the kernel
+epilogue. About 11 ms per step across the layers, against a 155 ms projected GEMM time.
+
+Projected step: 430 ms of GEMM drops to ~155 ms, attention stays 47 ms fp32, elementwise 15 ms,
+optimiser 16 ms, quantisation ~11 ms, so ~250 ms against 470, about **1.85x**, or 9.5k -> 17k tok/s.
+That projection is a gate, not a result: it is only real once the autograd wiring is in and a step is
+timed end to end.

@@ -333,3 +333,10 @@ Startup is ~5 s, import torch 3.2 s of it.
 Optimiser step is 16.0 ms of a 470 ms step = 4.3% (the 39.7 ms I first saw was the cold first step
 allocating state). Compiled opt.step 5.15 ms but 230 s of inductor warmup per run: break-even ~21k
 steps, so --fused-opt was written, measured and removed. fwd+bwd = 430 ms = the whole step.
+CUDA transformer, stage A (shape rates, device-resident, T=4096): int forward 4.0-4.66 T-MAC/s =
+2.82 ms per layer-set vs torch fp32 11.84 ms => 4.2x. int dX 3.00 ms vs ~11.8 => 4.2x. Our fp32 dW
+kernel 13.52 ms is SLOWER than torch (~11.8), keep torch dW. Hybrid per layer 17.6 vs 35.4 => 2.0x.
+Overheads: q_acts 0.58 ms/4096x512, pack 0.80 ms/2048x512, ~11 ms per step total. Projected step
+~250 ms vs 470 => 1.85x. bins: bench/fwd_shape.cu, dx_shape.cu, dw_shape.cu.
+Trap: intops.forward/bench_pair numbers include per-call H2D, which dominates at 1 G-MAC per layer.
+Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
