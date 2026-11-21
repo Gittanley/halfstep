@@ -259,25 +259,25 @@ that needs the body.
   _CODE_VALUE = ...  #:204
   def unpack_codes(codes, K)  #:207  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
 
-# trainer/inttorch.py (221 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
+# trainer/inttorch.py (227 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
   CODES_PER_BYTE = ...  #:23
   def _ptr(t)  #:26  
   def defs_for_torch()  #:30  Declare the device-pointer entry points on the loaded DLL (idempotent).
   def quantize_acts_t(x, gamma=None)  #:42  (T,K) float -> (int8 (T,K), float32 (T,)) per-row absmax, optionally folding gamma in.
   def quantize_tensor_t(x)  #:66  Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale.
   def ternary_t(w)  #:86  (N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
-  def pack_t(codes)  #:93  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
-  def _check(rc, what)  #:102  
-  class _IntLinear(torch.autograd.Function)  #:108  y = x @ (codes * gamma).T with integer forward and integer dX; dW integer or fp32.
-    @staticmethod def forward(ctx, x, w, dw_int, packed)  #:112  
-    @staticmethod def backward(ctx, dy)  #:129  
-  def int8_t(w)  #:152  (N,K) float master -> (codes int8 in [-127,127], gamma (N,)) per-row absmax scale.
-  class _IntLinear8(torch.autograd.Function)  #:162  y = x @ (codes8 * gamma).T, integer forward and integer dX, fp32 dW.
-    @staticmethod def forward(ctx, x, w, packed): # noqa: ARG004 (w is carried for symmetry with apply)  #:166  
-    @staticmethod def backward(ctx, dy)  #:185  
-  def int_linear8(x, w, packed=None)  #:200  Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW.
-  def pack_all(w)  #:209  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
-  def int_linear(x, w, dw_int=False, packed=None)  #:215  Drop-in for F.linear(x, w) with the integer forward/backward split.
+  def pack_t(codes)  #:98  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
+  def _check(rc, what)  #:107  
+  class _IntLinear(torch.autograd.Function)  #:113  y = x @ (codes * gamma).T with integer forward and integer dX; dW integer or fp32.
+    @staticmethod def forward(ctx, x, w, dw_int, packed)  #:117  
+    @staticmethod def backward(ctx, dy)  #:134  
+  def int8_t(w)  #:157  (N,K) float master -> (codes int8 in [-127,127], gamma (N,)) per-row absmax scale.
+  class _IntLinear8(torch.autograd.Function)  #:168  y = x @ (codes8 * gamma).T, integer forward and integer dX, fp32 dW.
+    @staticmethod def forward(ctx, x, w, packed): # noqa: ARG004 (w is carried for symmetry with apply)  #:172  
+    @staticmethod def backward(ctx, dy)  #:191  
+  def int_linear8(x, w, packed=None)  #:206  Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW.
+  def pack_all(w)  #:215  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
+  def int_linear(x, w, dw_int=False, packed=None)  #:221  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
 # trainer/loop.py (253 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:28  
@@ -945,7 +945,7 @@ that needs the body.
   def test_shape_mismatch_is_caught_before_the_call()  #:83  
   def test_float_wgrad_kernel_matches_and_runs_on_two_streams()  #:92  
 
-# tests/test_inttorch.py (130 lines)
+# tests/test_inttorch.py (149 lines)
   def test_pack_matches_the_numpy_packer()  #:13  
   def test_ternary_matches_the_numpy_quantiser()  #:19  
   def test_activation_quantiser_round_trips_within_a_code()  #:28  
@@ -956,6 +956,7 @@ that needs the body.
   @cuda def test_tensor_quantiser_writes_codes_with_one_scale()  #:93  
   @cuda def test_int8_forward_matches_the_quantised_fp32_matmul()  #:106  
   @cuda def test_int8_dx_matches_the_quantised_fp32_gradient()  #:119  
+  @cuda def test_integer_path_survives_gradient_checkpointing()  #:134  
 
 # tests/test_kv_cache.py (43 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  

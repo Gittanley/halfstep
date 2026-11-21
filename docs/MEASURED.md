@@ -769,3 +769,48 @@ Quality, micro rung, wt2, 700 steps, 3 seeds, gate 0.2 nats:
 Per seed the int8 head is -0.22, +0.23, +0.23; the mean is inside the gate but the spread means this
 is a null at n=3, not a demonstrated win or loss. It is kept as `ModelCfg.int_head`, off by default,
 and needs a longer-horizon screen before a shipping run adopts it.
+
+## Attention is already causal, and the integer pipe cannot help it
+
+`F.scaled_dot_product_attention` at (8, 8, 512, 64), forward and backward, on this box:
+
+| is_causal | ms |
+|---|---:|
+| True | 8.55 |
+| False | 13.79 |
+
+So the causal triangle is already skipped and attention's 57 ms per step is about 26 G-MAC at
+0.45 T-MAC/s against the 0.94 T-MAC/s fp32 SGEMM ceiling. Per head the tiles are 512x512x64, which
+is 16.8 M-MAC, and the int8 pipe measured 4.6 T-MAC/s only on 25x larger GEMMs, so a per-head
+integer attention would spend its gain on 64 small launches. The remaining 2x on attention needs a
+hand-written flash-style fp32 backward, which is the deferred fused-step item.
+
+## Batch 32 with gradient checkpointing: 16,527 tok/s
+
+Integer path (`int_gemm` + `int_dw` + `int_head`), reference rung, 6 steps after 2 warmup:
+
+| batch | checkpoint | ms/step | tok/s | peak MiB |
+|---:|---|---:|---:|---:|
+| 8 | off | 269.4 | 15,203 | 1,946 |
+| 12 | on | 429.4 | 14,308 | 1,282 |
+| 16 | off | 701.6 | 11,676 | 3,501 (thrashes) |
+| 16 | on | 525.8 | 15,580 | 1,579 |
+| 24 | off | 1,663.2 | 7,388 | 5,055 (thrashes) |
+| 24 | on | 752.5 | 16,329 | 2,170 |
+| 32 | on | **991.3** | **16,527** | 2,761 |
+| 40 | on | 1,713.9 | 11,949 | 3,353 |
+
+Batch 32 with checkpointing is the best measured throughput, 1.48x the fp32 batch-8 baseline
+(11,194 tok/s) and 1.09x the integer path at batch 8, at 2,761 MiB with headroom. Without
+checkpointing the same batches thrash: the recompute cost is what buys the memory, and past batch
+32 the step time stops paying for the extra tokens. Batch size also changes the optimisation
+problem, so this is a throughput result and a separate quality arm.
+
+## A packing bug that only gradient checkpointing exposed
+
+`torch.utils.checkpoint` raised `A different number of tensors was saved during the original
+forward and recomputation. Number of tensors saved during forward: 46 / during recomputation: 26`.
+`ternary_t` and `int8_t` ran the pack with grad enabled, so the first forward left autograd nodes
+behind that the recompute did not recreate once the pack cache existed. Both now pack inside
+`torch.no_grad()`; `test_integer_path_survives_gradient_checkpointing` covers it.
+

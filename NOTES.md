@@ -360,3 +360,14 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
 - int8 head kernels (dp4a_gemm8, dp4a_dx8): step 267.0 ms, 1.37x, 15,340 tok/s. Quality micro n=3
   +0.0825 (se 0.15, per-seed -0.22/+0.23/+0.23) -> null inside the 0.2 gate. Not default until a
   longer horizon confirms. dX needs the weight TRANSPOSED (K,N): (N,K) gave 1.51 rel error.
+
+## 2026-11-21 perf, continued
+- SDPA fwd+bwd (8,8,512,64) causal 8.55 ms vs 13.79 non-causal: causal skipping already happens.
+  Attention 57 ms/step is 26 G-MAC at 0.45 T-MAC/s vs 0.94 SGEMM ceiling. Per-head tiles are too
+  small for int8 gains (64 launches of 16.8 M-MAC). Only a hand-written flash backward takes it.
+- Batch sweep, int path + checkpoint: batch 8 off 269.4 ms / 15,203 tok/s / 1,946 MiB; 24 on 752.5 /
+  16,329 / 2,170; **32 on 991.3 / 16,527 / 2,761**; 40 on 1,713.9 / 11,949. 16 or 24 with ckpt off
+  thrash (3,501 and 5,055 MiB). Best = batch 32 + checkpointing, 1.48x the fp32 batch-8 baseline.
+- Bug: packing ran with grad enabled -> CheckpointError 46 vs 26 tensors; fixed with no_grad in
+  ternary_t/int8_t, test added.
+

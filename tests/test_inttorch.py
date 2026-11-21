@@ -128,3 +128,22 @@ def test_int8_dx_matches_the_quantised_fp32_gradient():
     want = dy @ wt
     rel = (x.grad - want).abs().max() / want.abs().max()
     assert rel < 0.03, "relative error %.4f" % rel
+
+
+@cuda
+def test_integer_path_survives_gradient_checkpointing():
+    """Packing builds autograd nodes if it runs with grad enabled, and then a checkpointed
+    recompute saves a different number of tensors than the forward did (CheckpointError)."""
+    from trainer.configs import get
+    from trainer.loop import TrainCfg, train_step
+    from trainer.model import TinyLM
+
+    base = get("tiny").model
+    cfg = type(base)(**{**base.__dict__, "checkpoint": True, "int_gemm": True, "int_dw": True})
+    torch.manual_seed(0)
+    m = TinyLM(cfg).cuda()
+    opt = torch.optim.AdamW(m.parameters(), lr=1e-3)
+    ids = torch.randint(0, cfg.vocab, (2, 128), device="cuda")
+    tc = TrainCfg(batch_size=2, seq_len=128, lr=1e-3, total_steps=10)
+    out = train_step(m, opt, (ids, ids), tc, None)
+    assert torch.isfinite(torch.tensor(out["loss"])).item()

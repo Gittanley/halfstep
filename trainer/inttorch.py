@@ -84,10 +84,15 @@ def quantize_tensor_t(x):
 
 
 def ternary_t(w):
-    """(N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale."""
-    gamma = w.abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
-    codes = torch.round(w / gamma).clamp_(-1, 1).to(torch.int8)
-    return codes, gamma.reshape(-1).contiguous()
+    """(N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
+
+    Packing is not differentiable, and running it with grad enabled left autograd nodes behind that
+    made a gradient-checkpointed recompute save a different number of tensors than the forward did.
+    """
+    with torch.no_grad():
+        gamma = w.abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
+        codes = torch.round(w / gamma).clamp_(-1, 1).to(torch.int8)
+        return codes, gamma.reshape(-1).contiguous()
 
 
 def pack_t(codes):
@@ -154,9 +159,10 @@ def int8_t(w):
 
     This is the codebook the shipped embedding and position tables use; the blocks are ternary.
     """
-    gamma = (w.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / 127.0)
-    codes = torch.round(w / gamma).clamp_(-127, 127).to(torch.int8).contiguous()
-    return codes, gamma.reshape(-1).contiguous()
+    with torch.no_grad():
+        gamma = (w.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / 127.0)
+        codes = torch.round(w / gamma).clamp_(-127, 127).to(torch.int8).contiguous()
+        return codes, gamma.reshape(-1).contiguous()
 
 
 class _IntLinear8(torch.autograd.Function):
