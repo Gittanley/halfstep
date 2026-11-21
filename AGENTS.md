@@ -245,10 +245,13 @@ These recurred in one session each. Apply them before reporting any rate.
 
 Tools, and when each is the right one:
 
-- `codemode` runs JavaScript that calls the other tools. Use it whenever a task needs more than two
-  independent tool calls: read ten files, grep five patterns, or apply the same fix across ten files
-  in one script. One call instead of ten, and the whole fix pass lands in a single turn. This is the
-  default for anything described as "at max speed", "the whole repo", or "all of them".
+- `codemode` is the DEFAULT, not the exception: batch every independent read, grep, edit and check
+  into one script, on every task, and assume "at max speed" unless told otherwise. A single tool call
+  is only right when it needs the previous call's output to decide what to do next. Sequencing that
+  could have been batched is wasted wall-clock, not care.
+- The ONE thing never batched is GPU work: training arms, microbenchmarks and sweeps run one at a
+  time, because two on this 4 GB card slow both 2-3x and the numbers still look plausible (trap 23).
+  Batch the setup, serialize the GPU. Ten kernels in parallel is the bug, not the speed.
 - `bash` is Git Bash on Windows, so POSIX syntax and `/c/...` paths, but the user's own shell is
   PowerShell and gets no backslash continuation. Grep and line counts are fastest here.
 - `read` before `edit`; `edit` needs exact current text, so never reconstruct it from memory.
