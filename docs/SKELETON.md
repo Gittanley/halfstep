@@ -5,6 +5,16 @@ Signatures and docstring first lines only, with `#:line` for a jump. Bodies, imp
 comments are omitted on purpose: read the file only when the skeleton answers a question
 that needs the body.
 
+# trainer/attn_flash.py (76 lines) -- Forward of the hand-written fused causal attention, checked against torch's SDPA.
+  _LIB = ...  #:12
+  def _lib()  #:15  Load trainer/csrc/attn_flash.dll once.
+  def _ptr(t)  #:32  
+  def attn_forward(q, k, v, causal=True)  #:36  q, k, v: (B, H, T, 64) fp32 CUDA -> (out, lse). Causal only.
+  class _Attn(torch.autograd.Function): @staticmethod  #:54  
+    @staticmethod def forward(ctx, q, k, v)  #:56  
+    @staticmethod def backward(ctx, do)  #:62  
+  def attn(q, k, v)  #:74  Autograd wrapper: fused forward, torch backward for now.
+
 # trainer/configs.py (69 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
   @dataclass(frozen=True) class Rung  #:21  
   def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:29  
@@ -32,6 +42,11 @@ that needs the body.
   def epoch_hours(cfg=None, dW_engine="dp4a", corpus=CORPUS, dedup=True)  #:132  One epoch over the measured corpus. Defaults to the deduplicated corpus, which is
   def hours_for_corpus(cfg, gigabytes, tokens_per_byte, dW_engine="dp4a")  #:139  Epoch time for a corpus that is measured in BYTES.
   def table(cfg, tokens)  #:150  
+
+# trainer/csrc/attn_flash.cu (196 lines)
+  __device__ __forceinline__ float warp_max8(...  #:20
+  __device__ __forceinline__ float warp_sum8(...  #:26
+  __global__ void attn_fwd_kernel(...  #:33
 
 # trainer/csrc/gemm_dp4a.cu (368 lines)
   static inline int decode_code(...  #:38
