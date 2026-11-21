@@ -239,9 +239,15 @@ Fixed in code, each verified by the test suite (199 pass, ruff clean):
 - **16** `eval_set` deleted; `bench/noise_floor.py` calls `heldout_batches`.
 - **17** the float wgrad rate comment now matches the measured 1.030 T-MAC/s.
 
+- **11** `bench/export_size.py` and `bench/export_formats.py` deleted (-198 lines). Verified safe
+  first: no imports, no tests, no doc references, and both findings survive in `bench/compress_ref.py`
+  (format ladder, entropy floor) and `trainer/export.py`'s docstring (the 44.7% / 42.2% result).
+
 Not fixed, still open: **6** (no guard against two GPU jobs), **7** (no test for prompt-length
-truncation - the guard is new but unasserted), **10** (the three copies of the transformer body),
-**11** (two duplicate export scripts).
+truncation - the guard is new but unasserted), **10** (the three copies of the transformer body).
+
+Net effect of the fix pass: 13 of 17 findings fixed, -245 lines, still 199 tests passing and ruff
+clean.
 
 ## Verdict
 
