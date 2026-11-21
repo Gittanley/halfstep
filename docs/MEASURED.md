@@ -640,3 +640,33 @@ Projected step: 430 ms of GEMM drops to ~155 ms, attention stays 47 ms fp32, ele
 optimiser 16 ms, quantisation ~11 ms, so ~250 ms against 470, about **1.85x**, or 9.5k -> 17k tok/s.
 That projection is a gate, not a result: it is only real once the autograd wiring is in and a step is
 timed end to end.
+
+### Integer GEMM behind torch autograd (CUDA transformer, stage B)
+
+`trainer/inttorch.py` wraps the dp4a kernels as a `torch.autograd.Function`, so the integer split
+drops into an `nn.Linear` slot and AdamW keeps working on fp32 masters. Device-pointer entry points
+`intgemm_forward_dev` / `intgemm_dx_dev` were added to `trainer/csrc/intgemm.cu` (no host staging).
+`bench/int_linear.py`, T=4096, median of 5, fwd+bwd through autograd:
+
+| shape | N | K | torch fp32 ms | integer split ms | ratio |
+|---|---:|---:|---:|---:|---:|
+| proj | 512 | 512 | 3.819 | 6.092 | 0.63x |
+| qkv | 512 | 1536 | 10.100 | 9.808 | 1.03x |
+| w1 | 2048 | 512 | 11.858 | 10.446 | 1.14x |
+| w2 | 512 | 2048 | 9.712 | 9.723 | 1.00x |
+| layer total | | | 35.489 | 36.069 | **0.98x** |
+
+**The kernels are 4.2x faster and the layer is not faster at all.** Per-component on the w1 shape:
+fwd kernel 1.084 ms and dx kernel 1.041 ms against torch's 11.858 ms, but the translation layer
+costs it back: `ternary_t` 0.385, `pack_t` 0.811, `quantize_acts` 0.752, `dy*gamma` fold plus
+quantise 2.600, `codes.t()` pack 0.918, fp32 dW in torch 2.702. Sum 10.29 ms, measured 10.45.
+
+Consequence: the integer path in torch only pays if two things change. (1) the dW GEMM goes
+integer (3.4 T-MAC/s against torch's fp32 1.6 here) - which is the arm a previous measurement
+rejected on quality (+1.44 nats on the device MLP), so that rejection has to be re-tested on the
+real model before it is believed; (2) the quantise-plus-fold becomes one fused device kernel
+instead of the four-elementwise-op torch chain (2.6 ms of the 10.3).
+
+Correctness: `tests/test_inttorch.py`, 9 tests. Forward matches the quantised-activation reference
+to 1e-5 relative, the fp32 dW is exact to 1e-6, and the gap to unquantised x is 6.3e-3, which is
+int8 activation quantisation and nothing else.

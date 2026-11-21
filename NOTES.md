@@ -340,3 +340,8 @@ Overheads: q_acts 0.58 ms/4096x512, pack 0.80 ms/2048x512, ~11 ms per step total
 ~250 ms vs 470 => 1.85x. bins: bench/fwd_shape.cu, dx_shape.cu, dw_shape.cu.
 Trap: intops.forward/bench_pair numbers include per-call H2D, which dominates at 1 G-MAC per layer.
 Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
+
+- trainer/inttorch.py: integer linear as an autograd Function. Kernels 4.2x faster, layer 0.98x.
+  Components: fwd 1.08 + dx 1.04 + dw(torch) 2.70, translation 5.5 (pack 0.81, transpose-pack 0.92,
+  q_acts 0.75, dy*gamma fold 2.60). Next: integer dW (needs the quality rejection re-tested on the
+  real model) and a fused fold+quantise kernel.

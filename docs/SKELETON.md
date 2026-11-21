@@ -102,7 +102,7 @@ that needs the body.
   __global__ void adamw_kernel(...  #:183
   __global__ void ce_kernel(...  #:198
 
-# trainer/csrc/intgemm.cu (207 lines)
+# trainer/csrc/intgemm.cu (230 lines)
   int get(...  #:36
   int copy_in(...  #:42
   int copy_out(...  #:46
@@ -247,6 +247,19 @@ that needs the body.
   def dx(dout, codes_t, s_o)  #:182  
   _CODE_VALUE = ...  #:194
   def unpack_codes(codes, K)  #:197  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
+
+# trainer/inttorch.py (103 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
+  CODES_PER_BYTE = ...  #:22
+  def _ptr(t)  #:25  
+  def defs_for_torch()  #:29  Declare the device-pointer entry points on the loaded DLL (idempotent).
+  def quantize_acts_t(x)  #:40  (T,K) float -> (int8 (T,K), float32 (T,)) per-token absmax, the QAT 'acts' recipe.
+  def ternary_t(w)  #:47  (N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
+  def pack_t(codes)  #:54  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
+  def _check(rc, what)  #:63  
+  class _IntLinear(torch.autograd.Function)  #:69  y = x @ (codes * gamma).T with integer forward and integer dX; dW stays fp32 in torch.
+    @staticmethod def forward(ctx, x, w)  #:73  
+    @staticmethod def backward(ctx, dy)  #:86  
+  def int_linear(x, w)  #:101  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
 # trainer/loop.py (253 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:28  
@@ -481,6 +494,14 @@ that needs the body.
   def train(model, steps, rung, seed, teacher=None, temp=2.0, alpha=0.5)  #:36  
   def main()  #:66  
 
+# bench/dw_shape.cu (46 lines)
+  static void run(...  #:9
+  int main(...  #:30
+
+# bench/dx_shape.cu (49 lines)
+  static void run(...  #:9
+  int main(...  #:33
+
 # bench/eval_suite.py (346 lines)
   SEP = ...  #:35
   WORD = ...  #:36
@@ -507,6 +528,11 @@ that needs the body.
   def text_metrics(model, sp, texts, human, device, label)  #:277  
   def main(argv=None)  #:289  
 
+# bench/fwd_shape.cu (83 lines)
+  static double median_ms(...  #:20
+  static void run_shape(...  #:39
+  int main(...  #:67
+
 # bench/generate.py (73 lines)
   @torch.no_grad() def sample(model, idx, new_tokens, greedy, top_k=50, temperature=0.9)  #:24  
   def main()  #:38  
@@ -522,6 +548,13 @@ that needs the body.
   def accounting(got)  #:74  
   def decide(got, gate_ops=0.25, gate_wall=0.10)  #:86  
   def main()  #:110  
+
+# bench/int_linear.py (58 lines)
+  SHAPES = ...  #:14
+  T = ...  #:15
+  def time_ms(fn, reps=5)  #:18  
+  def run(shape_fn, N, K)  #:31  
+  def main()  #:43  
 
 # bench/int_train.py (91 lines)
   def batches(shard_dir, n, batch, seq, seed=0)  #:26  
@@ -891,6 +924,15 @@ that needs the body.
   def test_forward_rejects_a_K_not_divisible_by_four()  #:75  
   def test_shape_mismatch_is_caught_before_the_call()  #:83  
   def test_float_wgrad_kernel_matches_and_runs_on_two_streams()  #:92  
+
+# tests/test_inttorch.py (88 lines)
+  def test_pack_matches_the_numpy_packer()  #:12  
+  def test_ternary_matches_the_numpy_quantiser()  #:18  
+  def test_activation_quantiser_round_trips_within_a_code()  #:27  
+  @cuda @pytest.mark.parametrize("T,N,K", [(64, 128, 64), (128, 512, 512), (37, 96, 128)]) def test_forward_matches_the_quantised_activation_reference(T, N, K): # The shipped model quantises activations too (--qat acts), so the reference is the same # arithmetic with int8 activations, not the unquantised x.  #:37  
+  @cuda def test_activation_quantisation_is_the_only_gap_to_unquantised_x()  #:52  
+  @cuda def test_dx_matches_the_fp32_gradient()  #:65  
+  @cuda def test_dw_is_the_exact_fp32_matmul()  #:79  
 
 # tests/test_kv_cache.py (43 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  

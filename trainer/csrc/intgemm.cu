@@ -112,6 +112,29 @@ EXPORT int intgemm_dx(const signed char *h_do, const unsigned char *h_codes_t,
     return 0;
 }
 
+// Device-pointer path: no host staging at all. These are the entry points a torch autograd
+// Function uses, because torch already owns device tensors and copying them home per layer is
+// what made the host-copy wrappers useless at step scale (see docs/MEASURED.md).
+EXPORT int intgemm_forward_dev(const signed char *d_x, const unsigned char *d_codes,
+                               const float *d_sx, const float *d_gamma,
+                               int M, int N, int K, float *d_out)
+{
+    if (K % 4 || M <= 0 || N <= 0 || K <= 0 || !d_x || !d_codes || !d_sx || !d_gamma || !d_out)
+        return 1;
+    launch_fwd(d_x, d_codes, d_sx, d_gamma, M, N, K, nullptr, d_out);
+    if (cudaGetLastError() != cudaSuccess) return 4;
+    return cudaDeviceSynchronize() == cudaSuccess ? 0 : 5;
+}
+
+EXPORT int intgemm_dx_dev(const signed char *d_do, const unsigned char *d_codes_t,
+                          const float *d_so, int M, int N, int K, float *d_out)
+{
+    if (K % 4 || M <= 0 || N <= 0 || !d_do || !d_codes_t || !d_so || !d_out) return 1;
+    launch_dx(d_do, d_codes_t, d_so, M, N, K, nullptr, d_out);
+    if (cudaGetLastError() != cudaSuccess) return 4;
+    return cudaDeviceSynchronize() == cudaSuccess ? 0 : 5;
+}
+
 EXPORT const char *intgemm_last_error(void) { return last_error_text(); }
 
 // --- Task I8 follow-up: does a real integer GEMM overlap a real float GEMM? -------------------
