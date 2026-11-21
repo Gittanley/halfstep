@@ -267,3 +267,23 @@ CUDA work is one job at a time. `python -m kaggle quota` is a read-only CLI call
 
 Default posture when the user has not asked for something new: finish the task in this turn, verify it
 in this turn, and report what was and was not checked. Do not ask permission for work already requested.
+
+## Context budget: the repo does not fit in the window
+
+Roughly 240k tokens of tracked text; the window is about 180k. Reading it whole is not possible, so
+read in this order and stop as soon as the question is answered:
+
+1. `docs/INDEX.md` (1k tokens) - every heading with its line number, so one read lands on the section.
+2. `docs/SKELETON.md` (13k tokens) - every function, class and CUDA entry point with its real
+   signature and `#:line`, no bodies. This is 10% of the source and answers "what exists, where".
+3. `read` the one file, at the line number the skeleton gave, with `offset`/`limit`.
+4. Whole-area questions, not code questions: `npx repomix` packs the core to `_tmp/pack.md`
+   (24 files, ~36k tokens). `--include "bench/*.py"` or `--include "tests/*.py"` packs another area.
+   `repomix.config.json` already excludes the plan history and the binaries, and applies `--compress`.
+
+Sizes to plan with, roughly 3.8 bytes per token: `trainer/` 61k, `tests/` 29k, `bench/` 40k, the
+top-level `.cu` measurement tiers 62k, docs 42k, `docs/superpowers/plans` 60k of history. Grep before
+reading: `grep -n` costs a few hundred tokens and often ends the task.
+
+Regenerate the two generated files with `python -m tools.skeleton` whenever code changes;
+`tests/test_skeleton.py` fails when they are stale, so they cannot rot silently.

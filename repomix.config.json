@@ -1,0 +1,36 @@
+{
+  "output": {
+    "filePath": "_tmp/pack.md",
+    "style": "markdown",
+    "compress": true,
+    "fileSummary": true,
+    "directoryStructure": true,
+    "showLineNumbers": false,
+    "removeComments": false,
+    "removeEmptyLines": true,
+    "topFilesLength": 10
+  },
+  "include": [
+    "trainer/**/*.py",
+    "AGENTS.md",
+    "README.md",
+    "NOTES.md",
+    "docs/SKELETON.md",
+    "docs/INDEX.md",
+    "requirements.txt"
+  ],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "docs/superpowers/**",
+      "docs/SKELETON.md",
+      "docs/INDEX.md",
+      "*.npz",
+      "*.pt"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}
