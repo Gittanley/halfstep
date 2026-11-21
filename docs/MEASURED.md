@@ -277,6 +277,12 @@ result. What actually costs wall clock:
 | `--rung reference` | 470 | 8,725 | deterministic, the quoted number |
 | `--rung reference --no-deterministic` | 383 | 10,406 | 1.23x for one flag |
 
+Where the 470 ms goes, measured with a synchronised in-loop split (the earlier 39.7 ms figure was
+a cold first step that also allocated the optimiser state): forward plus backward 430 ms, optimiser
+step 16.0 ms (4.3% of the step), clipping and host transfer under 1 ms. Compiling the optimiser step
+alone reaches 5.15 ms, so it saves about 11 ms of a 470 ms step and costs 230 s of inductor warmup in
+the run, which breaks even near 21,000 steps: rejected as a local lever, kept on record.
+
 Process startup is about 5 s and `import torch` is 3.2 s of it, so a 20-step arm is mostly startup.
 The nvcc build cache in `tests/_nvcc.py` keys on source bytes plus flags: the three bit-exact GEMM
 modules take 83 s cold and 34 s warm, the full 209-test suite 117 s warm against 145 s before it.

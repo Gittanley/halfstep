@@ -330,3 +330,6 @@ reference 470 ms/step deterministic vs 383 non-deterministic (1.23x for one flag
 loss for short arms (the 11,016 figure is long-horizon only). nvcc test builds now cached by source bytes
 in trainer/csrc/build via tests/_nvcc.py: three GEMM modules 83 s cold -> 34 s warm, full suite 117 s.
 Startup is ~5 s, import torch 3.2 s of it.
+Optimiser step is 16.0 ms of a 470 ms step = 4.3% (the 39.7 ms I first saw was the cold first step
+allocating state). Compiled opt.step 5.15 ms but 230 s of inductor warmup per run: break-even ~21k
+steps, so --fused-opt was written, measured and removed. fwd+bwd = 430 ms = the whole step.
