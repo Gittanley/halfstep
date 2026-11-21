@@ -370,4 +370,8 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   thrash (3,501 and 5,055 MiB). Best = batch 32 + checkpointing, 1.48x the fp32 batch-8 baseline.
 - Bug: packing ran with grad enabled -> CheckpointError 46 vs 26 tensors; fixed with no_grad in
   ternary_t/int8_t, test added.
+- Wide-batch quality (wt2 micro, 700 steps = 2.87M tok, 3 seeds): int_ref (b16, 700 upd) 5.6328 |
+  int_half (b16, 350 upd) 6.0276 +0.3947 | int_b32 (b32+ckpt, 350 upd) 5.8174 +0.1880 |
+  b32 lr1.4x +0.1747 | b32 lr2x +0.5633. Wide batch recovers 0.207 of the halved-update loss but is
+  not free: throughput is a wall-clock lever, not a token-budget one.
 

@@ -591,12 +591,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (146 lines)
+# bench/method_screen.py (160 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:59
-  def resolve(arm, cfg)  #:91  
-  def main()  #:98  
+  RELATIVE = ...  #:66
+  def resolve(arm, cfg)  #:105  
+  def main()  #:112  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18

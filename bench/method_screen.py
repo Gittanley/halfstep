@@ -53,10 +53,24 @@ ARMS = {
     "loop3": {"layers": 3, "depth": 6},
     "loop2": {"layers": 2, "depth": 6},
     "loop4": {"layers": 4, "depth": 8},
+    # integer path controlled for batch size: 700 steps at batch 16 vs 350 at batch 32 = equal tokens
+    "int_ref": {"int_gemm": True, "int_dw": True, "int_head": True},
+    "int_b32_lr2": "int_b32_lr2",
+    "int_b32_lr14": "int_b32_lr14",
+    "int_half": {"int_gemm": True, "int_dw": True, "int_head": True, "_steps": 350},
+    "int_b32": {"int_gemm": True, "int_dw": True, "int_head": True,
+                "checkpoint": True, "batch_size": 32, "_steps": 350},
 }
 
 
 RELATIVE = {
+    "int_b32_lr14": lambda cfg: {"int_gemm": True, "int_dw": True, "int_head": True,
+                                 "checkpoint": True, "batch_size": 32, "_steps": 350,
+                                 "lr": cfg.lr * 1.4},
+    # wide batch halves the update count, so the matched arm doubles the peak LR
+    "int_b32_lr2": lambda cfg: {"int_gemm": True, "int_dw": True, "int_head": True,
+                                "checkpoint": True, "batch_size": 32, "_steps": 350,
+                                "lr": cfg.lr * 2},
     "lr2x": lambda cfg: {"lr": cfg.lr * 2},
     "lr_half": lambda cfg: {"lr": cfg.lr * 0.5},
     "lion_lr5": lambda cfg: {"opt": "lion", "lr": cfg.lr / 5},

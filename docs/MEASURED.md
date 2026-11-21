@@ -814,3 +814,23 @@ forward and recomputation. Number of tensors saved during forward: 46 / during r
 behind that the recompute did not recreate once the pack cache existed. Both now pack inside
 `torch.no_grad()`; `test_integer_path_survives_gradient_checkpointing` covers it.
 
+## The wide batch costs quality per token (it buys throughput per second)
+
+micro rung, wt2, 700 steps = 2.87M tokens, batch 16x256, 3 paired seeds, integer path everywhere,
+gate 0.2 nats. `int_half` and `int_b32`/`int_b32_lr14`/`int_b32_lr2` ran 350 steps, half the updates:
+
+| arm | updates | tokens | mean val | paired vs int_ref |
+|---|---:|---:|---:|---:|
+| int_ref (batch 16) | 700 | 2.87M | 5.6328 | - |
+| int_half (batch 16) | 350 | 1.43M | 6.0276 | +0.3947 (sd 0.021) |
+| int_b32 (batch 32 + ckpt) | 350 | 2.87M | 5.8174 | +0.1880 (sd 0.009) |
+| int_b32 lr 1.4x | 350 | 2.87M | 5.8090 | +0.1747 (sd 0.027) |
+| int_b32 lr 2x | 350 | 2.87M | 6.1942 | +0.5633 (sd 0.076) |
+
+So the wide batch recovers 0.207 nats of the halved-update loss (5.8174 against 6.0276 for the same
+350 updates), but it is still +0.19 nats against the same amount of data with twice the updates.
+Matching the LR at 1.4x recovers 0.013; at 2x it is far too hot. The throughput figure of 16,527
+tok/s at batch 32 is therefore a wall-clock lever, not a free one: on a fixed token budget it loses
+about a gate's width, and on a fixed wall clock it sees 1.09-1.48x more tokens, which on a small
+corpus is the repetition lever measured at -0.52 nats for 1->3 epochs.
+
