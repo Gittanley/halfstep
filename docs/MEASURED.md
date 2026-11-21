@@ -917,3 +917,24 @@ Reference rung, batch 32, checkpointing, `int_gemm + int_head`, 3 repeats of 6 s
 1.11x and no memory cost, so the integer wgrad stays on. The batch-8 measurement that read 1.02x was
 correct for that size: at batch 32 the fp32 dW GEMM grows with the token count while the quantiser
 and the dp4a kernel do not grow as fast.
+
+## The forward GEMM tile is at its optimum; the shape is what costs
+
+`int_linear` at M=16384, fp32 in, ternary codes, median of 8, aggregate over the four projections of
+one block (qkv, proj, w1, w2):
+
+| BM | TM | BK | total ms | T-MAC/s |
+|---:|---:|---:|---:|---:|
+| 64 | 4 | 128 (default) | 17.9 | **2.88** |
+| 64 | 4 | 64 | 19.5 | 2.65 |
+| 128 | 8 | 128 | 40.0 | 1.29 |
+| 32 | 2 | 128 | 27.2 | 1.90 |
+| 64 | 4 | 256 | - | exceeds the 48 KB static shared limit |
+
+So 64x128 with a 4x8 per-thread tile is the optimum at the model's shapes as well as at the bench
+shapes, and the 2.88 against 4.6 T-MAC/s gap is the shape: K=512 leaves four k-steps per block to
+amortise an 8192-output epilogue and 24 KB of staging. Per shape: qkv 2.95, proj 1.75, w1 3.10,
+w2 3.10. The constants are `#ifndef`-guarded so this sweep is repeatable.
+
+With the default build the measured-best step is 980-1000 ms at batch 32 (16,385-16,714 tok/s),
+which is 1.46-1.49x the fp32 batch-8 baseline of 11,194.

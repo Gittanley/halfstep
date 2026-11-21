@@ -26,12 +26,22 @@
 #define CHECK(call) do { cudaError_t e = (call); if (e != cudaSuccess) { \
     printf("CUDA error %s at line %d\n", cudaGetErrorString(e), __LINE__); exit(1);} } while (0)
 
+#ifndef BM
 #define BM 64
+#endif
+#ifndef BN
 #define BN 128
+#endif
+#ifndef BK
 #define BK 128        // 32 words/row staged: a warp then reads 128 contiguous bytes
+#endif
 #define KW (BK / 4)
+#ifndef TM
 #define TM 4
+#endif
+#ifndef TN
 #define TN 8                // 4x8 tile: 1.5 bytes of shared per 4 MACs, ~84 live registers
+#endif
 #define THREADS 256
 
 // code -> weight value, independent of the generated LUT (reference path)

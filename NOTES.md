@@ -394,3 +394,7 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   2.91, proj 1.67, w1 3.22, w2 2.98 T-MAC/s (total 18.1 ms/layer, 2.85 aggregate) against 4.13-4.6
   for the bench shapes, because K=512 leaves only 4 k-steps per block to amortise a 8192-output
   epilogue. Bigger tiles (BN 128 -> 256) are the lever, ~5-8% of the step.
+- Forward GEMM tile sweep (M=16384, four projections, median of 8): default BM64/TM4/BK128 17.9 ms
+  2.88 T-MAC/s | BK64 19.5 / 2.65 | BM128/TM8 40.0 / 1.29 | BM32/TM2 27.2 / 1.90 | BK256 over the
+  48 KB static shared limit. 4x8 is optimal here too; the 2.88 vs 4.6 gap is K=512, not the tile.
+  Constants are #ifndef-guarded now so the sweep is repeatable. Default build 980.2 ms 16,714 tok/s.

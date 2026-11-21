@@ -48,17 +48,17 @@ that needs the body.
   __device__ __forceinline__ float warp_sum16(...  #:30
   __global__ void attn_fwd_kernel(...  #:37
 
-# trainer/csrc/gemm_dp4a.cu (368 lines)
-  static inline int decode_code(...  #:38
-  __global__ __launch_bounds__(...  #:40
-  void dp4a_gemm_kernel(...  #:41
-  __global__ __launch_bounds__(...  #:142
-  void dp4a_gemm8_kernel(...  #:143
-  void launch_fwd8(...  #:240
-  void launch_fwd(...  #:250
-  int main(...  #:260
-  int code = (...  #:310
-  int reps = (...  #:342
+# trainer/csrc/gemm_dp4a.cu (378 lines)
+  static inline int decode_code(...  #:48
+  __global__ __launch_bounds__(...  #:50
+  void dp4a_gemm_kernel(...  #:51
+  __global__ __launch_bounds__(...  #:152
+  void dp4a_gemm8_kernel(...  #:153
+  void launch_fwd8(...  #:250
+  void launch_fwd(...  #:260
+  int main(...  #:270
+  int code = (...  #:320
+  int reps = (...  #:352
 
 # trainer/csrc/gemm_dw.cu (217 lines)
   __global__ __launch_bounds__(...  #:33

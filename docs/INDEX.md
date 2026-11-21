@@ -59,12 +59,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (388 lines, 35.0 KB)
+## NOTES.md (400 lines, 36.2 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
 
-## docs/MEASURED.md (919 lines, 49.4 KB)
+## docs/MEASURED.md (940 lines, 50.4 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -109,6 +109,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:854
   Where the integer step's time actually goes (batch 32, checkpointing)  #:888
   int_dw pays at batch 32, though it measured 1.02x at batch 8  #:908
+  The forward GEMM tile is at its optimum; the shape is what costs  #:921
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1
