@@ -226,7 +226,9 @@ Fixed in code, each verified by the test suite (199 pass, ruff clean):
   New test: `test_gradient_accumulation_that_does_not_divide_the_batch_still_matches`.
 - **2** `git init` plus `requirements.txt` and `.gitignore` (data, logs, checkpoints, build outputs).
 - **3** the retrieval helper now skips a distance whose prompt exceeds the context instead of
-  truncating the fact away.
+  truncating the fact away. The first version of this fix still wrote a 0.0 row for the skipped
+  distance; the new test caught it, and a skipped distance now produces no row at all:
+  `tests/test_eval_suite.py::test_retrieval_skips_a_distance_that_would_cut_the_fact_off`.
 - **4** all four asserts in shipped paths replaced by `raise` (export copy, three GEMM shape checks);
   `tests/test_intops.py` now expects `ValueError`.
 - **5** `load_ckpt` uses `weights_only=True`.
@@ -243,11 +245,13 @@ Fixed in code, each verified by the test suite (199 pass, ruff clean):
   first: no imports, no tests, no doc references, and both findings survive in `bench/compress_ref.py`
   (format ladder, entropy floor) and `trainer/export.py`'s docstring (the 44.7% / 42.2% result).
 
-Not fixed, still open: **6** (no guard against two GPU jobs), **7** (no test for prompt-length
-truncation - the guard is new but unasserted), **10** (the three copies of the transformer body).
+- **7** covered by the test above, which fails on the pre-fix code (0.0 row) and on the truncating
+  code (fact deleted).
 
-Net effect of the fix pass: 13 of 17 findings fixed, -245 lines, still 199 tests passing and ruff
-clean.
+Not fixed, still open: **6** (no guard against two GPU jobs) and **10** (the three copies of the
+transformer body, a refactor across three verified paths rather than a bug).
+
+Net effect of the fix pass: 15 of 17 findings fixed, -245 lines, 200 tests passing, ruff clean.
 
 ## Verdict
 

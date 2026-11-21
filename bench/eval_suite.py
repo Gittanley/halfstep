@@ -229,21 +229,25 @@ def retrieval_accuracy(model, sp, filler, device, distances=(16, 64, 128, 256), 
     rng = np.random.default_rng(0)
     for n in distances:
         hits = 0
+        skipped = False
         for trial in range(trials):
             color = COLORS[trial % len(COLORS)]
             pad = " ".join(rng.choice(filler, size=n, replace=True))
             prompt = "the key is %s . %s what color is the key ? the key is" % (color, pad)
             ids = sp.encode(prompt, out_type=int)
-            # never truncate: cutting the front deletes the colour fact and the row then measures a
-            # question about a fact that is not in the input. At N=256 this prompt is 325 tokens.
+            # never truncate: cutting the front deletes the colour fact, and the row would then score
+            # a model asked about a fact it was never shown (at N=256 this prompt is 325 tokens)
             if len(ids) > model.cfg.ctx:
                 print("  retrieval N=%d skipped: prompt %d tokens exceeds ctx %d"
                       % (n, len(ids), model.cfg.ctx))
+                skipped = True
                 break
             with torch.no_grad():
                 logits = model(torch.tensor([ids], device=device))[0, -1]
             pick = COLORS[int(logits[torch.tensor(color_ids, device=device)].argmax())]
             hits += int(pick == color)
+        if skipped:
+            continue          # no row: a missing measurement, not a zero
         out[n] = hits / trials
     return out
 
