@@ -834,3 +834,19 @@ tok/s at batch 32 is therefore a wall-clock lever, not a free one: on a fixed to
 about a gate's width, and on a fixed wall clock it sees 1.09-1.48x more tokens, which on a small
 corpus is the repetition lever measured at -0.52 nats for 1->3 epochs.
 
+## Equal wall clock: the wide batch wins
+
+Same micro-rung run as above, with `int_b32_time` given the step count that costs the same wall
+clock as 700 steps at batch 16 (measured 47,871 against 32,664 tok/s, so 531 steps):
+
+| arm | steps | tokens | mean val | paired vs int_ref |
+|---|---:|---:|---:|---:|
+| int_ref | 700 | 2.87M | 5.6317 | - |
+| int_b32_time | 531 | 4.35M | 5.5656 | -0.0661 (sd 0.0133, se 0.0077) |
+
+At equal seconds the wide batch is 5 standard errors better and has seen 1.52x the tokens. So the
+batch-32 result is a wall-clock win and a token-budget loss, and wall clock is the number that
+decides a training run. `python -m trainer.train` now takes `--int` (integer forward, backward and
+tied head) and `--act-ckpt` (gradient checkpointing) so the measured-best configuration is
+reachable without the screen harness; 6-step smoke run on micro: 16,489 tok/s, 637 MiB.
+

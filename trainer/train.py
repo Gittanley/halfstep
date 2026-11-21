@@ -66,6 +66,10 @@ def _add_model_flags(ap):
     ap.add_argument("--experts", type=int, default=0,
                     help="0 = dense MLP; N replaces the FFN with N full-width routed experts")
     ap.add_argument("--top-k", type=int, default=2, help="experts per token when --experts > 1")
+    ap.add_argument("--int", action="store_true",
+                    help="integer dp4a forward, backward and tied head (1.37x measured, batch 8)")
+    ap.add_argument("--act-ckpt", action="store_true",
+                    help="gradient checkpointing: recompute activations, frees ~54%% VRAM")
     ap.add_argument("--amp", default="none", choices=["none", "fp16"],
                     help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
 
@@ -75,6 +79,10 @@ def _build_model(args, rung, dev):
     cfg = rung.model
     if args.experts:
         cfg = dataclasses.replace(cfg, n_experts=args.experts, top_k=args.top_k)
+    if args.int:
+        cfg = dataclasses.replace(cfg, int_gemm=True, int_dw=True, int_head=True)
+    if args.act_ckpt:
+        cfg = dataclasses.replace(cfg, checkpoint=True)
     return TinyLM(cfg).to(dev)
 
 

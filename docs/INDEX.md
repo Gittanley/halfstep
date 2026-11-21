@@ -59,12 +59,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (377 lines, 34.0 KB)
+## NOTES.md (380 lines, 34.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
 
-## docs/MEASURED.md (836 lines, 45.3 KB)
+## docs/MEASURED.md (852 lines, 46.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -105,6 +105,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Batch 32 with gradient checkpointing: 16,527 tok/s  #:788
   A packing bug that only gradient checkpointing exposed  #:809
   The wide batch costs quality per token (it buys throughput per second)  #:817
+  Equal wall clock: the wide batch wins  #:837
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1

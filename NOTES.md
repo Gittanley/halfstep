@@ -374,4 +374,7 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   int_half (b16, 350 upd) 6.0276 +0.3947 | int_b32 (b32+ckpt, 350 upd) 5.8174 +0.1880 |
   b32 lr1.4x +0.1747 | b32 lr2x +0.5633. Wide batch recovers 0.207 of the halved-update loss but is
   not free: throughput is a wall-clock lever, not a token-budget one.
+- Equal wall clock (int_ref 700 steps / 2.87M tok vs int_b32_time 531 steps / 4.35M tok): 5.6317 vs
+  5.5656 = -0.0661 (se 0.0077, 5 se). Wide batch wins per second, loses per token. `train.py` gained
+  --int and --act-ckpt so the measured-best config is reachable; micro smoke 16,489 tok/s 637 MiB.
 

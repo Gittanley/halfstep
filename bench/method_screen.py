@@ -57,6 +57,10 @@ ARMS = {
     "int_ref": {"int_gemm": True, "int_dw": True, "int_head": True},
     "int_b32_lr2": "int_b32_lr2",
     "int_b32_lr14": "int_b32_lr14",
+    # 531 steps at batch 32 is the same wall clock as 700 steps at batch 16 on the micro rung
+    # (47,871 against 32,664 tok/s measured)
+    "int_b32_time": {"int_gemm": True, "int_dw": True, "int_head": True,
+                     "checkpoint": True, "batch_size": 32, "_steps": 531},
     "int_half": {"int_gemm": True, "int_dw": True, "int_head": True, "_steps": 350},
     "int_b32": {"int_gemm": True, "int_dw": True, "int_head": True,
                 "checkpoint": True, "batch_size": 32, "_steps": 350},

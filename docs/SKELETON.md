@@ -393,14 +393,14 @@ that needs the body.
     def set_state(self, state)  #:63  
   def as_source(data, seed=0)  #:67  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (176 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (184 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:31  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:43  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:64  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:73  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev)  #:81  Throughput, peak memory and the loss span, printed once per run.
-  def _compile(model, on)  #:93  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def main(argv=None)  #:99  
+  def _build_model(args, rung, dev)  #:77  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev)  #:89  Throughput, peak memory and the loss span, printed once per run.
+  def _compile(model, on)  #:101  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def main(argv=None)  #:107  
 
 # bench/__init__.py (0 lines)
 
@@ -591,12 +591,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (160 lines)
+# bench/method_screen.py (164 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:66
-  def resolve(arm, cfg)  #:105  
-  def main()  #:112  
+  RELATIVE = ...  #:70
+  def resolve(arm, cfg)  #:109  
+  def main()  #:116  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18
