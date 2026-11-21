@@ -738,3 +738,34 @@ the head GEMMs need an int8 weight kernel before that 20 ms is worth taking. `in
 
 Also measured the same day: at contention the base step measured 953 ms instead of 397 ms (a game
 holding the GPU), so a timing is only quoted when `nvidia-smi` shows the card idle.
+
+### int8 head GEMM: the 20 ms becomes worth taking
+
+The ternary head was rejected at +0.43 nats, and the reason was the codebook, not the arithmetic: the
+shipped head is int8 per row (cost 0.0001 in `bench/quant_eval_ref.py`). So `dp4a_gemm8_kernel` and
+`dp4a_dx8_kernel` were added to `trainer/csrc/gemm_dp4a.cu` and `trainer/csrc/gemm_dx.cu`: identical
+staging, compute and epilogue to the ternary kernels, with the 2-bit LUT decode replaced by a direct
+int8-word load. `trainer/inttorch.py` gained `int8_t(w)` (per-row absmax), `int_linear8(x, w, packed)`
+and `_IntLinear8`, and `ModelCfg.int_head` now routes the tied head through it. dX reduces over the
+output features, so it takes the weight transposed (K, N), exactly like the ternary path's `packed_T`;
+feeding (N, K) there measured a 1.51 relative error.
+
+Reference rung, 20 steps, batch 8x512:
+
+| arm | ms/step | tok/s | vs base |
+|---|---:|---:|---:|
+| base (fp32 cuBLAS) | 365.9 | 11,194 | 1.00x |
+| int_gemm + int_dw | 291.6 | 14,047 | 1.26x |
+| + int_head (int8) | **267.0** | **15,340** | **1.37x** |
+
+Quality, micro rung, wt2, 700 steps, 3 seeds, gate 0.2 nats:
+
+| arm | mean val | paired vs base |
+|---|---:|---|
+| base | 5.5505 | - |
+| int_dw | 5.5317 | -0.0188 (sd 0.0529) |
+| int_head (int8) | 5.6330 | +0.0825 (sd 0.2629, se 0.1518) |
+
+Per seed the int8 head is -0.22, +0.23, +0.23; the mean is inside the gate but the spread means this
+is a null at n=3, not a demonstrated win or loss. It is kept as `ModelCfg.int_head`, off by default,
+and needs a longer-horizon screen before a shipping run adopts it.

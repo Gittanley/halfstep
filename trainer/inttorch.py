@@ -16,6 +16,7 @@ every width in the reference config is 512/1536/2048/8192, so this holds. Revisi
 import ctypes
 
 import torch
+import torch.nn.functional as F
 
 from trainer import intops
 
@@ -30,7 +31,8 @@ def defs_for_torch():
     """Declare the device-pointer entry points on the loaded DLL (idempotent)."""
     d = intops.lib()
     p = ctypes.c_void_p
-    for name, n in (("intgemm_forward_dev", 8), ("intgemm_dx_dev", 7)):
+    for name, n in (("intgemm_forward_dev", 8), ("intgemm_dx_dev", 7),
+                    ("intgemm_forward8_dev", 8), ("intgemm_dx8_dev", 7)):
         fn = getattr(d, name)
         fn.argtypes = [p] * 4 + [ctypes.c_int] * 3 + [p] if n == 8 else [p] * 3 + [ctypes.c_int] * 3 + [p]
         fn.restype = ctypes.c_int
@@ -145,6 +147,63 @@ class _IntLinear(torch.autograd.Function):
         else:
             dw = dy.t() @ x
         return dx.reshape(ctx.shape), dw, None, None
+
+
+def int8_t(w):
+    """(N,K) float master -> (codes int8 in [-127,127], gamma (N,)) per-row absmax scale.
+
+    This is the codebook the shipped embedding and position tables use; the blocks are ternary.
+    """
+    gamma = (w.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / 127.0)
+    codes = torch.round(w / gamma).clamp_(-127, 127).to(torch.int8).contiguous()
+    return codes, gamma.reshape(-1).contiguous()
+
+
+class _IntLinear8(torch.autograd.Function):
+    """y = x @ (codes8 * gamma).T, integer forward and integer dX, fp32 dW."""
+
+    @staticmethod
+    def forward(ctx, x, w, packed):  # noqa: ARG004  (w is carried for symmetry with apply)
+        shape = x.shape
+        x2 = x.reshape(-1, shape[-1]).contiguous()
+        codes, gamma = packed
+        q, sx = quantize_acts_t(x2)
+        T, K = q.shape
+        N = codes.shape[0]
+        out = torch.empty(T, N, device=x.device, dtype=torch.float32)
+        d = defs_for_torch()
+        _check(d.intgemm_forward8_dev(_ptr(q), _ptr(codes), _ptr(sx), _ptr(gamma),
+                                      T, N, K, _ptr(out)), "intgemm_forward8_dev")
+        ctx.save_for_backward(x2, gamma)
+        # dX reduces over the OUTPUT features, so it needs the weight transposed (K, N) exactly
+        # like the ternary path's packed_T
+        ctx.codes_t = codes.t().contiguous()
+        ctx.shape = shape
+        return out.reshape(*shape[:-1], N)
+
+    @staticmethod
+    def backward(ctx, dy):
+        d = defs_for_torch()
+        (x, gamma) = ctx.saved_tensors
+        dy = dy.reshape(-1, dy.shape[-1]).contiguous()
+        # gamma sits on the reduction axis of dX, so fold it in before quantising
+        doq, so = quantize_acts_t(dy, gamma)
+        T, N = doq.shape
+        K = x.shape[1]
+        dx = torch.empty(T, K, device=x.device, dtype=torch.float32)
+        _check(d.intgemm_dx8_dev(_ptr(doq), _ptr(ctx.codes_t), _ptr(so), T, K, N, _ptr(dx)),
+               "intgemm_dx8_dev")
+        # fp32 dW: the head's dlogits are ~1e-4 each, so a per-tensor int8 scale would erase them
+        return dx.reshape(ctx.shape), dy.t() @ x, None
+
+
+def int_linear8(x, w, packed=None):
+    """Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW."""
+    if not x.is_cuda:
+        return F.linear(x, w)
+    if packed is None:
+        packed = int8_t(w)
+    return _IntLinear8.apply(x, w, packed)
 
 
 def pack_all(w):

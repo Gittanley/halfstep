@@ -356,3 +356,7 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
 - int_head: 1.31x (304.3 ms) but +0.4265 nats on micro -> REJECTED. Cause is the ternary codebook,
   not integer arithmetic. Next lever there = int8 weight kernel for the head (~30 min, ~0.0001 cost).
 - Timing only counts when nvidia-smi is idle: a game on the card gave 953 ms for the same step.
+
+- int8 head kernels (dp4a_gemm8, dp4a_dx8): step 267.0 ms, 1.37x, 15,340 tok/s. Quality micro n=3
+  +0.0825 (se 0.15, per-seed -0.22/+0.23/+0.23) -> null inside the 0.2 gate. Not default until a
+  longer horizon confirms. dX needs the weight TRANSPOSED (K,N): (N,K) gave 1.51 rel error.

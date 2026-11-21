@@ -129,6 +129,94 @@ void launch_dx(const signed char *dO, const unsigned char *dC, const float *dS,
     dp4a_dx_kernel<<<grid, block>>>(dO, dC, dS, M, N, K, d_acc, d_out);
 }
 
+__global__ __launch_bounds__(THREADS, 2)
+void dp4a_dx8_kernel(const signed char * __restrict__ dOut,
+                     const signed char * __restrict__ w8,
+                    const float * __restrict__ s_o,
+                    int M, int N, int K,
+                    int * __restrict__ acc_out,
+                    float * __restrict__ out)
+{
+    __shared__ unsigned sh_x[BM][KW + 4];
+    __shared__ unsigned sh_w[BN][KW + 4];
+
+    const int tid = threadIdx.y * blockDim.x + threadIdx.x;
+    const int tx = threadIdx.x, ty = threadIdx.y;
+    const int m0 = blockIdx.y * BM, n0 = blockIdx.x * BN;
+    const int KW_total = K / 4;
+
+    int acc[TM][TN];
+    #pragma unroll
+    for (int i = 0; i < TM; i++)
+        #pragma unroll
+        for (int j = 0; j < TN; j++) acc[i][j] = 0;
+    __syncthreads();
+
+    for (int kk0 = 0; kk0 < KW_total; kk0 += KW) {
+        #pragma unroll
+        for (int it = 0; it < (BM * KW) / THREADS; it++) {
+            int idx = tid + it * THREADS;
+            int r = idx / KW, c = idx - r * KW;
+            int m = m0 + r;
+            sh_x[r][c] = (m < M && kk0 + c < KW_total)
+                ? reinterpret_cast<const unsigned *>(dOut)[(long)m * KW_total + kk0 + c] : 0u;
+        }
+        #pragma unroll
+        for (int it = 0; it < (BN * KW) / THREADS; it++) {
+            int idx = tid + it * THREADS;
+            int r = idx / KW, c = idx - r * KW;
+            int n = n0 + r;
+            sh_w[r][c] = (n < N && kk0 + c < KW_total)
+                ? reinterpret_cast<const unsigned *>(w8)[(long)n * KW_total + kk0 + c] : 0u;
+        }
+        __syncthreads();
+
+        #pragma unroll
+        for (int kq = 0; kq < KW / 4; kq++) {
+            unsigned ax[TM][4];
+            #pragma unroll
+            for (int i = 0; i < TM; i++) {
+                uint4 v = *reinterpret_cast<const uint4 *>(&sh_x[ty + i * 16][kq * 4]);
+                ax[i][0] = v.x; ax[i][1] = v.y; ax[i][2] = v.z; ax[i][3] = v.w;
+            }
+            #pragma unroll
+            for (int j = 0; j < TN; j++) {
+                uint4 v = *reinterpret_cast<const uint4 *>(&sh_w[tx + j * 16][kq * 4]);
+                unsigned bw[4] = {v.x, v.y, v.z, v.w};
+                #pragma unroll
+                for (int i = 0; i < TM; i++)
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++)
+                        acc[i][j] = __dp4a((int)ax[i][q], (int)bw[q], acc[i][j]);
+            }
+        }
+        __syncthreads();
+    }
+
+    #pragma unroll
+    for (int i = 0; i < TM; i++) {
+        int m = m0 + ty + i * 16;
+        if (m >= M) continue;
+        float sx = s_o[m];
+        #pragma unroll
+        for (int j = 0; j < TN; j++) {
+            int n = n0 + tx + j * 16;
+            if (n >= N) continue;
+            long idx = (long)m * N + n;
+            if (acc_out) acc_out[idx] = acc[i][j];
+            out[idx] = (float)acc[i][j] * sx;
+        }
+    }
+}
+
+void launch_dx8(const signed char *dO, const signed char *dC, const float *dS,
+                   int M, int N, int K, int *d_acc, float *d_out)
+{
+    dim3 block(16, 16);
+    dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM);
+    dp4a_dx8_kernel<<<grid, block>>>(dO, dC, dS, M, N, K, d_acc, d_out);
+}
+
 #ifndef INTGEMM_NO_MAIN
 int main(int argc, char **argv)
 {

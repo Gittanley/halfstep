@@ -33,14 +33,17 @@ that needs the body.
   def hours_for_corpus(cfg, gigabytes, tokens_per_byte, dW_engine="dp4a")  #:139  Epoch time for a corpus that is measured in BYTES.
   def table(cfg, tokens)  #:150  
 
-# trainer/csrc/gemm_dp4a.cu (259 lines)
+# trainer/csrc/gemm_dp4a.cu (368 lines)
   static inline int decode_code(...  #:38
   __global__ __launch_bounds__(...  #:40
   void dp4a_gemm_kernel(...  #:41
-  void launch_fwd(...  #:141
-  int main(...  #:151
-  int code = (...  #:201
-  int reps = (...  #:233
+  __global__ __launch_bounds__(...  #:142
+  void dp4a_gemm8_kernel(...  #:143
+  void launch_fwd8(...  #:240
+  void launch_fwd(...  #:250
+  int main(...  #:260
+  int code = (...  #:310
+  int reps = (...  #:342
 
 # trainer/csrc/gemm_dw.cu (217 lines)
   __global__ __launch_bounds__(...  #:33
@@ -72,14 +75,17 @@ that needs the body.
   int reps = argc > 4 ? atoi(...  #:196
   int m = (...  #:217
 
-# trainer/csrc/gemm_dx.cu (255 lines)
+# trainer/csrc/gemm_dx.cu (343 lines)
   static inline int decode_code_dx(...  #:40
   __global__ __launch_bounds__(...  #:42
   void dp4a_dx_kernel(...  #:43
   void launch_dx(...  #:124
-  int main(...  #:133
-  int Mv = (...  #:148
-  int reps = (...  #:195
+  __global__ __launch_bounds__(...  #:132
+  void dp4a_dx8_kernel(...  #:133
+  void launch_dx8(...  #:212
+  int main(...  #:221
+  int Mv = (...  #:236
+  int reps = (...  #:283
 
 # trainer/csrc/hybrid_sched.cu (311 lines)
   __global__ void k_dp4a(...  #:31
@@ -102,7 +108,7 @@ that needs the body.
   __global__ void adamw_kernel(...  #:183
   __global__ void ce_kernel(...  #:198
 
-# trainer/csrc/intgemm.cu (343 lines)
+# trainer/csrc/intgemm.cu (361 lines)
   int get(...  #:36
   int copy_in(...  #:42
   int copy_out(...  #:46
@@ -253,20 +259,25 @@ that needs the body.
   _CODE_VALUE = ...  #:204
   def unpack_codes(codes, K)  #:207  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
 
-# trainer/inttorch.py (162 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
-  CODES_PER_BYTE = ...  #:22
-  def _ptr(t)  #:25  
-  def defs_for_torch()  #:29  Declare the device-pointer entry points on the loaded DLL (idempotent).
-  def quantize_acts_t(x, gamma=None)  #:40  (T,K) float -> (int8 (T,K), float32 (T,)) per-row absmax, optionally folding gamma in.
-  def quantize_tensor_t(x)  #:64  Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale.
-  def ternary_t(w)  #:84  (N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
-  def pack_t(codes)  #:91  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
-  def _check(rc, what)  #:100  
-  class _IntLinear(torch.autograd.Function)  #:106  y = x @ (codes * gamma).T with integer forward and integer dX; dW integer or fp32.
-    @staticmethod def forward(ctx, x, w, dw_int, packed)  #:110  
-    @staticmethod def backward(ctx, dy)  #:127  
-  def pack_all(w)  #:150  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
-  def int_linear(x, w, dw_int=False, packed=None)  #:156  Drop-in for F.linear(x, w) with the integer forward/backward split.
+# trainer/inttorch.py (221 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
+  CODES_PER_BYTE = ...  #:23
+  def _ptr(t)  #:26  
+  def defs_for_torch()  #:30  Declare the device-pointer entry points on the loaded DLL (idempotent).
+  def quantize_acts_t(x, gamma=None)  #:42  (T,K) float -> (int8 (T,K), float32 (T,)) per-row absmax, optionally folding gamma in.
+  def quantize_tensor_t(x)  #:66  Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale.
+  def ternary_t(w)  #:86  (N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
+  def pack_t(codes)  #:93  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
+  def _check(rc, what)  #:102  
+  class _IntLinear(torch.autograd.Function)  #:108  y = x @ (codes * gamma).T with integer forward and integer dX; dW integer or fp32.
+    @staticmethod def forward(ctx, x, w, dw_int, packed)  #:112  
+    @staticmethod def backward(ctx, dy)  #:129  
+  def int8_t(w)  #:152  (N,K) float master -> (codes int8 in [-127,127], gamma (N,)) per-row absmax scale.
+  class _IntLinear8(torch.autograd.Function)  #:162  y = x @ (codes8 * gamma).T, integer forward and integer dX, fp32 dW.
+    @staticmethod def forward(ctx, x, w, packed): # noqa: ARG004 (w is carried for symmetry with apply)  #:166  
+    @staticmethod def backward(ctx, dy)  #:185  
+  def int_linear8(x, w, packed=None)  #:200  Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW.
+  def pack_all(w)  #:209  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
+  def int_linear(x, w, dw_int=False, packed=None)  #:215  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
 # trainer/loop.py (253 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:28  
@@ -285,7 +296,7 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:211  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:223  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (326 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (324 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:26  
     def __post_init__(self)  #:46  
   class Block(nn.Module)  #:53  
@@ -306,9 +317,9 @@ that needs the body.
     def forward_cached_static(self, idx, cache, offset)  #:251  One generation step into fixed buffers. Returns logits for the given positions.
     def loss(self, out, targets)  #:262  The single loss path. Callers must not choose a loss for the head type themselves:
     def _head(self, h, m)  #:275  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:289  
-  def head_nll(out, targets, cfg: ModelCfg)  #:304  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:325  
+    def forward(self, idx)  #:287  
+  def head_nll(out, targets, cfg: ModelCfg)  #:302  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:323  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -934,15 +945,17 @@ that needs the body.
   def test_shape_mismatch_is_caught_before_the_call()  #:83  
   def test_float_wgrad_kernel_matches_and_runs_on_two_streams()  #:92  
 
-# tests/test_inttorch.py (101 lines)
-  def test_pack_matches_the_numpy_packer()  #:12  
-  def test_ternary_matches_the_numpy_quantiser()  #:18  
-  def test_activation_quantiser_round_trips_within_a_code()  #:27  
-  @cuda @pytest.mark.parametrize("T,N,K", [(64, 128, 64), (128, 512, 512), (37, 96, 128)]) def test_forward_matches_the_quantised_activation_reference(T, N, K): # The shipped model quantises activations too (--qat acts), so the reference is the same # arithmetic with int8 activations, not the unquantised x.  #:37  
-  @cuda def test_activation_quantisation_is_the_only_gap_to_unquantised_x()  #:52  
-  @cuda def test_dx_matches_the_fp32_gradient()  #:65  
-  @cuda def test_dw_is_the_exact_fp32_matmul()  #:79  
-  @cuda def test_tensor_quantiser_writes_codes_with_one_scale()  #:92  
+# tests/test_inttorch.py (130 lines)
+  def test_pack_matches_the_numpy_packer()  #:13  
+  def test_ternary_matches_the_numpy_quantiser()  #:19  
+  def test_activation_quantiser_round_trips_within_a_code()  #:28  
+  @cuda @pytest.mark.parametrize("T,N,K", [(64, 128, 64), (128, 512, 512), (37, 96, 128)]) def test_forward_matches_the_quantised_activation_reference(T, N, K): # The shipped model quantises activations too (--qat acts), so the reference is the same # arithmetic with int8 activations, not the unquantised x.  #:38  
+  @cuda def test_activation_quantisation_is_the_only_gap_to_unquantised_x()  #:53  
+  @cuda def test_dx_matches_the_fp32_gradient()  #:66  
+  @cuda def test_dw_is_the_exact_fp32_matmul()  #:80  
+  @cuda def test_tensor_quantiser_writes_codes_with_one_scale()  #:93  
+  @cuda def test_int8_forward_matches_the_quantised_fp32_matmul()  #:106  
+  @cuda def test_int8_dx_matches_the_quantised_fp32_gradient()  #:119  
 
 # tests/test_kv_cache.py (43 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  

@@ -248,6 +248,24 @@ EXPORT int intgemm_dx_dev(const signed char *d_do, const unsigned char *d_codes_
     return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
 
+// int8-weight entry points: the head and the embedding ship as int8 per row, not ternary.
+EXPORT int intgemm_forward8_dev(const signed char *d_x, const signed char *d_w8,
+                                const float *d_sx, const float *d_gamma,
+                                int M, int N, int K, float *d_out)
+{
+    if (K % 4 || M <= 0 || N <= 0 || !d_x || !d_w8 || !d_sx || !d_gamma || !d_out) return 1;
+    launch_fwd8(d_x, d_w8, d_sx, d_gamma, M, N, K, nullptr, d_out);
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
+}
+
+EXPORT int intgemm_dx8_dev(const signed char *d_do, const signed char *d_w8,
+                           const float *d_so, int M, int N, int K, float *d_out)
+{
+    if (K % 4 || M <= 0 || N <= 0 || !d_do || !d_w8 || !d_so || !d_out) return 1;
+    launch_dx8(d_do, d_w8, d_so, M, N, K, nullptr, d_out);
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
+}
+
 EXPORT const char *intgemm_last_error(void) { return last_error_text(); }
 
 // --- Task I8 follow-up: does a real integer GEMM overlap a real float GEMM? -------------------

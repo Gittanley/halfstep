@@ -2,9 +2,10 @@
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from trainer import q158
-from trainer.inttorch import int_linear, pack_t, quantize_acts_t, quantize_tensor_t, ternary_t
+from trainer.inttorch import int8_t, int_linear, int_linear8, pack_t, quantize_acts_t, quantize_tensor_t, ternary_t
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 
@@ -99,3 +100,31 @@ def test_tensor_quantiser_writes_codes_with_one_scale():
     want = (x / s).round().clamp_(-127, 127)
     assert float((q.float() - want).abs().max()) == 0.0
     assert abs(s - float(x.abs().max()) / 127.0) < 1e-6
+
+
+@cuda
+def test_int8_forward_matches_the_quantised_fp32_matmul():
+    torch.manual_seed(0)
+    T, N, K = 96, 512, 128
+    x = torch.randn(T, K, device="cuda")
+    w = torch.randn(N, K, device="cuda")
+    codes, gamma = int8_t(w)
+    got = int_linear8(x, w)
+    want = F.linear(x, codes.float() * gamma[:, None])
+    rel = (got - want).abs().max() / want.abs().max()
+    assert rel < 0.02, "relative error %.4f" % rel
+
+
+@cuda
+def test_int8_dx_matches_the_quantised_fp32_gradient():
+    torch.manual_seed(0)
+    T, N, K = 64, 256, 128
+    x = torch.randn(T, K, device="cuda", requires_grad=True)
+    w = torch.randn(N, K, device="cuda")
+    dy = torch.randn(T, N, device="cuda")
+    int_linear8(x, w).backward(dy)
+    codes, gamma = int8_t(w)
+    wt = (codes.float() * gamma[:, None])
+    want = dy @ wt
+    rel = (x.grad - want).abs().max() / want.abs().max()
+    assert rel < 0.03, "relative error %.4f" % rel

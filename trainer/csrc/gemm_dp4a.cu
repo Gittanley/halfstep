@@ -137,6 +137,115 @@ void dp4a_gemm_kernel(const signed char * __restrict__ x,
     }
 }
 
+// int8 weights (the head/embedding codebook) reuse the same kernel body; only the code load
+// differs from the ternary path above.
+__global__ __launch_bounds__(THREADS, 2)
+void dp4a_gemm8_kernel(const signed char * __restrict__ x,
+                       const signed char * __restrict__ w8,
+                      const float * __restrict__ s_x,
+                      const float * __restrict__ gamma,
+                      int M, int N, int K,
+                      int * __restrict__ acc_out,
+                      float * __restrict__ out)
+{
+    __shared__ unsigned s_xw[BM][KW + 4];   // +4 pad: 16-byte-aligned rows (uint4 loads)
+    __shared__ unsigned s_ww[BN][KW + 4];   // and a stride of 36 words breaks bank aliasing
+
+    const int tid = threadIdx.y * blockDim.x + threadIdx.x;
+    const int tx = threadIdx.x;             // 0..15 -> columns
+    const int ty = threadIdx.y;             // 0..15 -> rows
+    const int m0 = blockIdx.y * BM;
+    const int n0 = blockIdx.x * BN;
+    const int KW_total = K / 4;
+
+    // acc must be int: __dp4a(int,int,int) is dp4a.s32.s32, which reads the four lanes
+    // as SIGNED chars. The unsigned overload is dp4a.u32.u32 and would turn every
+    // -1 activation into 255 -- same instruction, different lane interpretation.
+    int acc[TM][TN];
+    #pragma unroll
+    for (int i = 0; i < TM; i++)
+        #pragma unroll
+        for (int j = 0; j < TN; j++) acc[i][j] = 0;
+
+    __syncthreads();                        // lut ready
+
+    for (int kk0 = 0; kk0 < KW_total; kk0 += KW) {
+        // stage activations: BM rows x KW words
+        #pragma unroll
+        for (int t = 0; t < (BM * KW) / THREADS; t++) {
+            int idx = tid + t * THREADS;
+            int r = idx / KW, c = idx % KW;
+            int m = m0 + r;
+            s_xw[r][c] = (m < M && kk0 + c < KW_total) ? reinterpret_cast<const unsigned *>(x)[(long)m * KW_total + kk0 + c] : 0u;
+        }
+        // int8 weights are already int8 lanes: same staging, no LUT
+        #pragma unroll
+        for (int t = 0; t < (BN * KW) / THREADS; t++) {
+            int idx = tid + t * THREADS;
+            int r = idx / KW, c = idx % KW;
+            int n = n0 + r;
+            s_ww[r][c] = (n < N && kk0 + c < KW_total)
+                ? reinterpret_cast<const unsigned *>(w8)[(long)n * KW_total + kk0 + c] : 0u;
+        }
+        __syncthreads();
+
+#ifndef NO_COMPUTE   // -DNO_COMPUTE measures the staging+epilogue floor alone
+        // 128-bit shared loads: one LDS.128 feeds 4 consecutive kk, so 8 loads
+        // cover 64 dp4a instead of 48 scalar loads.
+        #pragma unroll
+        for (int kq = 0; kq < KW / 4; kq++) {
+            unsigned ax[TM][4];
+            #pragma unroll
+            for (int i = 0; i < TM; i++) {
+                uint4 v = *reinterpret_cast<const uint4 *>(&s_xw[ty + i * 16][kq * 4]);
+                ax[i][0] = v.x; ax[i][1] = v.y; ax[i][2] = v.z; ax[i][3] = v.w;
+            }
+            unsigned bw[TN][4];
+            #pragma unroll
+            for (int j = 0; j < TN; j++) {
+                uint4 v = *reinterpret_cast<const uint4 *>(&s_ww[tx + j * 16][kq * 4]);
+                bw[j][0] = v.x; bw[j][1] = v.y; bw[j][2] = v.z; bw[j][3] = v.w;
+            }
+            #pragma unroll
+            for (int q = 0; q < 4; q++)
+                #pragma unroll
+                for (int i = 0; i < TM; i++)
+                    #pragma unroll
+                    for (int j = 0; j < TN; j++)
+                        acc[i][j] = __dp4a((int)ax[i][q], (int)bw[j][q], acc[i][j]);   // 4 MACs
+        }
+#endif
+        __syncthreads();
+    }
+
+    // epilogue
+    const int KW_out = N;
+    #pragma unroll
+    for (int i = 0; i < TM; i++) {
+        int m = m0 + ty + i * 16;   // interleaved: consecutive threads -> consecutive rows
+        if (m >= M) continue;
+        float sx = s_x[m];
+        #pragma unroll
+        for (int j = 0; j < TN; j++) {
+            int n = n0 + tx + j * 16;   // and consecutive columns: coalesced stores
+            if (n >= N) continue;
+            long idx = (long)m * KW_out + n;
+            if (acc_out) acc_out[idx] = acc[i][j];
+            if (out) out[idx] = (float)acc[i][j] * sx * gamma[n];
+        }
+    }
+}
+
+
+void launch_fwd8(const signed char *d_x, const signed char *d_w8,
+                 const float *d_sx, const float *d_gamma,
+                 int M, int N, int K, int *d_acc, float *d_out)
+{
+    dim3 block(16, 16);
+    dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM);
+    dp4a_gemm8_kernel<<<grid, block>>>(d_x, d_w8, d_sx, d_gamma, M, N, K, d_acc, d_out);
+}
+
 // ---------------------------------------------------------------- host driver
 void launch_fwd(const signed char *d_x, const unsigned char *d_codes,
                    const float *d_sx, const float *d_gamma,

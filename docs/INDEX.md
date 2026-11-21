@@ -59,11 +59,11 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (358 lines, 32.6 KB)
+## NOTES.md (362 lines, 32.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
 
-## docs/MEASURED.md (740 lines, 40.2 KB)
+## docs/MEASURED.md (771 lines, 41.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -99,6 +99,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:644
   Integer training step, wired (CUDA transformer, stage C)  #:674
   The integer quantiser and the tied head (stage C, continued)  #:708
+  int8 head GEMM: the 20 ms becomes worth taking  #:742
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1

@@ -276,15 +276,13 @@ class TinyLM(nn.Module):
         """Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`."""
         if not (self.cfg.int_gemm and self.cfg.int_head) or not h.is_cuda:
             return F.linear(h, m)
-        from trainer.inttorch import int_linear, pack_all  # noqa: PLC0415
+        from trainer.inttorch import int8_t, int_linear8  # noqa: PLC0415  (no DLL on CPU)
 
         cache = getattr(self, "_head_pack", None)
         if cache is None or cache[0] is not m or cache[1] != m._version:
-            cache = (m, m._version, *pack_all(m))
+            cache = (m, m._version, int8_t(m))
             self._head_pack = cache
-        # the head's dlogits are ~1e-4 each (8192-way softmax), so a per-tensor int8 scale
-        # annihilates almost all of them: measured val 20.2 after 700 steps. fp32 dW here.
-        return int_linear(h, m, False, cache[2:])
+        return int_linear8(h, m, cache[2])
 
     def forward(self, idx):
         h = self.body(idx)
