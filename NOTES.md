@@ -305,7 +305,8 @@ Dead ends, do not retry:
   became raises, `codes_agreement` and `eval_set` are gone, retrieval no longer truncates its fact.
 - Pending decision, not started: retrain the reference rung with `loop4` (4 unique blocks, depth 8,
   -42.5% block params for +0.0191 nats, 11% faster steps) to ship ~6.6 MiB instead of 8.86 MiB.
-  12 h local for a full epoch; Kaggle's GPU is dead for this account, so local or nothing.
+  12 h local for a full epoch. Kaggle: verification done, quota reports 30h GPU remaining (2026-11-21),
+  but a GPU session has not been observed to start, so treat 12 h local as the only proven path. Backburner.
 - Deferred, costed, unstarted: fused decode/training kernel (6-12 sessions, the only real speed
   lever left), MTP heads, kv quantisation, max-autotune (+5%), chunked cross-entropy, doc-length
   filtering, a second TinyStories epoch (~0.01 nats for 12 h).

@@ -288,8 +288,12 @@ not corrupt the model.
 - **The 66M rung at a 3-epoch horizon** is the one experiment left whose effect could clear the gate:
   about 50 minutes for both arms. Everything measured so far says the outcome would be a near-tie at
   1.8x the compute, which is why it has not been run.
-- **Kaggle as a larger-GPU path** is dead for this account: GPU access needs identity verification, and
-  the P100 accelerator name is retired. Uploads and the kernel pipeline work; the sessions run on CPU.
+- **Kaggle as a larger-GPU path** was gated, not dead: GPU access needed phone verification, which the
+  user has since completed, and the P100 accelerator name is retired so a T4 is the only target. Quota
+  reads 30h GPU / 20h TPU remaining (checked 2026-11-21 with `python -m kaggle quota`), but that figure
+  does not prove a GPU session will start: the earlier refusal happened at launch, not at the quota
+  counter. Unconfirmed until a session actually runs. Uploads and the kernel pipeline work; the earlier
+  v5 session ran to completion on CPU. On the backburner by the user's decision.
 
 ## 12. Post-ladder method results
 
