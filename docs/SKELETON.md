@@ -597,7 +597,7 @@ that needs the body.
   def linears(model)  #:27  
   def main()  #:33  
 
-# bench/run_codec.py (49 lines)
+# bench/run_codec.py (50 lines)
   def main()  #:16  
 
 # bench/sensitivity.py (102 lines)

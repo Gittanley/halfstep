@@ -120,7 +120,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Verdict  #:256
   Not checked  #:268
 
-## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (2895 lines, 190.1 KB)
+## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.6 KB)
   (history; outline omitted - grep the file if you need it)
 
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)

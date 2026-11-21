@@ -15,7 +15,8 @@ from bench.codec import MarkovByteModel, UniformModel, baselines, bits_per_byte,
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in-domain", default="docs/superpowers/plans/2026-11-19-bitnet-integer-training.md")
+    # MEASURED.md: the largest English prose file in the repo (the plan doc was compressed to 11 KB)
+    ap.add_argument("--in-domain", default="docs/MEASURED.md")
     ap.add_argument("--train-bytes", type=int, default=20000)
     ap.add_argument("--test-bytes", type=int, default=4000)
     a = ap.parse_args()
