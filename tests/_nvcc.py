@@ -5,13 +5,20 @@ to rebuild binaries that had not changed. The key is the source content, so an e
 rebuilds and the stale-binary trap still holds: a failed compile can never leave an old exe behind
 under the same key.
 """
+
 import hashlib
 import pathlib
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / "trainer" / "csrc" / "build"
+
+# Each verifier spends 8-14 s in a single-threaded CPU reference loop and none of them
+# shares state, so running the three at once turns 31 s of a 59 s suite into 14 s.
+VERIFIERS = ("gemm_dx.cu", "gemm_dw.cu", "gemm_dp4a.cu")
+_DONE = {}
 
 
 def build(cu, *flags):
@@ -26,11 +33,31 @@ def build(cu, *flags):
 
             pytest.skip("nvcc not available")
         BUILD.mkdir(exist_ok=True)
-        r = subprocess.run(["nvcc", *flags, "-o", str(exe), str(cu)],
-                           capture_output=True, text=True)
+        r = subprocess.run(["nvcc", *flags, "-o", str(exe), str(cu)], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         assert exe.exists(), "nvcc reported success but produced no binary"
     return exe
+
+
+def _run_verifier(cu):
+    _DONE[cu] = subprocess.run([str(build(cu))], capture_output=True, text=True)
+
+
+def start_verifiers():
+    """Build and run every verifier now, concurrently; `verifier()` waits for its result."""
+    if shutil.which("nvcc") is None:
+        return
+    with ThreadPoolExecutor(len(VERIFIERS)) as pool:
+        for fut in [pool.submit(_run_verifier, ROOT / "trainer" / "csrc" / n) for n in VERIFIERS]:
+            fut.result()
+
+
+def verifier(cu):
+    """The `subprocess.run` result of a verifier binary, built and run once per session."""
+    cu = pathlib.Path(cu)
+    if cu not in _DONE:
+        _run_verifier(cu)
+    return _DONE[cu]
 
 
 def compile_info(cu, *flags):
@@ -50,9 +77,8 @@ def compile_info(cu, *flags):
 
         pytest.skip("nvcc not available")
     BUILD.mkdir(exist_ok=True)
-    r = subprocess.run(["nvcc", *flags, "-o", str(BUILD / "spill_probe.exe"), str(cu)],
-                       capture_output=True, text=True)
-    info = r.stdout + r.stderr   # nvcc sends -Xptxas -v output to stdout on Windows
+    r = subprocess.run(["nvcc", *flags, "-o", str(BUILD / "spill_probe.exe"), str(cu)], capture_output=True, text=True)
+    info = r.stdout + r.stderr  # nvcc sends -Xptxas -v output to stdout on Windows
     assert r.returncode == 0, info
     log.write_text(info, encoding="utf-8")
     return info

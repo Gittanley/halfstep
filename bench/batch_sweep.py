@@ -7,9 +7,11 @@ Each batch runs in its own subprocess under a hard timeout, because on Windows a
 fits does not fail fast: WDDM spills to system RAM and the arm thrashes for minutes while looking alive.
 An earlier in-process version did exactly that and had to be killed at 3846 MiB of 4096 MiB.
 
-Run: python -m bench.batch_sweep              # driver, all arms
-     python -m bench.batch_sweep --batch 16   # one arm (what the driver spawns)
+Run: python -m bench.batch_sweep                        # driver, all arms
+     python -m bench.batch_sweep --batch 32 --int --ckpt  # one measured config
 """
+import argparse
+import dataclasses
 import statistics
 import subprocess
 import sys
@@ -30,11 +32,18 @@ WARM, TIMED, REPS = 3, 20, 3
 TIMEOUT = 240
 
 
-def one_arm(batch):
-    dev = torch.device("cuda")
+def _model_cfg(int_path, ckpt):
     rung = get("reference")
+    if int_path or ckpt:
+        return dataclasses.replace(rung.model, int_gemm=int_path, int_dw=int_path,
+                                   int_head=int_path, checkpoint=ckpt)
+    return rung.model
+
+
+def one_arm(batch, int_path=False, ckpt=False):
+    dev = torch.device("cuda")
     torch.manual_seed(0)
-    model = TinyLM(rung.model).to(dev)
+    model = TinyLM(_model_cfg(int_path, ckpt)).to(dev)
     apply_qat(model, "token")
     cfg = TrainCfg(batch_size=batch, seq_len=SEQ, lr=1e-3, warmup=10, total_steps=1000, device=str(dev))
     opt = make_optimizer(model, cfg)
@@ -58,9 +67,13 @@ def one_arm(batch):
 
 
 def main(argv=None):
-    argv = argv if argv is not None else sys.argv[1:]
-    if argv[:1] == ["--batch"]:
-        one_arm(int(argv[1]))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--batch", type=int, help="time only this batch and exit")
+    ap.add_argument("--int", action="store_true", help="integer GEMM, dW and int8 head")
+    ap.add_argument("--ckpt", action="store_true", help="gradient checkpointing")
+    args = ap.parse_args(argv)
+    if args.batch:
+        one_arm(args.batch, args.int, args.ckpt)
         return
 
     print("%6s %10s %12s %12s" % ("batch", "ms/step", "tok/s", "peak MiB"), flush=True)

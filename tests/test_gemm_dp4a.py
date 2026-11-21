@@ -1,10 +1,9 @@
 import pathlib
 import re
-import subprocess
 
 import pytest
 
-from tests._nvcc import build, compile_info
+from tests._nvcc import compile_info, verifier
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CU = ROOT / "trainer" / "csrc" / "gemm_dp4a.cu"
@@ -12,7 +11,7 @@ CU = ROOT / "trainer" / "csrc" / "gemm_dp4a.cu"
 
 @pytest.fixture(scope="module")
 def output():
-    run = subprocess.run([str(build(CU))], capture_output=True, text=True)
+    run = verifier(CU)
     assert run.returncode == 0, run.stdout + run.stderr
     return run.stdout
 

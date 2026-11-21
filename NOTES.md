@@ -398,3 +398,11 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   2.88 T-MAC/s | BK64 19.5 / 2.65 | BM128/TM8 40.0 / 1.29 | BM32/TM2 27.2 / 1.90 | BK256 over the
   48 KB static shared limit. 4x8 is optimal here too; the 2.88 vs 4.6 gap is K=512, not the tile.
   Constants are #ifndef-guarded now so the sweep is repeatable. Default build 980.2 ms 16,714 tok/s.
+
+iteration speed -- test suite: three verifier exes cost 14.1 + 8.6 + 8.2 s in serial CPU reference
+loops. tests/conftest.py now starts all three concurrently at session start (tests/_nvcc.py
+start_verifiers/verifier). fast subset 59 -> 26.5 s, full suite 149 -> 74 s.
+iteration speed -- `bench/batch_sweep.py --batch N [--int] [--ckpt]` is now the one-command step
+timer (argparse, own process, 240 s timeout). Same harness, 20 steps, 3 repeats: batch 8 fp32
+456.7 ms / 8,970 tok/s / 2,082 MiB vs batch 32 int+ckpt 996.8-998.4 ms / 16,436-16,410 tok/s /
+2,762 MiB = 1.83x within one harness.

@@ -425,12 +425,13 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/batch_sweep.py (85 lines)
-  BATCHES = ...  #:27
-  SEQ = ...  #:28
-  TIMEOUT = ...  #:30
-  def one_arm(batch)  #:33  
-  def main(argv=None)  #:60  
+# bench/batch_sweep.py (98 lines)
+  BATCHES = ...  #:29
+  SEQ = ...  #:30
+  TIMEOUT = ...  #:32
+  def _model_cfg(int_path, ckpt)  #:35  
+  def one_arm(batch, int_path=False, ckpt=False)  #:43  
+  def main(argv=None)  #:69  
 
 # bench/capacity_screen.py (78 lines)
   RUNGS = ...  #:24
@@ -725,11 +726,19 @@ that needs the body.
 
 # tests/__init__.py (0 lines)
 
-# tests/_nvcc.py (58 lines)
-  ROOT = ...  #:13
-  BUILD = ...  #:14
-  def build(cu, *flags)  #:17  
-  def compile_info(cu, *flags)  #:36  
+# tests/_nvcc.py (84 lines)
+  ROOT = ...  #:15
+  BUILD = ...  #:16
+  VERIFIERS = ...  #:20
+  _DONE = ...  #:21
+  def build(cu, *flags)  #:24  
+  def _run_verifier(cu)  #:42  
+  def start_verifiers()  #:46  
+  def verifier(cu)  #:55  
+  def compile_info(cu, *flags)  #:63  
+
+# tests/conftest.py (8 lines)
+  def pytest_sessionstart(session)  #:6  
 
 # tests/test_attn_flash.py (37 lines)
   @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device") @pytest.mark.parametrize("shape", [(1, 1, 40), (1, 1, 512), (2, 2, 512), (8, 8, 512)]) def test_forward_matches_sdpa(shape)  #:12  
@@ -854,35 +863,35 @@ that needs the body.
   def test_compressed_store_round_trips_a_torch_model(tmp_path)  #:120  
   def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path)  #:141  
 
-# tests/test_gemm_dp4a.py (46 lines)
-  ROOT = ...  #:9
-  CU = ...  #:10
-  @pytest.fixture(scope="module") def output()  #:14  
-  def test_ternary_gemm_is_bit_exact_against_the_cpu_reference(output)  #:20  
-  def test_scaled_epilogue_is_exact_not_merely_close(output)  #:27  
-  def test_boundary_shape_is_covered(output)  #:31  
-  def test_throughput_is_reported_with_a_median_of_five(output)  #:37  
-  def test_no_register_spill_is_announced_at_build_time()  #:43  
+# tests/test_gemm_dp4a.py (45 lines)
+  ROOT = ...  #:8
+  CU = ...  #:9
+  @pytest.fixture(scope="module") def output()  #:13  
+  def test_ternary_gemm_is_bit_exact_against_the_cpu_reference(output)  #:19  
+  def test_scaled_epilogue_is_exact_not_merely_close(output)  #:26  
+  def test_boundary_shape_is_covered(output)  #:30  
+  def test_throughput_is_reported_with_a_median_of_five(output)  #:36  
+  def test_no_register_spill_is_announced_at_build_time()  #:42  
 
-# tests/test_gemm_dw.py (47 lines)
-  ROOT = ...  #:9
-  CU = ...  #:10
-  @pytest.fixture(scope="module") def output()  #:14  
-  def test_weight_gradient_is_bit_exact_against_the_cpu_reference(output)  #:20  
-  def test_scaled_epilogue_is_exact(output)  #:27  
-  def test_reduction_tail_is_covered(output)  #:31  
-  def test_integer_dw_runs_near_the_forward_rate(output)  #:37  
-  def test_no_register_spill()  #:45  
+# tests/test_gemm_dw.py (46 lines)
+  ROOT = ...  #:8
+  CU = ...  #:9
+  @pytest.fixture(scope="module") def output()  #:13  
+  def test_weight_gradient_is_bit_exact_against_the_cpu_reference(output)  #:19  
+  def test_scaled_epilogue_is_exact(output)  #:26  
+  def test_reduction_tail_is_covered(output)  #:30  
+  def test_integer_dw_runs_near_the_forward_rate(output)  #:36  
+  def test_no_register_spill()  #:44  
 
-# tests/test_gemm_dx.py (49 lines)
-  ROOT = ...  #:9
-  CU = ...  #:10
-  @pytest.fixture(scope="module") def output()  #:14  
-  def test_activation_gradient_is_bit_exact(output)  #:20  
-  def test_tail_shape_with_odd_k(output)  #:27  
-  def test_dx_runs_near_the_forward_rate(output)  #:32  
-  def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:38  
-  def test_no_register_spill()  #:47  
+# tests/test_gemm_dx.py (48 lines)
+  ROOT = ...  #:8
+  CU = ...  #:9
+  @pytest.fixture(scope="module") def output()  #:13  
+  def test_activation_gradient_is_bit_exact(output)  #:19  
+  def test_tail_shape_with_odd_k(output)  #:26  
+  def test_dx_runs_near_the_forward_rate(output)  #:31  
+  def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:37  
+  def test_no_register_spill()  #:46  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14
