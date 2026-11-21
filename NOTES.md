@@ -386,3 +386,11 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   dp4a_dw 101.7, dp4a_dx 78.9, qacts 69.2, fmha fwd 68.7, head 42.6, qfixed+qmax 60.1. Attention 25%,
   dp4a GEMMs 34%, activation quantisation 13%; launch gaps down to 22 ms.
 - int_dw at batch 32 pays 1.11x (1112.2 -> 999.9 ms, 14,731 -> 16,385 tok/s, same VRAM). Keep.
+- Quantiser micro-experiments that did NOT pay (do not retry): keeping the row in registers to
+  skip the second read (998 ms vs 999.9 baseline, nothing), and warp-per-row with 8 rows per block
+  (1019 ms, worse). The 69 ms is not read-bandwidth: isolated intqacts on (16384,2048) is 1.87 ms at
+  90 GB/s against 164 GB/s for a plain copy. Reverted to the block-per-row kernel.
+- Wired ternary forward GEMM is overhead bound at the model's shapes: int_linear M=16384 gives qkv
+  2.91, proj 1.67, w1 3.22, w2 2.98 T-MAC/s (total 18.1 ms/layer, 2.85 aggregate) against 4.13-4.6
+  for the bench shapes, because K=512 leaves only 4 k-steps per block to amortise a 8192-output
+  epilogue. Bigger tiles (BN 128 -> 256) are the lever, ~5-8% of the step.
