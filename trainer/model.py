@@ -39,6 +39,8 @@ class ModelCfg:
     n_experts: int = 0        # 0 = dense MLP; >1 replaces it with top-k routed full-width experts
     top_k: int = 2            # experts used per token (active params = top_k / n_experts of the FFN)
     moe_aux: float = 0.01     # load-balance loss weight; 0 disables the router term
+    int_gemm: bool = False    # block projections through the dp4a kernels instead of fp32 cuBLAS
+    int_dw: bool = False      # weight gradients integer too (per-tensor int8 scales)
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -62,6 +64,8 @@ class Block(nn.Module):
         else:
             self.w1 = nn.Linear(d, cfg.ffn, bias=False)
             self.w2 = nn.Linear(cfg.ffn, d, bias=False)
+        self.int_gemm = cfg.int_gemm
+        self.int_dw = cfg.int_dw
         self.qk_norm = cfg.qk_norm
         self._aux = None      # router load-balance term, reset by every forward
         if cfg.qk_norm:
@@ -72,6 +76,24 @@ class Block(nn.Module):
             return torch.utils.checkpoint.checkpoint(self._fwd, x, use_reentrant=False)
         return self._fwd(x)
 
+    def _lin(self, x, m):
+        """One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+
+        The integer path is a torch.autograd.Function over the same dp4a kernels the benches use, so
+        AdamW keeps running on the fp32 masters and no optimizer path changes.
+        """
+        if not self.int_gemm:
+            return m(x)
+        from trainer.inttorch import int_linear, pack_all  # noqa: PLC0415  (no DLL on CPU)
+
+        # packing costs 2.1 ms per layer, so it happens once per weight version, not once per call;
+        # any in-place update by the optimizer bumps _version and repacks on the next forward
+        cache = getattr(m, "_intp", None)
+        if cache is None or cache[0] != m.weight._version:
+            cache = (m.weight._version, *pack_all(m.weight))
+            m._intp = cache
+        return int_linear(x, m.weight, self.int_dw, cache[1:])
+
     def _mlp(self, x):
         """Dense GELU FFN, or the routed experts when `n_experts > 1`.
 
@@ -79,7 +101,7 @@ class Block(nn.Module):
         the block has one return value. Only training accumulates it, and every forward resets it.
         """
         if getattr(self, "moe", None) is None:
-            return self.w2(F.gelu(self.w1(x)))
+            return self._lin(F.gelu(self._lin(x, self.w1)), self.w2)
         out, aux = self.moe(x)
         if self.training:
             self._aux = aux if self._aux is None else self._aux + aux
@@ -93,7 +115,7 @@ class Block(nn.Module):
         would have to be built by hand, and generation never needs that.
         """
         B, T, D = x.shape
-        q, k, v = self.qkv(self.ln1(x)).split(D, dim=2)
+        q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
         q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
         k = k.view(B, T, self.heads, self.hd).transpose(1, 2)
         v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
@@ -109,7 +131,7 @@ class Block(nn.Module):
             # every cached key is at or before the new position, so no mask is needed
             y = F.scaled_dot_product_attention(q, k, v, is_causal=False)
         y = y.transpose(1, 2).reshape(B, T, D)
-        x = x + self.proj(y)
+        x = x + self._lin(y, self.proj)
         x = x + self._mlp(self.ln2(x))
         return x, (k, v)
 
@@ -124,7 +146,7 @@ class Block(nn.Module):
         B, T, D = x.shape
         if T != 1:
             raise ValueError("static cached attention takes one new position at a time")
-        q, k, v = self.qkv(self.ln1(x)).split(D, dim=2)
+        q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
         q = q.view(B, 1, self.heads, self.hd).transpose(1, 2)
         k = k.view(B, 1, self.heads, self.hd).transpose(1, 2)
         v = v.view(B, 1, self.heads, self.hd).transpose(1, 2)
@@ -138,13 +160,13 @@ class Block(nn.Module):
         allow = torch.arange(kb.shape[2], device=x.device)[None, :] <= off
         y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow)
         y = y.transpose(1, 2).reshape(B, 1, D)
-        x = x + self.proj(y)
+        x = x + self._lin(y, self.proj)
         x = x + self._mlp(self.ln2(x))
         return x
 
     def _fwd(self, x):
         B, T, D = x.shape
-        q, k, v = self.qkv(self.ln1(x)).split(D, dim=2)
+        q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
         q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
         k = k.view(B, T, self.heads, self.hd).transpose(1, 2)
         v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
@@ -152,7 +174,7 @@ class Block(nn.Module):
             q, k = self.qn(q), self.kn(k)
         y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         y = y.transpose(1, 2).reshape(B, T, D)
-        x = x + self.proj(y)
+        x = x + self._lin(y, self.proj)
         x = x + self._mlp(self.ln2(x))
         return x
 

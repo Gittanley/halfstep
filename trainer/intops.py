@@ -90,6 +90,11 @@ def lib():
     d.intgemm_dw.restype = ctypes.c_int
     d.intgemm_dx.argtypes = [i8p, u8p, f32p, ctypes.c_int, ctypes.c_int, ctypes.c_int, f32p]
     d.intgemm_dx.restype = ctypes.c_int
+    d.intgemm_dw_dev.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_float, ctypes.c_float,
+                                 ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+    d.intgemm_dw_dev.restype = ctypes.c_int
+    d.intqacts_dev.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_int, ctypes.c_int]
+    d.intqacts_dev.restype = ctypes.c_int
     d.intgemm_bench_pair.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                     ctypes.c_int, ctypes.c_int, f32p]
     d.intgemm_bench_pair.restype = ctypes.c_int

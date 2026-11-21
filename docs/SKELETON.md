@@ -102,10 +102,12 @@ that needs the body.
   __global__ void adamw_kernel(...  #:183
   __global__ void ce_kernel(...  #:198
 
-# trainer/csrc/intgemm.cu (230 lines)
+# trainer/csrc/intgemm.cu (286 lines)
   int get(...  #:36
   int copy_in(...  #:42
   int copy_out(...  #:46
+  __global__ void qacts_rows_kernel(...  #:119
+  int iv = __float2int_rn(...  #:149
 
 # trainer/csrc/inttrain.cu (445 lines)
   static int alloc_dev(...  #:62
@@ -232,34 +234,36 @@ that needs the body.
   def model_torch(vocab, d, seed=0, n_hidden=2)  #:152  The identical architecture in float32, so a loss comparison isolates quantisation.
   def torch_step(model, opt, tokens, targets)  #:163  
 
-# trainer/intops.py (203 lines) -- trainer/intops.py -- Python access to the three verified integer GEMMs.
+# trainer/intops.py (208 lines) -- trainer/intops.py -- Python access to the three verified integer GEMMs.
   DLL_PATH = ...  #:25
   def _declare_chain(d)  #:28  Argument and return types for the device-resident chain (intchain.cu, inttrain.cu).
   @functools.cache def lib()  #:73  Load the DLL once. Raises with a clear message if it was never built.
-  def bench_pair(M, N, K, T, reps=5, streamed=False)  #:117  Wall time in ms for an integer forward GEMM and a float wgrad GEMM, serial or on two streams.
-  def _i8(a)  #:131  
-  def _u8(a)  #:135  
-  def _f32(a)  #:139  
-  def _ptr(a)  #:143  
-  def _check(rc, what, arrays)  #:149  
-  def forward(x, codes, s_x, gamma)  #:156  
-  def dw(dout, act, s_o, s_a)  #:169  dout (T, M) and act (T, N), token-major; returns dW (M, N).
-  def dx(dout, codes_t, s_o)  #:182  
-  _CODE_VALUE = ...  #:194
-  def unpack_codes(codes, K)  #:197  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
+  def bench_pair(M, N, K, T, reps=5, streamed=False)  #:122  Wall time in ms for an integer forward GEMM and a float wgrad GEMM, serial or on two streams.
+  def _i8(a)  #:136  
+  def _u8(a)  #:140  
+  def _f32(a)  #:144  
+  def _ptr(a)  #:148  
+  def _check(rc, what, arrays)  #:154  
+  def forward(x, codes, s_x, gamma)  #:161  
+  def dw(dout, act, s_o, s_a)  #:174  dout (T, M) and act (T, N), token-major; returns dW (M, N).
+  def dx(dout, codes_t, s_o)  #:187  
+  _CODE_VALUE = ...  #:199
+  def unpack_codes(codes, K)  #:202  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
 
-# trainer/inttorch.py (103 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
+# trainer/inttorch.py (148 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
   CODES_PER_BYTE = ...  #:22
   def _ptr(t)  #:25  
   def defs_for_torch()  #:29  Declare the device-pointer entry points on the loaded DLL (idempotent).
-  def quantize_acts_t(x)  #:40  (T,K) float -> (int8 (T,K), float32 (T,)) per-token absmax, the QAT 'acts' recipe.
-  def ternary_t(w)  #:47  (N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
-  def pack_t(codes)  #:54  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
-  def _check(rc, what)  #:63  
-  class _IntLinear(torch.autograd.Function)  #:69  y = x @ (codes * gamma).T with integer forward and integer dX; dW stays fp32 in torch.
-    @staticmethod def forward(ctx, x, w)  #:73  
-    @staticmethod def backward(ctx, dy)  #:86  
-  def int_linear(x, w)  #:101  Drop-in for F.linear(x, w) with the integer forward/backward split.
+  def quantize_acts_t(x, gamma=None)  #:40  (T,K) float -> (int8 (T,K), float32 (T,)) per-row absmax, optionally folding gamma in.
+  def quantize_tensor_t(x)  #:64  Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale.
+  def ternary_t(w)  #:70  (N,K) float master -> (codes int8 (N,K) in {-1,0,1}, gamma (N,)) absmean scale.
+  def pack_t(codes)  #:77  (rows, cols) int8 {-1,0,1} -> (rows, cols/4) uint8, the same layout as q158.pack_codes.
+  def _check(rc, what)  #:86  
+  class _IntLinear(torch.autograd.Function)  #:92  y = x @ (codes * gamma).T with integer forward and integer dX; dW integer or fp32.
+    @staticmethod def forward(ctx, x, w, dw_int, packed)  #:96  
+    @staticmethod def backward(ctx, dy)  #:113  
+  def pack_all(w)  #:136  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
+  def int_linear(x, w, dw_int=False, packed=None)  #:142  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
 # trainer/loop.py (253 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:28  
@@ -278,28 +282,29 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:211  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:223  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (289 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (311 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:26  
-    def __post_init__(self)  #:43  
-  class Block(nn.Module)  #:50  
-    def __init__(self, cfg)  #:51  
-    def forward(self, x)  #:70  
-    def _mlp(self, x)  #:75  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def cached(self, x, past=None)  #:88  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:116  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:145  
-  class TinyLM(nn.Module)  #:160  
-    def __init__(self, cfg: ModelCfg)  #:161  
-    @staticmethod def _init(m)  #:186  
-    def body(self, idx)  #:190  
-    def head_weights(self)  #:200  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def forward_cached(self, idx, past=None, offset=0)  #:208  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:220  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:228  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:239  The single loss path. Callers must not choose a loss for the head type themselves:
-    def forward(self, idx)  #:252  
-  def head_nll(out, targets, cfg: ModelCfg)  #:267  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:288  
+    def __post_init__(self)  #:45  
+  class Block(nn.Module)  #:52  
+    def __init__(self, cfg)  #:53  
+    def forward(self, x)  #:74  
+    def _lin(self, x, m)  #:79  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:97  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def cached(self, x, past=None)  #:110  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:138  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:167  
+  class TinyLM(nn.Module)  #:182  
+    def __init__(self, cfg: ModelCfg)  #:183  
+    @staticmethod def _init(m)  #:208  
+    def body(self, idx)  #:212  
+    def head_weights(self)  #:222  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def forward_cached(self, idx, past=None, offset=0)  #:230  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:242  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:250  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:261  The single loss path. Callers must not choose a loss for the head type themselves:
+    def forward(self, idx)  #:274  
+  def head_nll(out, targets, cfg: ModelCfg)  #:289  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:310  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -571,12 +576,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (142 lines)
+# bench/method_screen.py (145 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:55
-  def resolve(arm, cfg)  #:87  
-  def main()  #:94  
+  RELATIVE = ...  #:58
+  def resolve(arm, cfg)  #:90  
+  def main()  #:97  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18

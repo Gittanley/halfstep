@@ -670,3 +670,37 @@ instead of the four-elementwise-op torch chain (2.6 ms of the 10.3).
 Correctness: `tests/test_inttorch.py`, 9 tests. Forward matches the quantised-activation reference
 to 1e-5 relative, the fp32 dW is exact to 1e-6, and the gap to unquantised x is 6.3e-3, which is
 int8 activation quantisation and nothing else.
+
+### Integer training step, wired (CUDA transformer, stage C)
+
+`ModelCfg.int_gemm` / `int_dw` route every block projection through the dp4a kernels; `int_dw=False`
+keeps the fp32 dW matmul in torch. Reference rung, 20 steps, batch 8x512, same warm cache:
+
+| arm | ms/step | tok/s | vs base |
+|---|---:|---:|---:|
+| base (fp32 cuBLAS) | 380.7 | 10,759 | 1.00x |
+| int_gemm | 324.6 | 12,620 | 1.17x |
+| int_gemm + int_dw | **320.9** | **12,762** | **1.19x** |
+
+Where the step time goes with both flags on (torch.profiler, per step): attention fmha 57.2 ms,
+dp4a_dw 26.2, qacts_rows 21.1, dp4a_gemm 20.5, dp4a_dx 20.1, head sgemm 37.7, elementwise 13.5,
+rest CPU/optimiser. **The three dp4a GEMMs move 308 G-MAC in 66.8 ms = 4.6 T-MAC/s**, so the kernel
+target of 4 T-MAC/s is met; the step is 1.19x because two thirds of it is now attention, the tied
+head GEMM and the quantiser/optimiser glue, none of which the GEMM swap touches.
+
+Two measured translation costs, both fixed here: packing the ternary codes was 2.1 ms per layer per
+call (now cached per `weight._version`, repacked when the optimizer updates), and the torch
+elementwise quantiser chain cost 183 ms of a 376 ms step (963 + 4x480 launches, 13 ms of reductions)
+against 21 ms for `intqacts_dev`, the single-kernel replacement now in `trainer/csrc/intgemm.cu`.
+
+Quality, `bench/method_screen.py` micro rung, wt2, 700 steps, 3 paired seeds, gate 0.2 nats:
+
+| arm | mean val | paired vs base |
+|---|---:|---|
+| base | 5.5049 | - |
+| int_gemm | 5.5109 | +0.0060 (sd 0.0084) |
+| int_gemm + int_dw | 5.4618 | -0.0431 (sd 0.1119) |
+
+**The +1.44-nat integer-wgrad gap does not reproduce on the real model.** It was measured on the
+standalone device MLP, which had its own optimiser, schedule and per-tensor scaling; on the actual
+transformer, integer dW is inside noise. That rejection should not be quoted again.

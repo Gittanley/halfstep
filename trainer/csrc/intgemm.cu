@@ -112,6 +112,54 @@ EXPORT int intgemm_dx(const signed char *h_do, const unsigned char *h_codes_t,
     return 0;
 }
 
+// One kernel for "quantise a 2-D float tensor to int8, per-row absmax, optionally times gamma".
+// This is the translation layer the integer GEMM needs at every boundary. Doing it with torch
+// elementwise ops cost 183 ms of a 376 ms step (profiled: 963 + 4x480 elementwise launches plus
+// 13 ms of reductions); this replaces all of it with one launch.
+__global__ void qacts_rows_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+                                  signed char * __restrict__ q, float * __restrict__ s,
+                                  float * __restrict__ s_max, int M, int N)
+{
+    __shared__ float warp_max[32];
+    const int row = blockIdx.x;
+    const float *xr = x + (size_t)row * N;
+    float mx = 0.f;
+    for (int i = threadIdx.x; i < N; i += blockDim.x)
+        mx = fmaxf(mx, fabsf(xr[i] * (gamma ? gamma[i] : 1.f)));
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1)
+        mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, off));
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    if (lane == 0) warp_max[warp] = mx;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float m = 0.f;
+        const int nw = (blockDim.x + 31) >> 5;
+        for (int w = 0; w < nw; w++) m = fmaxf(m, warp_max[w]);
+        const float scale = m > 0.f ? m / 127.f : 1.f;
+        s[row] = scale;
+        if (s_max) atomicMax((int *)s_max, __float_as_int(scale));
+        // the reciprocal goes back through shared memory, not through the global write above
+        warp_max[0] = scale > 0.f ? 1.f / scale : 0.f;
+    }
+    __syncthreads();
+    const float inv = warp_max[0];
+    for (int i = threadIdx.x; i < N; i += blockDim.x) {
+        const float v = xr[i] * (gamma ? gamma[i] : 1.f) * inv;
+        int iv = __float2int_rn(v);
+        iv = iv > 127 ? 127 : (iv < -127 ? -127 : iv);
+        q[(size_t)row * N + i] = (signed char)iv;
+    }
+}
+
+EXPORT int intqacts_dev(const float *d_x, const float *d_gamma, signed char *d_q, float *d_s,
+                        float *d_s_max, int M, int N)
+{
+    if (M <= 0 || N <= 0 || !d_x || !d_q || !d_s) return 1;
+    qacts_rows_kernel<<<M, 256>>>(d_x, d_gamma, d_q, d_s, d_s_max, M, N);
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
+}
+
 // Device-pointer path: no host staging at all. These are the entry points a torch autograd
 // Function uses, because torch already owns device tensors and copying them home per layer is
 // what made the host-copy wrappers useless at step scale (see docs/MEASURED.md).
@@ -122,8 +170,17 @@ EXPORT int intgemm_forward_dev(const signed char *d_x, const unsigned char *d_co
     if (K % 4 || M <= 0 || N <= 0 || K <= 0 || !d_x || !d_codes || !d_sx || !d_gamma || !d_out)
         return 1;
     launch_fwd(d_x, d_codes, d_sx, d_gamma, M, N, K, nullptr, d_out);
-    if (cudaGetLastError() != cudaSuccess) return 4;
-    return cudaDeviceSynchronize() == cudaSuccess ? 0 : 5;
+    // no sync here: torch already serialises the stream, and a sync per kernel was 2-4x of the
+    // saved GEMM time. Launch errors are still returned; compute errors surface on the next op.
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
+}
+
+EXPORT int intgemm_dw_dev(const signed char *d_do, const signed char *d_act,
+                          float s_o, float s_a, int M, int N, int T, float *d_out)
+{
+    if (T % 4 || M <= 0 || N <= 0 || !d_do || !d_act || !d_out) return 1;
+    launch_dw(d_do, d_act, s_o, s_a, M, N, T, nullptr, d_out);
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
 
 EXPORT int intgemm_dx_dev(const signed char *d_do, const unsigned char *d_codes_t,
@@ -131,8 +188,7 @@ EXPORT int intgemm_dx_dev(const signed char *d_do, const unsigned char *d_codes_
 {
     if (K % 4 || M <= 0 || N <= 0 || !d_do || !d_codes_t || !d_so || !d_out) return 1;
     launch_dx(d_do, d_codes_t, d_so, M, N, K, nullptr, d_out);
-    if (cudaGetLastError() != cudaSuccess) return 4;
-    return cudaDeviceSynchronize() == cudaSuccess ? 0 : 5;
+    return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
 
 EXPORT const char *intgemm_last_error(void) { return last_error_text(); }

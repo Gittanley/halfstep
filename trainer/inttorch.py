@@ -37,11 +37,34 @@ def defs_for_torch():
     return d
 
 
-def quantize_acts_t(x):
-    """(T,K) float -> (int8 (T,K), float32 (T,)) per-token absmax, the QAT 'acts' recipe."""
-    s = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / 127.0
-    q = torch.round(x / s).clamp_(-127, 127).to(torch.int8).contiguous()
-    return q, s.reshape(-1).contiguous()
+def quantize_acts_t(x, gamma=None):
+    """(T,K) float -> (int8 (T,K), float32 (T,)) per-row absmax, optionally folding gamma in.
+
+    One device kernel, not the torch chain it replaced: the elementwise quantiser cost 183 ms of a
+    376 ms integer step, which is more than the GEMMs it feeds.
+    """
+    if not x.is_cuda:                      # CPU callers (tests, analysis) keep the torch path
+        if gamma is not None:
+            x = x * gamma
+        sc = x.abs().amax(dim=1, keepdim=True).clamp_min(1e-12) / 127.0
+        return (torch.round(x / sc).clamp_(-127, 127).to(torch.int8).contiguous(),
+                sc.reshape(-1).contiguous())
+    d = defs_for_torch()
+    x = x.contiguous()
+    if gamma is not None:
+        gamma = gamma.contiguous()
+    T, K = x.shape
+    q = torch.empty(T, K, device=x.device, dtype=torch.int8)
+    s = torch.empty(T, device=x.device, dtype=torch.float32)
+    _check(d.intqacts_dev(_ptr(x), _ptr(gamma) if gamma is not None else None, _ptr(q), _ptr(s),
+                          None, T, K), "intqacts_dev")
+    return q, s
+
+
+def quantize_tensor_t(x):
+    """Per-tensor absmax quantisation for the wgrad GEMM, which needs one scalar scale."""
+    q, s = quantize_acts_t(x)
+    return q, float(s.max())
 
 
 def ternary_t(w):
@@ -67,37 +90,59 @@ def _check(rc, what):
 
 
 class _IntLinear(torch.autograd.Function):
-    """y = x @ (codes * gamma).T with integer forward and integer dX; dW stays fp32 in torch."""
+    """y = x @ (codes * gamma).T with integer forward and integer dX; dW integer or fp32."""
 
     @staticmethod
-    def forward(ctx, x, w):
+    def forward(ctx, x, w, dw_int, packed):
+        ctx.dw_int = dw_int
+        ctx.shape = x.shape
         d = defs_for_torch()
-        codes, gamma = ternary_t(w)
-        xq, sx = quantize_acts_t(x)
+        x2 = x.reshape(-1, x.shape[-1])          # the kernels are 2-D: (tokens, features)
+        codes, gamma, pcodes, pcodes_t = packed if packed is not None else pack_all(w)
+        xq, sx = quantize_acts_t(x2)
         T, K = xq.shape
         N = w.shape[0]
         out = torch.empty(T, N, device=x.device, dtype=torch.float32)
-        _check(d.intgemm_forward_dev(_ptr(xq), _ptr(pack_t(codes)), _ptr(sx), _ptr(gamma),
+        _check(d.intgemm_forward_dev(_ptr(xq), _ptr(pcodes), _ptr(sx), _ptr(gamma),
                                      T, N, K, _ptr(out)), "intgemm_forward_dev")
-        ctx.save_for_backward(x, codes, gamma)
-        return out
+        ctx.packed = (pcodes, pcodes_t)
+        ctx.save_for_backward(x2, gamma)
+        return out.reshape(*x.shape[:-1], N)
 
     @staticmethod
     def backward(ctx, dy):
         d = defs_for_torch()
-        (x, codes, gamma) = ctx.saved_tensors
-        dy = dy.contiguous()
+        (x, gamma) = ctx.saved_tensors
+        pcodes, pcodes_t = ctx.packed
+        dy = dy.reshape(-1, dy.shape[-1]).contiguous()
         # gamma lives on the reduction axis here, so it is folded into dOut before quantising
-        doq, so = quantize_acts_t(dy * gamma)
+        doq, so = quantize_acts_t(dy, gamma)
         T, N = doq.shape
         K = x.shape[1]
         dx = torch.empty(T, K, device=x.device, dtype=torch.float32)
-        _check(d.intgemm_dx_dev(_ptr(doq), _ptr(pack_t(codes.t().contiguous())), _ptr(so),
+        _check(d.intgemm_dx_dev(_ptr(doq), _ptr(pcodes_t), _ptr(so),
                                 T, K, N, _ptr(dx)), "intgemm_dx_dev")
-        dw = dy.t() @ x
-        return dx, dw
+        if ctx.dw_int:
+            dq, s_o = quantize_tensor_t(dy)
+            xq, s_a = quantize_tensor_t(x)
+            dw = torch.empty(N, K, device=x.device, dtype=torch.float32)
+            _check(d.intgemm_dw_dev(_ptr(dq), _ptr(xq), s_o, s_a, N, K, T, _ptr(dw)),
+                   "intgemm_dw_dev")
+        else:
+            dw = dy.t() @ x
+        return dx.reshape(ctx.shape), dw, None, None
 
 
-def int_linear(x, w):
-    """Drop-in for F.linear(x, w) with the integer forward/backward split."""
-    return _IntLinear.apply(x, w)
+def pack_all(w):
+    """(codes, gamma, packed, packed_transposed) - everything that depends only on the weight."""
+    codes, gamma = ternary_t(w)
+    return codes, gamma, pack_t(codes), pack_t(codes.t().contiguous())
+
+
+def int_linear(x, w, dw_int=False, packed=None):
+    """Drop-in for F.linear(x, w) with the integer forward/backward split.
+
+    Pass `packed` from pack_all() to avoid re-packing an unchanged weight: packing is 2.1 ms per
+    layer, which was most of the difference between a 4.2x kernel and a 1.0x layer.
+    """
+    return _IntLinear.apply(x, w, dw_int, packed)

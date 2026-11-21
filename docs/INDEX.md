@@ -24,7 +24,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Answer to the original question  #:299
   What would be needed to go higher  #:325
 
-## AGENTS.md (316 lines, 20.8 KB)
+## AGENTS.md (322 lines, 21.3 KB)
   Ponytail  #:1
   Before you write  #:7
   The smallest complete change  #:11
@@ -56,8 +56,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Measurement rules that were learned the hard way  #:207
   Run discipline (rules the user set, persisted here so a compaction cannot lose them)  #:233
   Environment: how to work in this repo without being reminded  #:244
-  Context budget: the repo does not fit in the window  #:271
-  Local iteration speed (measured 2026-11-21; use these defaults)  #:291
+  Context budget: the repo does not fit in the window  #:277
+  Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
 ## NOTES.md (347 lines, 31.8 KB)
   Notes  #:1

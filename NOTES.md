@@ -345,3 +345,8 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   Components: fwd 1.08 + dx 1.04 + dw(torch) 2.70, translation 5.5 (pack 0.81, transpose-pack 0.92,
   q_acts 0.75, dy*gamma fold 2.60). Next: integer dW (needs the quality rejection re-tested on the
   real model) and a fused fold+quantise kernel.
+
+- int_gemm wired: 380.7 -> 324.6 ms (1.17x); +int_dw 320.9 (1.19x), 12,762 tok/s. dp4a GEMMs = 308
+  G-MAC in 66.8 ms = 4.6 T-MAC/s. Step is now attention 57 + head sgemm 38 + glue/optimiser.
+  Quality micro n=3: int +0.0060, int_dw -0.0431 (gate 0.2) -> +1.44 nats does NOT reproduce.
+  Next levers: integer tied head (~32 ms), attention (57 ms).

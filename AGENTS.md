@@ -255,6 +255,12 @@ Tools, and when each is the right one:
 - `bash` is Git Bash on Windows, so POSIX syntax and `/c/...` paths, but the user's own shell is
   PowerShell and gets no backslash continuation. Grep and line counts are fastest here.
 - `read` before `edit`; `edit` needs exact current text, so never reconstruct it from memory.
+- `codegraph` MCP has this repo indexed as project `J-ai-code-gen-FLOAT_OPS` (1878 nodes / 7443
+  edges): `search_graph` for "where is X", `get_code_snippet` to read the hit, `get_file_outline`
+  for a file's structure. Cheaper than grep-and-read when the question is about symbols or callers.
+  No watcher: re-index with `index_repository` (or `mode: fast`) after edits. `data/` and the `.pt`
+  checkpoints are not code; a zero-result search can be honest, so confirm with grep before blaming
+  the index.
 - Verifications belong in ONE bash call: `ruff check` then `pytest -q`, tailed. A claim of "fixed"
   without that output in the same answer is not a claim.
 - Long jobs (a training arm, a sweep) go to a background shell writing a log, then one wait loop that
