@@ -60,6 +60,18 @@ def _make_on_step(args, model, opt, ev, dev, train_cfg, source):
     return on_step
 
 
+def _report(hist, dt, rung, dev):
+    """Throughput, peak memory and the loss span, printed once per run."""
+    done = len(hist)
+    toks = rung.train.batch_size * rung.train.seq_len * done
+    print("%d steps in %.1f s -> %.0f tok/s (advisory: torch reference loop)"
+          % (done, dt, toks / dt))
+    if dev.type == "cuda":
+        print("peak VRAM %.0f MiB" % (torch.cuda.max_memory_allocated() / (1 << 20)))
+    if hist:
+        print("loss %.4f -> %.4f" % (hist[0]["loss"], hist[-1]["loss"]))
+
+
 def _compile(model, on):
     """Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
     module, so a compiled run saves exactly the state_dict an uncompiled one would."""
@@ -89,6 +101,8 @@ def main(argv=None):
     ap.add_argument("--eval-batches", type=int, default=8)
     ap.add_argument("--compile", action="store_true",
                     help="torch.compile the training step: measured 1.155x here (needs triton on Windows)")
+    ap.add_argument("--amp", default="none", choices=["none", "fp16"],
+                    help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
     ap.set_defaults(deterministic=True)
     args = ap.parse_args(argv)
 
@@ -107,7 +121,8 @@ def main(argv=None):
     source = ShardSource(shards, seed=rung.train.seed)
     train_cfg = rung.train.__class__(**{**rung.train.__dict__,
                                         "total_steps": args.steps,
-                                        "device": str(dev)})
+                                        "device": str(dev),
+                                        "amp": args.amp})
     opt = make_optimizer(model, train_cfg)
     ev = _build_eval(args, rung)
 
@@ -120,6 +135,8 @@ def main(argv=None):
           % (rung.name, n_params(model), shards.total_tokens, dev, rung.trust))
 
     t0 = time.perf_counter()
+    if dev.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
     until = args.steps if args.until is None else args.until
     on_step = _make_on_step(args, model, opt, ev, dev, train_cfg, source)
 
@@ -129,12 +146,8 @@ def main(argv=None):
                             source=source, start_step=start, opt=opt)
     dt = time.perf_counter() - t0
 
+    _report(hist, dt, rung, dev)
     done = len(hist)
-    toks = rung.train.batch_size * rung.train.seq_len * done
-    print("%d steps in %.1f s -> %.0f tok/s (advisory: torch reference loop)"
-          % (done, dt, toks / dt))
-    if hist:
-        print("loss %.4f -> %.4f" % (hist[0]["loss"], hist[-1]["loss"]))
 
     if args.save:
         save_ckpt(args.save, model, opt, start + done, train_cfg, source=source)

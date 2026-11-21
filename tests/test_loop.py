@@ -213,3 +213,16 @@ def test_train_step_moves_batches_to_the_model_device():
 
     train_step(m, opt, batch, TCFG, hf)     # would raise if the device were wrong
     assert seen["ok"] is True
+
+
+def test_fp16_amp_is_refused_on_cpu():
+    """fp16 autocast is a CUDA-only path here; a silent fp32 fallback would make an 'fp16' arm
+    indistinguishable from the baseline and its numbers meaningless."""
+    from trainer.loop import train_step
+    from trainer.model import ModelCfg, TinyLM
+
+    model = TinyLM(ModelCfg(vocab=64, ctx=16, d=32, layers=1, heads=2, ffn=64))
+    cfg = TrainCfg(batch_size=2, seq_len=16, total_steps=1, amp="fp16")
+    x = torch.zeros(2, 16, dtype=torch.long)
+    with pytest.raises(ValueError, match="needs CUDA"):
+        train_step(model, make_optimizer(model, cfg), (x, x), cfg)

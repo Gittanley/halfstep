@@ -247,21 +247,22 @@ that needs the body.
   _CODE_VALUE = ...  #:194
   def unpack_codes(codes, K)  #:197  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
 
-# trainer/loop.py (224 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
-  @dataclass class TrainCfg  #:27  
-  def lr_at(step, cfg: TrainCfg) -> float  #:42  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
-  def newton_schulz5(g, steps=5)  #:51  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
-  class Muon(torch.optim.Optimizer)  #:69  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
-    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999))  #:76  
-    @torch.no_grad() def step(self)  #:80  
-  class Lion(torch.optim.Optimizer)  #:105  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
-    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:108  
-    @torch.no_grad() def step(self)  #:112  
-  def make_optimizer(model, cfg: TrainCfg)  #:128  
-  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None)  #:145  One optimiser step with optional micro-batch accumulation.
-  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:173  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
-  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:183  
-  def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:195  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
+# trainer/loop.py (253 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
+  @dataclass class TrainCfg  #:28  
+  def lr_at(step, cfg: TrainCfg) -> float  #:44  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
+  def newton_schulz5(g, steps=5)  #:53  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
+  class Muon(torch.optim.Optimizer)  #:71  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
+    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999))  #:78  
+    @torch.no_grad() def step(self)  #:82  
+  class Lion(torch.optim.Optimizer)  #:107  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
+    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:110  
+    @torch.no_grad() def step(self)  #:114  
+  def make_optimizer(model, cfg: TrainCfg)  #:130  
+  def _amp_context(cfg: TrainCfg, dev)  #:147  Autocast context for mixed precision.
+  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:162  One optimiser step with optional micro-batch accumulation.
+  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:201  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
+  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:211  
+  def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:223  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
 # trainer/model.py (258 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:24  
@@ -351,11 +352,12 @@ that needs the body.
     def set_state(self, state)  #:63  
   def as_source(data, seed=0)  #:67  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (146 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (159 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:30  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:42  Per-step logging plus periodic held-out eval and checkpointing.
-  def _compile(model, on)  #:63  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def main(argv=None)  #:69  
+  def _report(hist, dt, rung, dev)  #:63  Throughput, peak memory and the loss span, printed once per run.
+  def _compile(model, on)  #:75  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def main(argv=None)  #:81  
 
 # bench/__init__.py (0 lines)
 
@@ -880,7 +882,7 @@ that needs the body.
   def test_cached_step_matches_the_uncached_forward()  #:12  
   def test_cached_generation_reproduces_greedy_text()  #:26  
 
-# tests/test_loop.py (215 lines)
+# tests/test_loop.py (228 lines)
   CFG = ...  #:18
   TCFG = ...  #:19
   def tiny_model(cfg=CFG, seed=0)  #:22  
@@ -898,6 +900,7 @@ that needs the body.
   def test_factorized_head_trains()  #:164  
   def test_tied_factorized_head_adds_only_the_page_table()  #:180  
   def test_train_step_moves_batches_to_the_model_device()  #:194  
+  def test_fp16_amp_is_refused_on_cpu()  #:218  
 
 # tests/test_pack.py (81 lines)
   ROOT = ...  #:13

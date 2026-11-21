@@ -310,5 +310,10 @@ Dead ends, do not retry:
 - Deferred, costed, unstarted: fused decode/training kernel (6-12 sessions, the only real speed
   lever left), MTP heads, kv quantisation, max-autotune (+5%), chunked cross-entropy, doc-length
   filtering, a second TinyStories epoch (~0.01 nats for 12 h).
+- fp16 autocast measured (new `--amp fp16`): 2,279 tok/s vs 10,031 fp32 on the reference rung,
+  but peak VRAM 1,445 vs 1,962 MiB (26% less). 4.4x slower: TU116 fp16 CUDA cores are a quarter
+  rate and there are no tensor cores. Capacity lever only; Kaggle T4 (fp16 TC) is the opposite case.
+- 1B BitNet-alike design is `docs/superpowers/specs/2026-11-21-1b-bitnet-kaggle-design.md`: dense 1B
+  needs ~55 weeks of Kaggle quota, a 1B-total/180M-active MoE needs 1-3 weeks. Awaiting the pick.
 - Generation today: 84-113 tok/s eager greedy, ~47 tok/s through `bench/generate.py` on CPU; the KV
   cache is exact but buys nothing on this card, and torch's CUDA-graph path is measured chaos.

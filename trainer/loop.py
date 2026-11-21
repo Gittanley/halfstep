@@ -14,6 +14,7 @@ Deliberate choices:
   * Every source of randomness takes an explicit Generator, so a resumed run and a fresh run
     with the same seed produce identical trajectories.
 """
+import contextlib
 import math
 import warnings
 from dataclasses import asdict, dataclass
@@ -37,6 +38,7 @@ class TrainCfg:
     seed: int = 0
     device: str = "cpu"
     opt: str = "adamw"   # adamw | adamw_fused | lion | sgd
+    amp: str = "none"    # none | fp16: autocast matmuls. fp16 only, see _amp_context
 
 
 def lr_at(step, cfg: TrainCfg) -> float:
@@ -142,7 +144,22 @@ def make_optimizer(model, cfg: TrainCfg):
     return torch.optim.AdamW(groups, lr=cfg.lr)
 
 
-def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None):
+def _amp_context(cfg: TrainCfg, dev):
+    """Autocast context for mixed precision.
+
+    fp16 only, deliberately. This card is Turing (sm_75): it has fp16 tensor cores and no bf16
+    support at all, so torch's bf16 autocast would fall back to fp32 maths with extra casts.
+    """
+    if cfg.amp == "none":
+        return contextlib.nullcontext()
+    if cfg.amp != "fp16":
+        raise ValueError("amp must be 'none' or 'fp16', got %r" % (cfg.amp,))
+    if dev.type != "cuda":
+        raise ValueError("amp='fp16' needs CUDA; keep amp='none' on CPU")
+    return torch.amp.autocast("cuda", dtype=torch.float16)
+
+
+def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
     """One optimiser step with optional micro-batch accumulation."""
     loss_fn = loss_fn or model.loss
     x, y = batch
@@ -158,15 +175,26 @@ def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None):
     # Take the device from the parameters, never from cfg: a cfg that disagrees with where
     # the model actually lives is the one bug the CPU-only tests cannot see.
     dev = next(model.parameters()).device
+    scaled = scaler is not None and scaler.is_enabled()
     for i in offsets:
         xb, yb = x[i:i + chunk].to(dev), y[i:i + chunk].to(dev)
-        out = model(xb)
-        loss = loss_fn(out, yb) / len(offsets)
-        loss.backward()
+        with _amp_context(cfg, dev):
+            out = model(xb)
+            loss = loss_fn(out, yb) / len(offsets)
+        if scaled:
+            scaler.scale(loss).backward()
+        else:
+            loss.backward()
         # one host sync per step, not one per chunk: .item() here stalled the device on every chunk
         total = loss.detach() if total is None else total + loss.detach()
+    if scaled:
+        scaler.unscale_(opt)   # clipping must see true magnitudes, not the scaled ones
     gn = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
-    opt.step()
+    if scaled:
+        scaler.step(opt)
+        scaler.update()
+    else:
+        opt.step()
     return {"loss": float(total.item()) if total is not None else 0.0, "grad_norm": float(gn)}
 
 
@@ -208,6 +236,7 @@ def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, so
                       "trainer.determinism.enable() before comparing two arms.", stacklevel=2)
 
     opt = opt or make_optimizer(model, cfg)   # a resumed run must keep its AdamW moments
+    scaler = torch.amp.GradScaler("cuda", enabled=cfg.amp == "fp16" and dev.type == "cuda")
     src = source or as_source(data, seed=cfg.seed)
     hist = []
     end = cfg.total_steps if steps is None else min(cfg.total_steps, start_step + steps)
@@ -215,7 +244,7 @@ def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, so
         for g in opt.param_groups:
             g["lr"] = lr_at(step, cfg)
         batch = src.next_batch(cfg.batch_size, cfg.seq_len)
-        rec = train_step(model, opt, batch, cfg, loss_fn)
+        rec = train_step(model, opt, batch, cfg, loss_fn, scaler=scaler)
         rec["step"] = step
         rec["lr"] = lr_at(step, cfg)
         hist.append(rec)

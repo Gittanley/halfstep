@@ -6,6 +6,21 @@ and where a result was later corrected the correction is stated rather than the 
 Machine: GTX 1650 SUPER (TU116, cc 7.5, 20 SMs, no tensor cores, **4.00 GB** VRAM), Xeon E5-2620 v3.
 Host is shared and noisy, so ratios are gated ahead of absolute rates.
 
+## fp16 autocast on the reference rung: a capacity lever, not a speed lever
+
+20 steps of the reference rung (batch 8 x 512), three repeats each, `--amp` flag, identical seeds and
+deterministic algorithms. `python -m trainer.train --rung reference --shards data/shards_full --steps 20`.
+
+| arm | tok/s (3 reps) | median | peak VRAM |
+|---|---|---:|---:|
+| fp32 (baseline) | 10,093 / 10,031 / 9,911 | 10,031 | 1,962 MiB |
+| fp16 autocast + GradScaler | 2,267 / 2,279 / 2,282 | 2,279 | **1,445 MiB (-26%)** |
+
+fp16 costs **4.4x** throughput for 517 MiB of VRAM. This is the same finding as the cuBLAS probe
+(fp16 0.435 vs fp32 1.878 TFLOP/s): TU116 has no tensor cores and its fp16 CUDA cores run at a quarter
+of the fp32 rate. The flag stays available and is never defaulted. It is a Kaggle-T4-only choice, where
+fp16 tensor cores exist; local runs stay fp32.
+
 ## 1. Arithmetic ceilings
 
 | kernel | rate | note |
