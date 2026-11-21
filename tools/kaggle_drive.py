@@ -1,0 +1,162 @@
+"""Drive Kaggle from the CLI: upload the code and shards, push a GPU kernel, poll it, fetch checkpoints.
+
+Usage (after `~/.kaggle/kaggle.json` exists):
+    python -m kaggle.drive auth
+    python -m kaggle.drive upload            # code + shards as private datasets
+    python -m kaggle.drive push --steps 4200000 --qat acts --save-every 2000 --eval-every 1000
+    python -m kaggle.drive status
+    python -m kaggle.drive fetch             # download /kaggle/working (checkpoints)
+
+Why a script and not notebooks: `kernels push` runs the script head to bottom with the attached
+datasets, so a session is one command and its stdout is retrievable. The 9-hour session cap is handled
+by --save-every plus --until: each session trains a slice, saves, and the next one resumes from it.
+"""
+import argparse
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+KAG = [sys.executable, "-m", "kaggle"]
+CODE_FILES = ["trainer"]          # the training package; everything else is not needed to train
+KERNEL_SLUG = "floatops-tinystories-qat"
+
+
+def kag(args, check=True):
+    out = subprocess.run(KAG + args, capture_output=True, text=True, cwd=str(ROOT),
+                         check=False)
+    if check and out.returncode != 0:
+        print(out.stdout + out.stderr)
+        raise SystemExit("kaggle %s failed (rc=%d)" % (args[0], out.returncode))
+    return out
+
+
+def username():
+    out = kag(["config", "view"], check=False)
+    for line in (out.stdout + out.stderr).splitlines():
+        if "username" in line and ":" in line:
+            name = line.split(":", 1)[1].strip()
+            if name and not name.startswith("*"):
+                return name
+    raise SystemExit("no Kaggle credentials. Create a token at kaggle.com -> Account -> Settings ->\n"
+                     "Create New API Token, then put the downloaded kaggle.json at\n"
+                     "  %s\nNothing else is needed." % (pathlib.Path.home() / ".kaggle" / "kaggle.json"))
+
+
+def auth(_args):
+    user = username()
+    probe = kag(["datasets", "list", "-m", "--search", "tinystories"], check=False)
+    print("authenticated as %s" % user)
+    print("api reachable: %s" % ("yes" if probe.returncode == 0 else "no"))
+    print("code dataset:  %s/floatops-code" % user)
+    print("data dataset:  %s/tinystories-shards" % user)
+
+
+def stage_dataset(dest, dataset_id, title):
+    (dest / "dataset-metadata.json").write_text(json.dumps({
+        "title": title, "id": dataset_id, "licenses": [{"name": "CC0-1.0"}],
+    }, indent=2))
+
+
+def upload(args):
+    user = username()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        code = tmp / "code"
+        code.mkdir()
+        for name in CODE_FILES:
+            src = ROOT / name
+            if src.is_dir():
+                shutil.copytree(src, code / name,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.dll", "*.pyc"))
+        stage_dataset(code, "%s/floatops-code" % user, "floatops code")
+        print("uploading code (%d files)..." % sum(1 for _ in code.rglob("*.py")))
+        first = kag(["datasets", "create", "-p", str(code), "--dir-mode", "zip"], check=False)
+        if first.returncode != 0:
+            kag(["datasets", "version", "-p", str(code), "--dir-mode", "zip", "-m", "update"])
+
+        data = tmp / "data"
+        data.mkdir()
+        for f in (ROOT / args.shards).iterdir():
+            shutil.copy2(f, data / f.name)
+        stage_dataset(data, "%s/tinystories-shards" % user, "tinystories shards uint16")
+        print("uploading shards (%.0f MB)..." % (sum(f.stat().st_size for f in data.iterdir()) / 1e6))
+        first = kag(["datasets", "create", "-p", str(data), "--dir-mode", "zip"], check=False)
+        if first.returncode != 0:
+            kag(["datasets", "version", "-p", str(data), "--dir-mode", "zip", "-m", "update"])
+    print("datasets ready")
+
+
+def push(args):
+    user = username()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        shutil.copytree(ROOT / "kaggle" / "kernel", tmp / "kernel")
+        kdir = tmp / "kernel"
+        meta = json.loads((kdir / "kernel-metadata.json").read_text().replace("__USER__", user))
+        meta["id"] = "%s/%s" % (user, KERNEL_SLUG)
+        (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
+        cfg = {"rung": args.rung, "steps": args.steps, "qat": args.qat,
+               "log_every": args.log_every, "save_every": args.save_every,
+               "eval_every": args.eval_every, "until": args.until, "resume": args.resume,
+               "deterministic": args.deterministic, "export": args.export}
+        script = (kdir / "train.py").read_text()
+        (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
+        out = kag(["kernels", "push", "-p", str(kdir)])
+        print(out.stdout.strip() or out.stderr.strip())
+    print("kernel %s/%s pushed; poll with: python -m kaggle.drive status" % (user, KERNEL_SLUG))
+
+
+def status(_args):
+    out = kag(["kernels", "status", "%s/%s" % (username(), KERNEL_SLUG)], check=False)
+    print((out.stdout + out.stderr).strip())
+
+
+def fetch(args):
+    dest = ROOT / args.out
+    dest.mkdir(parents=True, exist_ok=True)
+    out = kag(["kernels", "output", "%s/%s" % (username(), KERNEL_SLUG), "-p", str(dest)], check=False)
+    print((out.stdout + out.stderr).strip())
+    for f in sorted(dest.iterdir()):
+        print("  %-28s %8.1f MB" % (f.name, f.stat().st_size / 1e6))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("auth").set_defaults(fn=auth)
+
+    up = sub.add_parser("upload")
+    up.add_argument("--shards", default="data/shards_full")
+    up.set_defaults(fn=upload)
+
+    pu = sub.add_parser("push")
+    pu.add_argument("--rung", default="reference")
+    pu.add_argument("--steps", type=int, default=4_200_000, help="schedule horizon in steps")
+    pu.add_argument("--until", type=int, default=None, help="stop at this step (split a session)")
+    pu.add_argument("--qat", default="acts", choices=["none", "weights", "acts"])
+    pu.add_argument("--log-every", type=int, default=50)
+    pu.add_argument("--save-every", type=int, default=2000)
+    pu.add_argument("--eval-every", type=int, default=0)
+    pu.add_argument("--valid-dataset", default=None, help="extra dataset id holding the valid shards")
+    pu.add_argument("--resume", action="store_true", help="resume from an attached /kaggle/input/resume")
+    pu.add_argument("--export", default="fp16", choices=("fp16", "fp32", "ternary", "none"),
+                    help="weights to export for fetching (default fp16, ~60 MB instead of 355 MB)")
+    pu.add_argument("--deterministic", action="store_true",
+                    help="keep deterministic kernels (slow on Pascal; measured to stall a 200-step run)")
+    pu.set_defaults(fn=push)
+
+    sub.add_parser("status").set_defaults(fn=status)
+    fe = sub.add_parser("fetch")
+    fe.add_argument("--out", default="kaggle/out")
+    fe.set_defaults(fn=fetch)
+
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,16 @@
+# build artifacts (nvcc outputs, compiled runners)
+*.exe
+*.dll
+*.obj
+*.exp
+*.lib
+build/
+_tmp/
+# corpora and checkpoints: reproducible from the docs, too large to track
+data/
+logs/
+ck*.pt
+*.npz
+.pytest_cache/
+.ruff_cache/
+__pycache__/

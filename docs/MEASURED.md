@@ -1,0 +1,540 @@
+# Measured results: the training stack
+
+Every number here was measured on this machine, with the command named next to it. Nothing is nominal,
+and where a result was later corrected the correction is stated rather than the original claim.
+
+Machine: GTX 1650 SUPER (TU116, cc 7.5, 20 SMs, no tensor cores, **4.00 GB** VRAM), Xeon E5-2620 v3.
+Host is shared and noisy, so ratios are gated ahead of absolute rates.
+
+## 1. Arithmetic ceilings
+
+| kernel | rate | note |
+|---|---:|---|
+| int32 IMAD (`ints_tier1.cu`) | 2.40 T-MAC/s | 100% of the int32 pipe |
+| int8 `__dp4a`, register-resident (`ints_tier3.cu`) | 9.66 T-MAC/s | the integer ceiling |
+| packed fp16 `__hfma2` (`flops_tier3.cu`) | 4.72 T-MAC/s = 9.44 TFLOP/s | |
+| int8 + fp16 fused, 1:1 (`ints_tier4.cu`) | 12.19-13.1 T-ops/s | one power budget |
+
+`18.63 T-ops/s` is a **mixed-unit** sum of integer and float work and must not be quoted as a ceiling;
+13.1 T-MAC/s is the machine's consistent MAC ceiling. int8 tensor cores are not expressible on this
+chip (`ints_tier2.cu`).
+
+## 2. GEMMs in the integer stack
+
+| kernel | rate | of ceiling |
+|---|---:|---:|
+| dp4a forward, 4x8 tile (`gemm_dp4a.cu`) | 4.13 T-MAC/s | 42.7% |
+| dp4a dX (`gemm_dx.cu`) | 3.75 T-MAC/s | 91% |
+| dp4a dW (`gemm_dw.cu`) | 3.42 T-MAC/s | 83% |
+| fp32 wgrad 8x8 (`gemm_dw_f32.cu` v2) | 1.030 T-MAC/s | bit-identical to the 4x4 v1 |
+
+torch `mm` on the same shape: 0.784 T-MAC/s.
+
+## 3. The reference run (the shipped model)
+
+`python -m trainer.train --rung reference --shards data/shards_full --qat acts --steps 94545`
+
+| | |
+|---|---|
+| parameters | 29,639,680 (d 512, 8 layers, 8 heads, ffn 2048, tied, vocab 8192) |
+| corpus | 387,251,010 tokens, 4 shards, 0.2392 tokens/byte |
+| steps / tokens per step | 94,545 / 4096 |
+| throughput | 8,925-9,588 tok/s; epoch **12.0 h** including eval and checkpoints |
+| final held-out loss | **1.4888** (ppl 4.43) at step 94,000 |
+| training loss at end | 1.4082 - level with val, so no overfitting |
+
+The run collapsed to `nan` at step 91,400 once, while a GPU overclock was enabled. A replay from the
+90,000 checkpoint at stock clocks ran the same step with loss 1.5702 and no `nan`, and reproduced the
+resume val to 0.0003. The overclock is the leading cause; one clean run does not prove it.
+
+## 4. Configuration surface: exhausted
+
+Batch, at fixed shapes on the reference rung (`bench/batch_sweep.py`, median of 3 x 20 steps):
+
+| batch | ms/step | tok/s | peak MiB |
+|---:|---:|---:|---:|
+| **8** | **427.2** | **9,588** | 2,078 |
+| 12 | 647.7 | 9,486 | 2,886 |
+| 16 | 2,636.7 | 3,107 | 3,697 (thrashing) |
+| 20 | - | timeout | - |
+
+Sequence length at a fixed 4096 tokens/step (`bench/seq_sweep.py`):
+
+| ctx | batch | tok/s | peak MiB |
+|---:|---:|---:|---:|
+| 128 | 32 | 9,661 | 2,076 |
+| **256** | 16 | **9,973** | 2,088 |
+| 512 | 8 | 9,634 | 2,090 |
+| 1024 | 4 | 8,590 | 2,086 |
+
+Verdict: batch 8 was already optimal and ctx 256 is 3.5% ahead - both inside noise next to the 11% that
+ctx 1024 costs. The config surface cannot make this rung faster; only a fused kernel can.
+
+## 5. Training VRAM (`bench/ckpt_vram.py`)
+
+| config | batch | ms/step | tok/s | peak MiB |
+|---|---:|---:|---:|---:|
+| reference | 8 | 429.2 | 9,544 | 2,078 |
+| reference + checkpointing | 8 | 565.4 | 7,244 | **952** |
+| reference + checkpointing | 24 | 1,638.5 | 7,500 | 2,136 |
+| d=768 66M | 8 | 857.9 | 4,775 | 3,137 |
+| d=768 66M + checkpointing | 8 | 1,105.8 | 3,704 | 1,467 |
+| d=1024 118M + checkpointing | 8 | 1,793.2 | 2,284 | 2,279 |
+
+Checkpointing costs 24% throughput at every setting and never beats plain batch 8, so it is a capacity
+lever, not a speed lever. It does unlock larger batches: batch 24 runs at 2,136 MiB, where it thrashed
+without it.
+
+## 6. Compression, measured as loss rather than as weight error (`bench/quant_eval_ref.py`)
+
+Held-out, 16 batches x 8 x 512 = 65,536 tokens. "Deploy" means whatever quantiser the format needs.
+
+| arm | val | delta |
+|---|---:|---:|
+| ternary Linears + int8 activations (as trained) | 1.4597 | - |
+| ternary Linears + fp32 activations | 1.4595 | -0.0002 |
+| int8 weights, per-tensor | 7.0447 | +5.585 |
+| int8 weights, per-row | 7.0382 | +5.579 |
+| fp16 masters, no quantiser | 7.0497 | +5.590 |
+| **shipped: codes + gamma, reloaded plain** | **1.4595** | **-0.0002** |
+
+Three things this settles:
+
+- **Activation quantisation is free** (-0.0002).
+- **The fp32 masters are not a model.** Training ran every Linear through `ternary_ste`, whose per-row
+  gamma damps weight RMS to 0.618 of the masters; un-damped weights overshoot to about 7 nats. A plain
+  fp16 export of the masters would have shipped a broken model.
+- **Post-hoc int8 is not a verdict on int8.** Both int8 arms inherit the same scale mismatch, so their
+  7.04 is the same failure as the masters, not a property of the format. Judging int8 needs its own QAT
+  arm.
+
+Repair attempt (`bench/repair_masters.py`): best global gain on the masters, alpha 0.60, reaches val
+2.2853 against 1.4595 for the codes. Per-row normalisation is worse (7.6362). There is nothing to repair
+toward - the codes are the model.
+
+Shipped artifact `model_ref_codes.npz`: **8.86 MiB** at val 1.4596, and `model_ref_codes_q4.npz`: **6.82 MiB**
+at val 1.4715. Both store the embedding with one scale per row and the positional table at int8. Earlier
+files stored the whole embedding at fp16, which is where the old 12.68 MiB figure came from; the tied embedding
+is 8.4 MB of that and must stay fp16; that is also why the 5.86 MB whole-model ternary figure was never a
+working model.
+
+## 7. Quality screens on the torch ladder
+
+Paired seeds, same data order, micro rung unless stated (`bench/qat_screen.py`).
+
+| question | result |
+|---|---|
+| ternary weights vs fp32 | +0.019 (95% bound +0.064) |
+| int8 activations | +0.0013 (se 0.0060) - costs nothing |
+| ternary embedding, micro (emb = 45% of params) | +0.547 (sd 0.360) |
+| ternary embedding, small rung (emb = 24%) | +0.360 (se 0.094) - rejected |
+
+The prototype's +1.44 gap was neither weights nor activations. It remains attributable to its
+configuration (flat LR 1e-3, no warmup/decay/clip, host optimiser).
+
+The embedding costs about 10x what ternary Linears cost, for 7.4 MB of the file. Cost falls as the
+embedding's parameter share falls, so a reference-rung cost of roughly +0.2 is expected - still rejected.
+
+## 8. Method and capacity screens on smaller standard corpora
+
+Two extra corpora were built through the same pipeline (own BPE at vocab 8192, `trainer/data.py`
+shards), so a question costs minutes instead of hours:
+
+| corpus | train tokens | valid tokens | epoch at reference |
+|---|---:|---:|---:|
+| TinyStories (`data/shards_full`) | 387,251,010 | 3,101,936 | 12 h |
+| WikiText-2 (`data/shards_wt2`) | 2,727,674 | 329,397 | 5 min |
+| Shakespeare (`data/shards_shake`) | 250,507 | 30,686 | 1 min |
+
+Noise floor, measured rather than borrowed: wt2 micro, 700 steps, same config, 5 seeds gives
+5.8366 / 5.3828 / 5.3947 / 5.3947 / 5.4088 - sd 0.198, but four of five sit inside 0.026, so the spread
+is one startup-luck outlier. Paired-arm diff sd is 0.16-0.20, so the 2-sigma gate at n=3 is about
+0.2 nats, wider than the 0.34-at-n=5 figure quoted for TinyStories.
+
+`bench/method_screen.py` (one variable per arm, paired seeds, wt2 micro):
+
+| arm | 1 epoch, 5 seeds | 3 epochs, 3 seeds |
+|---|---:|---:|
+| AdamW (base) | 5.4723 | **4.9673** |
+| Lion, lr/5 | +0.5799 (sd 0.164) | - |
+| Lion, lr/10 | - | +0.2725 (sd 0.159) |
+| SGD + Nesterov | - | +2.2242 (sd 0.202) |
+| lr half (1.5e-3) | -0.0524 (sd 0.171) | - |
+| lr double (6e-3) | +0.4098 (sd 0.200) | - |
+
+Architecture, parameter-neutral, small rung, 3 epochs, 1 paired seed: RMSNorm 5.0195 against base
+5.0088, **+0.0107** - a null at the 0.2-nat gate. It removes 4,992 bias parameters (0.04%) and one mean
+subtraction per norm, so it is adoptable without risk but is not a quality lever.
+
+Distillation (`bench/distill.py`, equal-size teacher, small rung, 3 epochs, determinism on): teacher
+5.0121, hard-label student 5.0121 (identical - the harness is reproducible), soft student with KL at
+T=2 and alpha 0.5 **5.0476 (+0.0355)**. Soft targets carry nothing the labels do not when teacher and
+student are the same size. A distillation win needs a teacher that is both bigger and better, and the
+capacity probe says a 66M teacher is not better at this token budget.
+
+`trainer/train.py --compile` now wraps the training path only, so a compiled run saves exactly the eager
+state_dict (verified: 36 tensors, no `_orig_mod` prefix), for the 1.155x measured above.
+
+AdamW stands. Lion never wins at any learning rate tried and is 9% slower. The "sign methods need a
+longer horizon" hypothesis was checked at 3 epochs and is not supported (+0.27 against +0.40 at
+1 epoch is inside noise). Repetition is the real lever on a small corpus: 1 to 3 epochs is **-0.52 nats**.
+
+`bench/capacity_screen.py`, same tokens for every arm (2.15M), paired seed:
+
+| rung | params | val |
+|---|---:|---:|
+| micro | 4.7M | 5.9428 |
+| small | 13M | 5.6458 (-0.297) |
+| reference | 29.6M | 5.6254, and 5.6262 in a separate process |
+| wide66M | 66M | **5.8011 (+0.18)** |
+
+Capacity pays from 4.7M to 13M, is flat to 30M, and loses at 66M. **That last point is horizon-biased
+and not a verdict**: the budget is 2.15M tokens, 0.8 epochs of wt2, and wider models need more tokens
+before they pay off. This is the same trap as the earlier reference-rung probe that called fp32 "worse
+than ternary" on a mistuned horizon. Supported claim: 66M does not pay at 0.8 epochs. Untested: whether
+it wins at 3 epochs (about 32 min for the 66M arm and 16 min for reference), which is the test that would
+decide the 22.5 h rung. The two reference launches agreeing to 0.0008 is the reproducibility check for
+this harness.
+
+## 9. Bit-width frontier, host tax, and generation
+
+Quantiser levels on the torch ladder, wt2 micro, 1 epoch, 5 paired seeds (`bench/qat_screen.py --arms q2
+ternary+int8 q4 q8`). Levels are uniform and symmetric with step = 2*mean|w|/(L-1), which reproduces the
+ternary rule exactly at L=3 (checked against `trainer.q158.quantize_ternary`).
+
+| arm | levels | bits/param | val | paired vs ternary |
+|---|---:|---:|---:|---:|
+| q2 | 2 | 1 | 5.5129 | -0.0449 (gate 0.205) |
+| ternary | 3 | 2 | 5.4679 | - |
+| q4 | 4 | 2 | 5.4073 | +0.0606 (gate 0.158) |
+| q8 | 8 | 3 | 5.3866 | +0.0813 (gate 0.149) |
+
+Loss is monotone in levels, as theory requires, and every delta sits inside its gate. One bit per
+parameter costs 0.045 nats; quadrupling the level count buys at most 0.08 nats (1.08x perplexity) for
+50% more bytes. The shipped ternary format is not dominated in any way that matters at this scale. Limit:
+one epoch on a small corpus, where quantisation damage is smallest.
+
+Host tax at the reference rung, batch 8, median of 3 x 5 steps (`bench/speed_tax.py`):
+
+| path | ms/step | tok/s | ratio |
+|---|---:|---:|---:|
+| eager AdamW | 429.4 | 9,538 | - |
+| fused AdamW | 417.6 | 9,809 | 1.028x |
+| **torch.compile** (`reduce-overhead`) | **371.8** | **11,016** | **1.155x** |
+
+`torch.compile` needed `triton-windows` 3.9.0, which works on this Pascal card; without it inductor has no
+backend on Windows. Faithfulness check, same batch and seed: eager 9.142313 against compiled 9.142389,
+difference 7.6e-05.
+
+This re-baselines the kernel project. The integer stack's 1.42-1.86x was measured against **eager** torch,
+so against compiled torch the honest headroom is 1.23-1.61x.
+
+Generation from the shipped artifact (`bench/generate.py`, `model_ref_codes.npz`):
+
+> Once upon a time, there was a little girl named Lily. She loved to play outside and explore the world
+> around her. One day, she went on a walk in the forest and found a big tree. She climbed up and saw a
+> bird's nest with a baby bird inside.
+
+Coherent, correctly punctuated TinyStories prose from the shipped file, which the loss number alone could not
+establish. Speed 47.7 tok/s greedy at batch 1 with no KV cache, so a floor rather than a peak.
+
+### Is it a transformer LM, and is the attention actually used?
+
+Structure, from the shipped file: 8 blocks, `blocks.N.qkv.weight` shaped `(1536, 128)` `uint8`, which is
+2-bit codes for a 1536x512 matrix (1536x512/4 = 196,608 bytes = 1536x128); 8 heads of 64; pre-LN; GELU
+MLP of width 2048; learned positional table `(512, 512)`; tied embedding head; causal
+`F.scaled_dot_product_attention`. 29,639,680 parameters, so it is a **small** transformer LM: the
+architecture family is GPT-style, the size is not large.
+
+Structure only says what was built. Ablation on the shipped codes (`bench/ablate_attn.py`, 16 held-out
+batches of 8x512):
+
+| variant | val | delta |
+|---|---:|---:|
+| as shipped | 1.4595 | - |
+| attention replaced by a mean over positions | 4.4739 | +3.0144 |
+| positional embeddings zeroed | 3.7150 | +2.2555 |
+| restored | 1.4595 | exactly as shipped |
+
+Removing attention costs 3.0 nats and removing position costs 2.3, so both carry the signal rather than
+decorating the graph. The restore arm landing back on 1.4595 exactly is the check that the ablation did
+not corrupt the model.
+
+## 10. Process rules this session added
+
+- Size a run against its gate before launching it. A paired micro screen here has sd 0.16-0.20, so n=3
+  resolves about 0.2 nats. A weight-decay sweep is a sub-0.05 effect, so that run cannot return anything
+  but a null - and was killed rather than run.
+- Quote the cost of a sweep in minutes before starting it. A 9-run capacity sweep at 8.6M tokens is 79
+  minutes, not the 32 implied by counting runs.
+- Write UTF-8 explicitly. A `write_text` under a cp1251 default truncated `docs/MEASURED.md` to zero
+  bytes when it met a non-ASCII minus sign.
+
+## 11. Not measured, and open
+
+- **Speed beyond 11,016 tok/s** (compiled torch) requires a fused CUDA transformer step with attention
+  backward. The like-for-like integer advantage measured on a 3-layer MLP was 1.42-1.86x against eager,
+  so against compiled torch it is 1.23-1.61x before any kernel is written.
+- **IQ beyond 1.4595**: capacity pays up to 13M and is flat to 30M at a sub-epoch budget; whether 66M
+  wins at a longer horizon is untested, so width is unproven rather than excluded. Repetition is a
+  measured lever on small corpora (-0.52 for 1 to 3 epochs on wt2) and an unmeasured one at TinyStories
+  scale, where another epoch costs 12 h for an estimated ~0.01.
+- **int vs float wgrad on LM quality** is parked. The device stack cannot answer it (no attention, so no
+  LM loss), and the integer wgrad is the *faster* variant (4.68 vs 6.15 ms), so the float default is a
+  conservative choice rather than a measured one.
+- **Architecture swaps** are now measured at resolution: RMSNorm is a +0.0107 null on a 3-epoch budget.
+  The rest of that family (RoPE, SwiGLU width allocation, QK-norm) is the same class of change and needs
+  the same budget for a result that is very unlikely to clear the gate.
+- **The 66M rung at a 3-epoch horizon** is the one experiment left whose effect could clear the gate:
+  about 50 minutes for both arms. Everything measured so far says the outcome would be a near-tie at
+  1.8x the compute, which is why it has not been run.
+- **Kaggle as a larger-GPU path** is dead for this account: GPU access needs identity verification, and
+  the P100 accelerator name is retired. Uploads and the kernel pipeline work; the sessions run on CPU.
+
+## 12. Post-ladder method results
+
+All on WikiText-2 (2.73M train tokens), small rung (13.0M params) unless stated, ternary weights plus
+int8 activations, held-out loss, equal tokens per arm.
+
+### Optimisers
+
+| arm | 1 epoch | 3 epochs |
+|---|---:|---:|
+| AdamW | 5.4723 | 5.0102 |
+| Lion, AdamW LR | 5.2591 | 5.2398 |
+| Lion, 5x LR | 5.1322 | -- |
+| Lion, 10x LR | 5.0753 | -- |
+| SGD + Nesterov | -- | 7.1916 |
+| Muon, AdamW LR | -- | 5.1303 |
+| Muon, LR 0.02 | -- | 4.8225 |
+
+Muon at its own learning rate is the only positive result: -0.188 nats on 3 seeds with sd 0.0027, which is
+70x the across-seed spread. It costs 23% step time (13,700 against 17,800 tok/s) because Newton-Schulz
+runs five iterations of two matmuls per 2D weight, and at these matrix sizes that overhead is large.
+Rejected: the gain does not survive being divided by the throughput it costs.
+
+### Weight reuse in depth (ModelCfg.depth)
+
+Depth d with L unique blocks applies each block d/L times, so compute follows depth and parameters follow
+L. At fixed depth 6, 3 epochs, 3 seeds: base (6 unique, 13.0M params) 5.0168 | loop3 (3 unique, 8.66M)
+5.0656, paired +0.0488 with all three seeds positive. Step time is 2% lower. So parameters fall 38% for
+0.049 nats at equal FLOPs, which would take the shipped artifact from 12.68 MB to about 7.6 MB.
+
+### Does shrinking the model save total time? Yes
+
+Identical eval protocol (batch 12, ctx 512, same val shard), differing only in width and depth, each arm
+trained for the same wall clock budget:
+
+| arm | params | tokens | steps | time | val |
+|---|---:|---:|---:|---:|---:|
+| small | 13.0M | 8.18M | 1332 | 463 s | 5.0082 |
+| micro | 4.7M | 13.85M | 2255 | 335 s | 4.8951 |
+
+The smaller model reaches a lower loss in 28% less time: it runs 41,727 tok/s against 18,085, so the same
+seconds buy 1.7x the tokens and 1.7x the optimizer steps. On this corpus the small rung is
+over-parameterised. Note this contradicts nothing measured earlier: at EQUAL TOKENS the small rung wins
+capacity at 0.8 epochs, while at equal TIME and more steps the smaller one wins.
+
+### Bit-width frontier (T1.1)
+
+q2 5.5129 (-0.0449) | ternary 5.4679 | q4 5.4073 (+0.0606) | q8 5.3866 (+0.0813). Monotone in levels, every
+delta inside its gate. The shipped ternary is not dominated.
+
+### Depth sharing across horizons
+
+At 5 epochs (2222 steps) base 4.7808 against loop3 4.8341, a paired +0.0533. At 3 epochs the same pair was
++0.0488 over three seeds. The penalty is flat in the token budget (0.046 -> 0.053), so weight reuse in
+depth is a stable size lever rather than a horizon-dependent one.
+
+### Tokenizer vocabulary
+
+Tokens per byte, same tokenizer family, byte fallback on:
+
+| corpus | 8k | 16k |
+|---|---:|---:|
+| WikiText-2 | 0.2504 | 0.2318 (-7.4%) |
+| TinyStories | 0.2411 | 0.2396 (-0.6%) |
+
+The wt2 gain is corpus-specific: that text has a much richer vocabulary than children's stories. On
+TinyStories a 16k vocabulary is at the floor, and a 32k probe cannot even be trained on a 20 MB sample
+(sentencepiece reports vocab_size must be <= 31764).
+
+Matched-bytes screening run on wt2 (both arms see the same 32.7 MB of text):
+
+| vocab | steps | tokens | val/token | nats/byte | time |
+|---|---:|---:|---:|---:|---:|
+| 8k | 1332 | 8.18M | 5.0040 | 1.2715 | 463 s |
+| 16k | 1180 | 7.25M | 5.4350 | 1.2424 (-2.3%) | 519 s |
+
+16k is 2.3% better per byte of text but 12% slower (14,060 against 19,056 tok/s, because the logits layer
+doubles). Judged against the epoch curve, where 12% more time buys about 0.010 nats/byte, the vocabulary
+change is worth roughly 3x more per second than training longer. It is still rejected as a default: on the
+corpus actually used for the artifact the token/byte gain is 0.6%, the embedding doubles, and per-token
+throughput falls by a quarter.
+
+### Near-duplicate rate
+
+Measured on the already exact-deduped training file (1.62 GB, about 1.94M documents), 5-word shingles,
+bottom-8 hashes as an LSH sketch, exact Jaccard verification, greedy removal.
+
+| sample | thresholds | removed |
+|---|---:|---:|
+| 900 docs | 0.9 and 0.8 | 0.0% of docs, 0.0% of bytes |
+| 8,997 docs | 0.9 and 0.8 | 0.0% of docs, 0.0% of bytes |
+
+Detector verified before the null was believed: a copy of a document with 5% of its words deleted scores
+Jaccard 0.925, unrelated documents score 0.000.
+
+At this sample size a true rate of 1% would have shown about 90 removals, so the rate is below 0.03% at 95%
+confidence. Exact dedup had already removed 15.11%. Near-duplicate removal therefore has nothing to remove
+on this corpus: it saves no training time and risks nothing, because it does nothing.
+
+### Compressing the tables (the tied embedding is 66% of the file)
+
+Post-hoc on the shipped reference model, no retraining, measured through `save_compressed`/`load_compressed`:
+
+| embedding | positional | size | val | delta |
+|---|---|---|---:|---:|---:|
+| fp16 (original file) | fp16 | 12.68 MiB | 1.4595 | -- |
+| int8 | fp16 | 9.09 MiB | 1.4596 | -0.0001 |
+| int8 | int8 | 8.86 MiB | 1.4596 | -0.0001 |
+| **4 bits** | int8 | **6.82 MiB** | 1.4715 | +0.0120 |
+| 3 bits | int8 | 6.47 MiB | 1.5356 | +0.0759 |
+| 2 bits | int8 | 6.09 MiB | 4.3606 | +2.9009 |
+
+The knee is at 4 bits: two megabytes for 0.012 nats, against 0.6 more megabytes for a further 0.064. Post-hoc
+ternary on the embedding is catastrophic (+2.9), which agrees with the earlier finding that a ternary
+embedding needs its own QAT arm and still costs +0.36 at the small rung. `save_compressed(..., emb_bits=)`
+selects the width; 4-bit codes are packed two per byte.
+
+### The quantiser grid bug and what it invalidated
+
+`quantize_ste` anchored its grid at the row mean for every level count, so any count above 3 clipped every
+weight past one mean-absolute-value. It then anchored at the row max, which let a single outlier stretch the
+step. The grid now spans `k` row standard deviations with `k = min(4, 1 + 0.4 log2 levels)`, and L=3 keeps the
+shipped ternary rule bit-exactly. Measured MRE ladder on Gaussian weights, monotone as it must be:
+
+| levels | 2 | 3 | 4 | 8 | 16 | 64 | 255 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| MRE | 60.4% | 44.4% | 39.3% | 20.7% | 11.2% | 3.4% | 1.0% |
+
+Consequence for the bit-width frontier, re-measured with correct grids (small rung, 3 epochs, 1 seed):
+ternary 5.0040 | 4 levels 5.3476 (+0.344) | 8 levels 5.3659 (+0.362). The earlier ordering (4 and 8 levels
+ahead by 0.06) came from the clipped grid, which made those arms behave like ternary. With every arm on its
+own calibrated grid, **ternary wins outright at equal bytes**.
+
+### Other arms measured this segment
+
+- QK-norm: 5.1080 at the base learning rate (+0.104), 5.3150 at twice the LR (+0.311). It does help the
+  doubled-LR arm (-0.10 against the 2x arm without it) but nowhere near enough. Rejected.
+- Rank-96 factorised embedding (SVD init): 11.65M params instead of 13.97M, val 5.6180 (+0.614). Rejected;
+  ternary quantisation is both smaller on disk and better.
+- int8 quantised embedding trained with QAT at the small rung: 5.0227 against 5.0040, +0.019 for half the bytes.
+  The format above reaches +0.012 post-hoc at the reference rung, so no retraining is needed for this one.
+
+### Evaluation suite (`bench/eval_suite.py`)
+
+Text statistics, discourse structure and internal diagnostics, with human text measured identically.
+40 generated stories x 140 tokens per arm, conditioned on the first six words of held-out human stories.
+
+| text | pred. entropy | stream ent. | gzip ratio | Zipf slope | Self-BLEU-3 | POS KL |
+|---|---:|---:|---:|---:|---:|---:|
+| human | 1.415 | 5.414 | 3.07 | -1.116 | 0.017 | 0.000 |
+| emb8 greedy | 1.365 | 4.469 | 12.90 | -1.479 | 0.489 | 0.143 |
+| emb8 top-k | 1.673 | 5.333 | 3.01 | -1.104 | 0.036 | 0.046 |
+| emb4 greedy | 1.121 | 4.401 | 13.28 | -1.478 | 0.537 | 0.163 |
+| emb4 top-k | 1.716 | 5.351 | 3.08 | -1.109 | 0.039 | 0.050 |
+
+| diagnostic | emb8 (8.86 MiB) | emb4 (6.82 MiB) |
+|---|---:|---:|
+| per-token KL between the two | 0.0129 nats | 0.0130 reverse |
+| attention sink (mass on position 0) | 0.106 | 0.106 |
+| attention to previous token | 0.085 | 0.084 |
+| mean head entropy | 2.728 | 2.725 |
+| fact retrieval at N=16/64/128/256 | 0.67/0.17/0.17/0.17 | 0.67/0.33/0.17/0.17 |
+
+What this establishes:
+
+1. The failure mode is greedy decoding, not quantisation. Greedy text from either artifact compresses
+   12.9-13.3x against human 3.07x, scores Self-BLEU-3 0.49-0.54 against 0.017, and has a Zipf slope of
+   -1.48 against -1.12. Top-k sampling from the same artifacts reproduces the human values.
+2. Four bits costs detectable collapse under greedy (entropy 1.121 against 1.365, Self-BLEU 0.537 against
+   0.489) and is indistinguishable under top-k. It is a bytes-for-diversity trade, so the 8.86 MiB file ships.
+3. The per-token KL of 0.0129 nats independently reproduces the measured +0.012 held-out delta.
+4. Quantisation does not touch attention: sink mass, previous-token mass and head entropy agree to three
+   decimals, so the four-bit damage is confined to the embedding lookup.
+
+Limits, stated rather than papered over: the sentiment lexicon scores human text flat as well (mean +0.016,
+spread 0.025), so it cannot resolve narrative arcs; POS tags are rule-based; MAUVE needs a foundation-model
+encoder that is not installed, so the 3-gram KL stands in for it; and in-context fact retrieval is at chance
+from N=128 for both files, which is a capability the model does not have rather than a horizon to measure.
+
+### Depth sharing at reference scale (TinyStories)
+
+Reference rung, `data/shards_full`, 12M tokens per arm (2930 steps at batch 8 x 512), one seed, ternary
+weights and int8 activations:
+
+| arm | unique blocks | params | time | val |
+|---|---:|---:|---:|---:|
+| base | 8 | 29,639,680 | 1431 s | 2.2220 |
+| loop4 | 4 (applied twice) | 17,048,576 (-42.5%) | 1268 s (-11%) | 2.2411 (+0.0191) |
+
+The penalty falls as the model scales: +0.049 at the small rung on WikiText-2, +0.019 here, where the corpus
+is 140x larger per parameter. Reused blocks are also faster per step, because the optimiser updates 12.6M
+fewer weights. Projected artifact at this configuration: about 6.6 MiB at roughly 1.48, or about 4.5 MiB with
+the 4-bit embedding as well.
+
+Caveats: one seed, one horizon (0.4 epochs of TinyStories, where train and held-out loss are both still
+falling), so this is a well-supported candidate rather than a settled number.
+
+### KV cache for generation: correct, and no speedup on this hardware
+
+Implemented and verified (`trainer/model.py`: `forward_cached`, `new_cache`, `forward_cached_static`;
+tests in `tests/test_kv_cache.py`). The cached path reproduces the uncached logits to 9.5e-07 and the greedy
+token sequence exactly.
+
+| configuration | tok/s |
+|---|---:|
+| eager, no cache | 105 |
+| eager, KV cache | 93 |
+| eager, cache, prompt 128 tokens | 95 (no cache 99) |
+| `torch.compile(reduce-overhead)`, plain decode | 84 |
+| `torch.compile` step with static buffers, end to end | 4.1 |
+| `torch.compile` step, functional cache, end to end | 1.9 |
+
+Why: the model is launch-overhead bound, not compute bound. A forward over 1 token takes 9.37 ms and over
+256 tokens 9.14 ms, so the work the cache removes was already free. The per-step prize is real in isolation -
+a `reduce-overhead` single step takes 1.02 ms against 9.37 ms eager, 9.2x - but torch refuses to capture it
+end to end: with an in-place cache it reports "skipping cudagraphs due to mutated inputs", and with an
+out-of-place cache it records a new graph per distinct size. Both end-to-end attempts were slower than eager.
+
+Conclusion: on this box the cache buys correctness and enables batching and kv quantisation later, not speed.
+Reaching the 1 ms step needs hand-managed static shapes outside torch's graph path, which is the same work as
+the fused C++ decode kernel.
+
+### Attempts to make cached decoding faster: unstable, not a lever
+
+Six configurations of the same decode loop (`bench/decode_speed.py`), all verified token-identical to eager:
+
+| strategy | tok/s across runs |
+|---|---:|
+| eager plain | 99 - 117 |
+| eager cache | 62 - 71 |
+| compiled cache, python-int offset | 45, 227 |
+| compiled cache, tensor offset | 172 |
+| compiled cache + cudagraph_mark_step_begin | 16 (62 ms/step) |
+| compiled window, 512 padded buffer | 59 - 62 |
+
+The identical compiled code measured 227 tok/s in one run and 45 tok/s in another. The isolated compiled step
+measured 1.02 ms in one run and 7.50 ms in another, with eager in the same process moving from 8.85 to 10.07
+ms. Nothing here is a speed lever; quoting a factor from any single run would be false.
+
+Cause, as far as the evidence goes: torch will not hold one captured graph across a decode loop on this stack.
+With an in-place cache it reports "skipping cudagraphs due to mutated inputs"; `cudagraph_mark_step_begin`
+re-records rather than replays (62 ms/step); a python-int offset specialises the graph per position, so each
+token is a new capture. The capture cost itself lands inside or outside the timed window depending on
+warm-up, which is what the spread is.
+
+Verdict: keep the cache for correctness (it is exact) and for batched or quantised kv later, but treat decode
+speed as unpaved in torch. The reliable lever is a hand-written decode loop with fixed buffers, which is the
+same body of work as the fused kernel.

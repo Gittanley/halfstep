@@ -1,0 +1,65 @@
+"""trainer/configs.py -- the named rungs of the ladder, in one place.
+
+Every experiment names a rung instead of repeating four numbers. Two config families exist
+because they serve different purposes: `cost_model.Cfg` is the arithmetic model (GEMM MACs
+and parameters, no positions or norms), `model.ModelCfg` is the real torch object. A test
+asserts they agree up to exactly the difference that separates them, so neither can drift.
+
+The regime numbers are the important part of this file. They record why a finding on one rung
+cannot automatically be trusted on another: the embedding is 40% of micro and 14% of the
+reference, so a micro result about the transformer body is measured in a different regime,
+while a micro result about the tokenizer is measured in an amplified one.
+"""
+from dataclasses import dataclass
+
+from trainer.cost_model import Cfg, fwd_macs_per_token, param_breakdown
+from trainer.loop import TrainCfg
+from trainer.model import ModelCfg
+
+
+@dataclass(frozen=True)
+class Rung:
+    name: str
+    model: ModelCfg
+    cost: Cfg
+    train: TrainCfg
+    trust: str          # what this rung may be believed about
+
+
+def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq):
+    model = ModelCfg(vocab=8192, ctx=ctx, d=d, layers=layers, heads=heads, ffn=ffn)
+    cost = Cfg(vocab=8192, ctx=ctx, d=d, layers=layers, heads=heads, ffn=ffn)
+    train = TrainCfg(batch_size=batch, seq_len=seq, lr=lr, warmup=50, total_steps=2000)
+    return Rung(name=name, model=model, cost=cost, train=train, trust=trust)
+
+
+MICRO = _rung("micro", 256, 4, 4, 1024, 256,
+              "pipeline, checkpoints, resume, tokenizer/vocab (amplified), LR sanity",
+              3e-3, 16, 256)
+SMALL = _rung("small", 384, 6, 6, 1536, 512,
+              "body architecture, data mixture, schedule shape", 2e-3, 12, 512)
+REFERENCE = _rung("reference", 512, 8, 8, 2048, 512,
+                  "the final quality number only", 1.5e-3, 8, 512)
+
+LADDER = (MICRO, SMALL, REFERENCE)
+
+
+def get(name):
+    for r in LADDER:
+        if r.name == name:
+            return r
+    raise KeyError("unknown rung %r; have %s" % (name, ", ".join(r.name for r in LADDER)))
+
+
+def regime(rung):
+    """Parameter and MAC shares. These are the numbers that decide transfer."""
+    pb = param_breakdown(rung.cost)
+    m = fwd_macs_per_token(rung.cost)
+    embed = rung.cost.vocab * rung.cost.d
+    return {"params": pb["total"],
+            "embed": embed,
+            "body": pb["body"],
+            "body_to_embed": pb["body"] / embed,
+            "embed_share": embed / pb["total"],
+            "attn_mac_share": m["attention"] / m["total"],
+            "body_mac_share": m["body"] / m["total"]}

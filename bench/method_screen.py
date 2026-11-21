@@ -1,0 +1,142 @@
+"""Training-method A/B on a fixed corpus: optimiser, LR, decay, clipping.
+
+One variable per arm, paired seeds, same data order, held-out loss at the end. The point is comparability,
+so every arm runs the same steps and the same rung; what changes is named in the arm's override dict.
+
+A new corpus needs its own gate, not the 0.34 measured on TinyStories micro: see the printed paired sd.
+
+Run: python -m bench.method_screen --arms base lion --steps 700 --seeds 5 --train data/shards_wt2 \\
+         --val data/shards_wt2_valid
+"""
+import argparse
+import time
+
+import numpy as np
+import torch
+
+from bench.qat_screen import paired
+from bench.qat_screen import run_arm as qat_run_arm
+from trainer.configs import LADDER
+from trainer.eval import heldout_batches
+
+RUNGS = {r.name: r for r in LADDER}
+ARMS = {
+    "base": {},
+    "lion": {"opt": "lion"},
+    "lion_lr5": "lion_lr5",
+    "lion_lr10": "lion_lr10",
+    "sgd": {"opt": "sgd"},
+    "lr2x": "lr2x",
+    "lr_half": "lr_half",
+    "wd0": {"weight_decay": 0.0},
+    "wd_higher": "wd_higher",
+    "muon": "muon",
+    "muon_lr10": "muon_lr10",
+    # eval protocol matched to the small rung so losses are comparable across rungs
+    "ctx512": "ctx512",
+    "vocab16k": "vocab16k",
+    "emb_int8": "emb_int8",
+    "emb_rank": "emb_rank",
+    "q4": "q4",
+    "q8": "q8",
+    "adamw_time": "adamw_time",
+    "muon_time": "muon_time",
+    "bigbatch": "bigbatch",
+    "bigbatch_lion": "bigbatch_lion",
+    "qknorm": "qknorm",
+    "qknorm_lr2": "qknorm_lr2",
+    "rmsnorm": "rmsnorm",
+    "loop3": {"layers": 3, "depth": 6},
+    "loop2": {"layers": 2, "depth": 6},
+    "loop4": {"layers": 4, "depth": 8},
+}
+
+
+RELATIVE = {
+    "lr2x": lambda cfg: {"lr": cfg.lr * 2},
+    "lr_half": lambda cfg: {"lr": cfg.lr * 0.5},
+    "lion_lr5": lambda cfg: {"opt": "lion", "lr": cfg.lr / 5},
+    "lion_lr10": lambda cfg: {"opt": "lion", "lr": cfg.lr / 10},
+    # QK-norm bounds attention logits; the point of it is being able to raise the LR
+    "qknorm": lambda _cfg: {"qk_norm": True},
+    "qknorm_lr2": lambda cfg: {"qk_norm": True, "lr": cfg.lr * 2},
+    "rmsnorm": lambda _cfg: {"norm": "rms"},
+    "wd_higher": lambda _cfg: {"weight_decay": 0.3},
+    # effective batch 252 sequences (21 x 12) by accumulation at the small rung
+    # Muon wants a much larger step than AdamW: the orthogonalised update has unit scale
+    # equal wall-clock arms: AdamW gets 1716 steps in the 597 s Muon takes for 1332
+    # 16384 vocab covers 7.4% more text per token, so 1180 steps see the same 32.7 MB
+    "vocab16k": lambda _cfg: {"vocab": 16384, "_steps": 1180},
+    # the tied embedding is 66% of the shipped file, so its precision is the size lever
+    "emb_int8": lambda _cfg: {"_qat": "emb_int8"},
+    "emb_rank": lambda _cfg: {"_qat": "emb_rank"},
+    # re-measured after the quantiser grid bug: these were run with a clipped grid before
+    "q8": lambda _cfg: {"_qat": "q8"},
+    "q4": lambda _cfg: {"_qat": "q4"},
+    "ctx512": lambda _cfg: {"ctx": 512, "batch_size": 12, "seq_len": 512},
+    "adamw_time": lambda _cfg: {"_steps": 1716},
+    "muon_time": lambda _cfg: {"opt": "muon", "lr": 0.02, "_steps": 1332},
+    "muon": lambda _cfg: {"opt": "muon"},
+    "muon_lr10": lambda cfg: {"opt": "muon", "lr": cfg.lr * 10},
+    # effective batch 252 sequences by accumulation, with steps divided so tokens match the base arm
+    "bigbatch": lambda _cfg: {"accum": 21, "_steps": 63},
+    "bigbatch_lion": lambda _cfg: {"accum": 21, "_steps": 63, "opt": "lion"},
+}
+
+
+def resolve(arm, cfg):
+    """Expand relative arms (they need the rung's own value) into absolute TrainCfg overrides."""
+    if arm in RELATIVE:
+        return RELATIVE[arm](cfg)
+    return ARMS[arm]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
+    ap.add_argument("--arms", nargs="+", default=["base", "lion"], choices=list(ARMS))
+    ap.add_argument("--steps", type=int, default=700)
+    ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--seed-start", type=int, default=0)
+    ap.add_argument("--train", default="data/shards_wt2")
+    ap.add_argument("--val", default="data/shards_wt2_valid")
+    args = ap.parse_args()
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    rung = RUNGS[args.rung]
+    print("%s: %d steps, batch %d x %d, %d seeds, arms %s, train %s"
+          % (args.rung, args.steps, rung.train.batch_size, rung.train.seq_len, args.seeds,
+             " ".join(args.arms), args.train), flush=True)
+    ev = heldout_batches(args.val, 8, rung.train.batch_size, rung.train.seq_len)
+
+    results = {a: [] for a in args.arms}
+    for seed in range(args.seed_start, args.seed_start + args.seeds):
+        for arm in args.arms:
+            t = time.perf_counter()
+            over = dict(resolve(arm, rung.train))
+            # accumulated arms must shrink their step count or they see accum-times more tokens
+            steps_arm = over.pop("_steps", args.steps)
+            qat_arm = over.pop("_qat", "ternary+int8")
+            r = qat_run_arm(rung, seed, steps_arm, qat_arm, args.train, ev, device,
+                            overrides=over)
+            results[arm].append(r["val"])
+            print("  seed %d %-9s %s val %.4f  train_last %.4f  %5.0f tok/s  (%3.0fs)"
+                  % (seed, arm, over, r["val"], r["train_last"], r["tok_s"],
+                     time.perf_counter() - t), flush=True)
+
+    base = results[args.arms[0]]
+    print("\nheld-out loss:", flush=True)
+    for arm in args.arms:
+        v = np.array(results[arm])
+        line = "  %-9s mean %.4f  min %.4f  max %.4f" % (arm, v.mean(), v.min(), v.max())
+        if arm != args.arms[0]:
+            diffs, sd, se = paired(base, results[arm])
+            line += "   paired vs %s: mean %+.4f sd %.4f se %.4f" % (args.arms[0], diffs.mean(), sd, se)
+        print(line, flush=True)
+
+    print("\nHeld-out loss only. One corpus, one rung, one horizon: a win here is a candidate, not a verdict.\n"
+          "Speed figures include the host-side quantiser and are not performance measurements.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

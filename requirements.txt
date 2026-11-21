@@ -1,0 +1,7 @@
+# measured on: Python 3.14.8, CUDA 13.4, GTX 1650 SUPER (cc 7.5), Windows WDDM
+torch==2.14.1
+numpy==2.3.4
+sentencepiece==0.2.2
+# torch.compile on Windows: torch inductor needs a triton build with cp312-abi3
+triton-windows==3.9.0
+ruff==0.17.5

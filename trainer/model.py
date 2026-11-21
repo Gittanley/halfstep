@@ -1,0 +1,258 @@
+"""trainer/model.py -- the reference 29M config as a plain torch model.
+
+Deliberately boring: pre-LN blocks, learned positions, GELU MLP, tied embedding. It exists to
+give the step loop something exact to train and to give the param/MAC arithmetic in
+cost_model.py a real object to agree with. The integer GEMM path is separate; this is the
+torch reference the integer path is checked against.
+
+Optional factorized ("three page") head:
+
+    P(token) = P(page) * P(offset | page)
+
+That is a PRODUCT of two conditionals, not the softmax of summed logits. Summing page and
+offset logits and then taking one softmax gives a different distribution, because the
+offset normaliser would not be page-conditional. The test file pins this distinction.
+"""
+from dataclasses import dataclass
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+@dataclass(frozen=True)
+class ModelCfg:
+    vocab: int = 8192
+    ctx: int = 512
+    d: int = 512
+    layers: int = 8
+    heads: int = 8
+    ffn: int = 2048
+    tied: bool = True
+    n_pages: int = 0          # 0 = flat head; 64 = two-level with 128 offsets
+    checkpoint: bool = False  # recompute block activations in backward: less VRAM, more compute
+    norm: str = "layer"       # layer | rms; RMSNorm drops the mean subtraction and its bias
+    depth: int = 0            # 0 = layers; > layers reuses blocks cyclically at equal compute
+    qk_norm: bool = False     # RMS-normalise q and k per head; bounds logits so a higher LR is safe
+
+    def __post_init__(self):
+        if self.d % self.heads:
+            raise ValueError("d_model must divide by heads")
+        if self.n_pages and self.vocab % self.n_pages:
+            raise ValueError("vocab must divide by n_pages")
+
+
+class Block(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        d, hd = cfg.d, cfg.d // cfg.heads
+        self.heads, self.hd = cfg.heads, hd
+        self.checkpoint = cfg.checkpoint
+        norm = nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm
+        self.ln1, self.ln2 = norm(d), norm(d)
+        self.qkv = nn.Linear(d, 3 * d, bias=False)
+        self.proj = nn.Linear(d, d, bias=False)
+        self.w1 = nn.Linear(d, cfg.ffn, bias=False)
+        self.w2 = nn.Linear(cfg.ffn, d, bias=False)
+        self.qk_norm = cfg.qk_norm
+        if cfg.qk_norm:
+            self.qn, self.kn = nn.RMSNorm(hd), nn.RMSNorm(hd)
+
+    def forward(self, x):
+        if self.checkpoint and self.training:
+            return torch.utils.checkpoint.checkpoint(self._fwd, x, use_reentrant=False)
+        return self._fwd(x)
+
+    def cached(self, x, past=None):
+        """Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+
+        A cache makes each new token one position of work instead of re-running the whole prefix.
+        Cached steps take exactly one new position: with more, the causal mask inside the chunk
+        would have to be built by hand, and generation never needs that.
+        """
+        B, T, D = x.shape
+        q, k, v = self.qkv(self.ln1(x)).split(D, dim=2)
+        q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
+        k = k.view(B, T, self.heads, self.hd).transpose(1, 2)
+        v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
+        if self.qk_norm:
+            q, k = self.qn(q), self.kn(k)
+        if past is None:
+            y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        else:
+            if T != 1:
+                raise ValueError("cached attention takes one new position at a time")
+            k = torch.cat([past[0], k], dim=2)
+            v = torch.cat([past[1], v], dim=2)
+            # every cached key is at or before the new position, so no mask is needed
+            y = F.scaled_dot_product_attention(q, k, v, is_causal=False)
+        y = y.transpose(1, 2).reshape(B, T, D)
+        x = x + self.proj(y)
+        x = x + self.w2(F.gelu(self.w1(self.ln2(x))))
+        return x, (k, v)
+
+    def cached_static(self, x, kb, vb, offset):
+        """Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+
+        `cached` concatenates and changes shape each step, which forces a graph re-capture per token.
+        Here the new position is written into a fixed buffer and masked, so one captured graph serves
+        the whole generation. Measured on the shipped artifact: 9.37 ms per eager step against 1.02 ms
+        per compiled step, and the compiled step needs these static shapes to be captured at all.
+        """
+        B, T, D = x.shape
+        if T != 1:
+            raise ValueError("static cached attention takes one new position at a time")
+        q, k, v = self.qkv(self.ln1(x)).split(D, dim=2)
+        q = q.view(B, 1, self.heads, self.hd).transpose(1, 2)
+        k = k.view(B, 1, self.heads, self.hd).transpose(1, 2)
+        v = v.view(B, 1, self.heads, self.hd).transpose(1, 2)
+        if self.qk_norm:
+            q, k = self.qn(q), self.kn(k)
+        # offset may be an int or a 0-dim tensor. A tensor keeps torch from specializing the graph on
+        # one position per value, which was re-capturing a CUDA graph per token.
+        off = torch.as_tensor(offset, device=x.device).reshape(1)
+        kb.index_copy_(2, off, k)
+        vb.index_copy_(2, off, v)
+        allow = torch.arange(kb.shape[2], device=x.device)[None, :] <= off
+        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow)
+        y = y.transpose(1, 2).reshape(B, 1, D)
+        x = x + self.proj(y)
+        x = x + self.w2(F.gelu(self.w1(self.ln2(x))))
+        return x
+
+    def _fwd(self, x):
+        B, T, D = x.shape
+        q, k, v = self.qkv(self.ln1(x)).split(D, dim=2)
+        q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
+        k = k.view(B, T, self.heads, self.hd).transpose(1, 2)
+        v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
+        if self.qk_norm:
+            q, k = self.qn(q), self.kn(k)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        y = y.transpose(1, 2).reshape(B, T, D)
+        x = x + self.proj(y)
+        x = x + self.w2(F.gelu(self.w1(self.ln2(x))))
+        return x
+
+
+class TinyLM(nn.Module):
+    def __init__(self, cfg: ModelCfg):
+        super().__init__()
+        self.cfg = cfg
+        self.emb = nn.Embedding(cfg.vocab, cfg.d)
+        self.pos = nn.Embedding(cfg.ctx, cfg.d)
+        self.blocks = nn.ModuleList(Block(cfg) for _ in range(cfg.layers))
+        self.depth = cfg.depth or cfg.layers
+        self.lnf = (nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm)(cfg.d)
+        if cfg.n_pages:
+            self.off_size = cfg.vocab // cfg.n_pages
+            self.page_w = nn.Parameter(torch.empty(cfg.n_pages, cfg.d))
+            if not cfg.tied:
+                # Fresh offset tables cost pages*off*d parameters: +14.3% on the reference
+                # config. The 42.7x MAC saving is real; a parameter saving is not.
+                self.off_w = nn.Parameter(torch.empty(cfg.n_pages, self.off_size, cfg.d))
+        elif not cfg.tied:
+            self.head = nn.Linear(cfg.d, cfg.vocab, bias=False)
+        self.apply(self._init)
+        if cfg.n_pages:
+            nn.init.normal_(self.page_w, std=0.02)
+            if not cfg.tied:
+                nn.init.normal_(self.off_w, std=0.02)
+
+    @staticmethod
+    def _init(m):
+        if isinstance(m, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(m.weight, std=0.02)
+
+    def body(self, idx):
+        B, T = idx.shape
+        x = self.emb(idx) + self.pos(torch.arange(T, device=idx.device))[None]
+        # depth sharing: fewer unique blocks applied more times. Compute is set by depth, parameters by
+        # layers, so this is the only knob that moves params-per-quality at fixed FLOPs.
+        for i in range(self.depth):
+            x = self.blocks[i % self.cfg.layers](x)
+        return self.lnf(x)
+
+    def head_weights(self):
+        """The weight matrix the flat head uses. Tied mode shares the embedding storage,
+        so training the head is training the embedding and vice versa."""
+        if self.cfg.tied:
+            quantised = getattr(self.emb, "quantised", None)
+            return quantised() if quantised is not None else self.emb.weight
+        return self.head.weight
+
+    def forward_cached(self, idx, past=None, offset=0):
+        """One generation step with a KV cache. Returns (logits, per-depth cache for the next step)."""
+        x = self.emb(idx) + self.pos(torch.arange(offset, offset + idx.shape[1], device=idx.device))[None]
+        new = []
+        for i in range(self.depth):
+            x, kv = self.blocks[i % self.cfg.layers].cached(x, None if past is None else past[i])
+            new.append(kv)
+        h = self.lnf(x)
+        if self.cfg.n_pages:
+            raise NotImplementedError("cached generation supports the flat head only")
+        return F.linear(h, self.head_weights()), new
+
+    def new_cache(self, batch=1, ctx=None):
+        """Fixed-size K/V buffers for `forward_cached_static`, one per depth step."""
+        ctx = ctx or self.cfg.ctx
+        shape = (batch, self.cfg.heads, ctx, self.cfg.d // self.cfg.heads)
+        return [(torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),
+                 torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype))
+                for _ in range(self.depth)]
+
+    def forward_cached_static(self, idx, cache, offset):
+        """One generation step into fixed buffers. Returns logits for the given positions."""
+        pos = torch.as_tensor(offset, device=idx.device) + torch.arange(idx.shape[1], device=idx.device)
+        x = self.emb(idx) + self.pos(pos)[None]
+        for i in range(self.depth):
+            x = self.blocks[i % self.cfg.layers].cached_static(x, cache[i][0], cache[i][1], offset)
+        h = self.lnf(x)
+        if self.cfg.n_pages:
+            raise NotImplementedError("cached generation supports the flat head only")
+        return F.linear(h, self.head_weights())
+
+    def loss(self, out, targets):
+        """The single loss path. Callers must not choose a loss for the head type themselves:
+        pairing a flat cross entropy with a factorized head trains a different distribution
+        and raises nothing."""
+        return head_nll(out, targets, self.cfg)
+
+    def forward(self, idx):
+        h = self.body(idx)
+        if self.cfg.n_pages:
+            page = F.linear(h, self.page_w)
+            # TIED: the offset rows for page p ARE that page's embedding rows, so the head
+            # costs only n_pages*d. This computes every page, which is what torch must do;
+            # the integer kernel needs only the true page at train time, and that is where
+            # the 42.7x comes from.
+            w = (self.emb.weight.view(self.cfg.n_pages, self.off_size, self.cfg.d)
+                 if self.cfg.tied else self.off_w)
+            off = torch.einsum("btd,pod->btpo", h, w)
+            return page, off
+        return F.linear(h, self.head_weights())
+
+
+def head_nll(out, targets, cfg: ModelCfg):
+    """Cross entropy of the model output against targets, for either head.
+
+    Two-level: -log P(page) - log P(offset | page), with each softmax taken over its own
+    conditional support. This equals the flat cross entropy on the implied product
+    distribution, which is a DIFFERENT object from softmax(page_logit + offset_logit)."""
+    if not cfg.n_pages:
+        return F.cross_entropy(out.reshape(-1, cfg.vocab), targets.reshape(-1))
+    page_logits, off_logits = out
+    off_size = cfg.vocab // cfg.n_pages
+    tp = (targets // off_size).reshape(-1)
+    to = (targets % off_size).reshape(-1)
+    lp = F.cross_entropy(page_logits.reshape(-1, cfg.n_pages), tp)
+    # gather the true page offset logits per position, then one softmax over off_size
+    flat_off = off_logits.reshape(-1, cfg.n_pages, off_size)
+    idx = tp.view(-1, 1, 1).expand(-1, 1, off_size)
+    chosen = flat_off.gather(1, idx).squeeze(1)
+    lo = F.cross_entropy(chosen, to)
+    return lp + lo
+
+
+def n_params(model: TinyLM) -> int:
+    return sum(p.numel() for p in model.parameters())

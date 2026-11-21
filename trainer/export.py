@@ -1,0 +1,207 @@
+"""Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+
+Why fp16: measured on a 4.72M-parameter model, stored weight error against the fp32 masters is
+0.018% for fp16 and 42.2% for ternary, at 2.00 and 0.258 bytes per parameter. Ternary's error does not
+fall as training proceeds (44.7% at step 0, 42.2% at step 200), because it is set by the quantisation
+rule rather than by how long the model trains.
+
+What this module can prove: the bytes on disk decode back to exactly what was written, and how far
+that is from the fp32 masters. What it cannot prove, and does not claim, is how the difference affects
+loss - only a training run answers that.
+
+Two model kinds are exported. The integer device model (`IntMLP`, handle-based layers) carries packed
+gamma-scaled codes, which is the only place ternary exists. A torch model has no packed codes, so it
+ships as a half-precision state dict and reloads with `TinyLM(cfg).half().load_state_dict(...)`.
+"""
+import os
+
+import numpy as np
+import torch
+
+from trainer import intops
+from trainer.q158 import DECODE, pack_ternary
+
+FORMATS = ("fp16", "fp32", "ternary")
+
+
+def _layer_state(layer):
+    lib = intops.lib()
+    masters = np.zeros((layer.N, layer.K), np.float32)
+    rc = lib.chn_copy_d2h(intops._ptr(masters), lib.il_dev_ptr(layer._h, 4), masters.nbytes)
+    if rc:
+        # an assert here would vanish under python -O and export uninitialised host memory
+        raise RuntimeError("chn_copy_d2h of the fp32 masters failed rc=%d" % rc)
+    codes = np.zeros((layer.N, layer.K // 4), np.uint8)
+    gamma = np.zeros(layer.N, np.float32)
+    if _has_ternary(layer):
+        assert lib.chn_copy_d2h(intops._ptr(codes), lib.il_dev_ptr(layer._h, 5), codes.nbytes) == 0
+        assert lib.chn_copy_d2h(intops._ptr(gamma), lib.il_dev_ptr(layer._h, 7), gamma.nbytes) == 0
+    return masters, codes, gamma
+
+
+def _has_ternary(layer):
+    return getattr(layer, "N", 0) and getattr(layer, "K", 0)
+
+
+def save(model, path, fmt="fp16"):
+    """Writes layers in order under a single npz. Returns the file size in bytes."""
+    if fmt not in FORMATS:
+        raise ValueError("fmt must be one of %r" % (FORMATS,))
+    if not hasattr(model, "layers"):
+        return _save_torch(model, path, fmt)
+    arrays = {}
+    for i, layer in enumerate([*model.layers, model.head]):
+        masters, codes, gamma = _layer_state(layer)
+        if fmt == "fp16":
+            arrays["w%d" % i] = masters.astype(np.float16)
+        elif fmt == "fp32":
+            arrays["w%d" % i] = masters
+        else:
+            arrays["codes%d" % i] = codes
+            arrays["gamma%d" % i] = gamma
+    arrays["meta_n_layers"] = np.array([len(model.layers) + 1], np.int32)
+    arrays["meta_fmt"] = np.array([fmt])
+    np.savez_compressed(path, **arrays)
+    return _size(path)
+
+
+def _save_torch(model, path, fmt):
+    """A torch model ships as a state dict. Ternary needs codes the integer model packs, not these."""
+    if fmt == "ternary":
+        raise ValueError("ternary export needs the integer device model's packed codes")
+    cast = (lambda v: v.half()) if fmt == "fp16" else (lambda v: v.float())
+    torch.save({k: cast(v.detach().cpu()) if v.is_floating_point() else v.detach().cpu()
+                for k, v in model.state_dict().items()}, path)
+    return _size(path)
+
+
+def load(path):
+    """Returns (fmt, list of (masters_fp32 or None, codes, gamma)) with the layout recorded in the file."""
+    with np.load(path, allow_pickle=False) as z:
+        fmt = str(z["meta_fmt"][0])
+        n = int(z["meta_n_layers"][0])
+        out = []
+        for i in range(n):
+            if fmt == "ternary":
+                out.append((None, z["codes%d" % i], z["gamma%d" % i]))
+            else:
+                out.append((z["w%d" % i].astype(np.float32), None, None))
+    return fmt, out
+
+
+def decode(codes, gamma):
+    """Ternary codes plus per-channel scales -> fp32 weights."""
+    rows, cols = codes.shape[0], codes.shape[1] * 4
+    q = np.empty((rows, cols), np.int8)
+    for lane in range(4):
+        q[:, lane::4] = DECODE[(codes >> (2 * lane)) & 3]
+    return q.astype(np.float32) * gamma[:, None]
+
+
+def verify(path, model, fmt=None):
+    """Round-trip check against the live model. Returns per-layer max abs deviation from the masters.
+
+    fp16/fp32 must reproduce the masters within the format's own rounding; ternary within its
+    quantisation. A mismatch here means the file does not describe the model that was trained.
+    """
+    if not hasattr(model, "layers"):
+        return _verify_torch(path, model)
+    file_fmt, layers = load(path)
+    if fmt is not None and file_fmt != fmt:
+        raise AssertionError("file holds %s, not %s" % (file_fmt, fmt))
+    deviations = []
+    for (masters_f, codes, gamma), layer in zip(layers, [*model.layers, model.head], strict=True):
+        live, _, _ = _layer_state(layer)
+        got = masters_f if masters_f is not None else decode(codes, gamma)
+        if got.shape != live.shape:
+            raise AssertionError("shape %r does not match the model's %r"
+                                 % (got.shape, live.shape))
+        deviations.append(float(np.abs(got - live).max()))
+    return deviations
+
+
+def _verify_torch(path, model):
+    """Max abs deviation per parameter against the live masters, in state-dict order."""
+    sd = torch.load(path, map_location="cpu", weights_only=True)
+    return [float((sd[k].float() - v.detach().cpu().float()).abs().max())
+            for k, v in model.state_dict().items()]
+
+
+def _size(path):
+    return os.path.getsize(path)
+
+
+def save_compressed(model, path, emb_bits=8):
+    """The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
+
+    A plain state dict of the masters does NOT describe this model. Training ran every Linear through
+    `ternary_ste`, whose per-row gamma damps the weight RMS by about a third, and the network learned at
+    that scale; loading the un-damped masters scores 7.05 nats against 1.46 for the quantised form.
+    The tied embedding is the largest object in the file (66% of it), so it is stored as integer codes
+    with one scale per row. Measured on the reference model, post-hoc and without retraining:
+    int8 1.4595 -> 1.4596 (9.09 MB), 4 bits -> 1.4723 (7.09 MB), 3 bits -> 1.5356, 2 bits -> 4.3606.
+    The knee is 4 bits; `emb_bits` defaults to 8 because a shipped model should not silently lose 0.013
+    nats. The positional table also goes to int8, which measured 0.0000 nats.
+    """
+    tern = {n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
+    arrays, names, int8_names = {}, [], []
+    for name, p in model.state_dict().items():
+        parent, _, _ = name.rpartition(".")
+        w = p.detach().cpu().float().numpy()
+        if parent in tern and w.ndim == 2:
+            codes, gamma = pack_ternary(w)
+            arrays[name] = codes
+            arrays[name + "|gamma"] = gamma
+            names.append(name)
+        elif name.endswith(("emb.weight", "pos.weight")):
+            bits = 8 if name.endswith("pos.weight") else emb_bits
+            top = 2 ** (bits - 1) - 1
+            scale = np.abs(w).max(axis=1, keepdims=True) / top
+            scale[scale == 0] = 1.0
+            codes = np.round(w / scale).clip(-top, top).astype(np.int8)
+            if bits <= 4:
+                # two 4-bit codes per byte; position within the pair is the low nibble
+                flat = codes.astype(np.int16).clip(-top, top) + top
+                pair = flat.reshape(-1, 2)
+                codes = ((pair[:, 0] | (pair[:, 1] << 4)) & 0xFF).astype(np.uint8).reshape(-1, 1)
+                codes = codes.reshape(-1)
+            arrays[name] = codes
+            arrays[name + "|scale"] = scale.astype(np.float32)
+            int8_names.append("%s|%d" % (name, bits))
+        else:
+            arrays[name] = p.detach().cpu().half().numpy()
+    arrays["meta_ternary"] = np.array(names, dtype="U120")
+    arrays["meta_int8"] = np.array(int8_names, dtype="U120")
+    np.savez_compressed(path, **arrays)
+    return _size(path)
+
+
+def load_compressed(path, into):
+    """Fills `into` (an unquantised torch model of the same config) from a save_compressed file."""
+    with np.load(path, allow_pickle=False) as z:
+        tern = set(z["meta_ternary"].tolist())
+        int8_names = {n.split("|")[0] for n in z["meta_int8"].tolist()} if "meta_int8" in z.files else set()
+        sd = {}
+        for name in z.files:
+            if name.endswith("|gamma") or name.endswith("|scale") or name.startswith("meta_"):
+                continue
+            if name in tern:
+                sd[name] = torch.from_numpy(decode(z[name], z[name + "|gamma"]))
+            elif name in int8_names:
+                bits = int(dict((n.split("|")[0], n.split("|")[1])
+                                for n in z["meta_int8"].tolist())[name])
+                raw = z[name]
+                if bits <= 4:
+                    top = 2 ** (bits - 1) - 1
+                    low = (raw & 0x0F).astype(np.float32) - top
+                    high = ((raw >> 4) & 0x0F).astype(np.float32) - top
+                    codes = np.empty(low.size + high.size, dtype=np.float32)
+                    codes[0::2], codes[1::2] = low, high
+                else:
+                    codes = raw.astype(np.float32).reshape(-1)
+                sd[name] = torch.from_numpy(codes.reshape(z[name + "|scale"].shape[0], -1)
+                                            * z[name + "|scale"])
+            else:
+                sd[name] = torch.from_numpy(z[name].astype(np.float32))
+    into.load_state_dict(sd)
+    return into

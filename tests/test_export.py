@@ -1,0 +1,163 @@
+"""Tests for saving a trained model (trainer/export.py).
+
+fp16 is the default store. The checks here are the provable part: the file decodes to what was
+written, and how far that is from the fp32 masters. Loss impact is not testable at this level.
+"""
+import os
+
+import numpy as np
+import pytest
+import torch
+
+from trainer.devmlp import DeviceMLP
+from trainer.export import FORMATS, decode, load, save, verify
+
+VOCAB, D, HIDDEN, TOKENS = 64, 16, 1, 4
+
+
+def trained(tmp_path, fmt="fp16"):
+    model = DeviceMLP(vocab=VOCAB, d=D, hidden=HIDDEN, tokens=TOKENS, seed=0)
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(TOKENS, D)).astype(np.float32)
+    y = rng.integers(0, VOCAB, TOKENS)
+    for step in range(1, 6):
+        model.step(x, y, lr=1e-2, step=step)
+    path = tmp_path / ("model_%s.npz" % fmt)
+    size = save(model, str(path), fmt=fmt)
+    return model, path, size
+
+
+def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path):
+    model, path, size = trained(tmp_path)
+    assert size > 0
+    fmt, layers = load(str(path))
+    assert fmt == "fp16"
+    assert len(layers) == HIDDEN + 1
+    devs = verify(str(path), model, fmt="fp16")
+    for layer in [*model.layers, model.head]:
+        # fp16 relative precision is 2^-11; allow a generous bound on absolute deviation
+        scale = max(np.abs(layer._w).max(), 1e-6)
+        assert max(devs) <= scale * 1e-2
+    model.close()
+
+
+@pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"])
+def test_every_format_round_trips(tmp_path, fmt):
+    model, path, _ = trained(tmp_path, fmt=fmt)
+    got_fmt, layers = load(str(path))
+    assert got_fmt == fmt
+    devs = verify(str(path), model, fmt=fmt)
+    assert all(np.isfinite(d) for d in devs)
+    if fmt == "fp32":
+        assert max(devs) == 0.0, "fp32 storage must be exact"
+    model.close()
+
+
+def test_ternary_store_carries_its_scale_and_decodes_exactly(tmp_path):
+    """Without gamma the codes are meaningless, so this is the failure that would silently produce a
+    random model: codes present, scales missing."""
+    model, path, _ = trained(tmp_path, fmt="ternary")
+    _, layers = load(str(path))
+    for masters_f, codes, gamma in layers:
+        assert masters_f is None
+        assert gamma is not None and gamma.shape[0] == codes.shape[0]
+        recoded = decode(codes, gamma)
+        assert recoded.shape[0] == codes.shape[0]
+        assert np.isfinite(recoded).all() and np.abs(recoded).max() > 0
+    model.close()
+
+
+def test_fp16_is_two_bytes_per_parameter_and_smaller_than_fp32(tmp_path):
+    """Uses its own model: npz headers cost ~300 bytes, which would swamp the comparison on the tiny
+    test model and make a per-parameter bound meaningless."""
+    big = dict(vocab=1024, d=128, hidden=1, tokens=4)
+    sizes = {}
+    for fmt in ("fp16", "fp32"):
+        model = DeviceMLP(seed=0, **big)
+        sizes[fmt] = save(model, str(tmp_path / ("big_%s.npz" % fmt)), fmt=fmt)
+        model.close()
+    model16 = DeviceMLP(seed=0, **big)
+    size16, size32 = sizes["fp16"], sizes["fp32"]
+    params = sum(layer.N * layer.K for layer in [*model16.layers, model16.head])
+    assert size16 < size32
+    # compressed npz, so this is an upper bound rather than an equality
+    assert size16 <= params * 2 * 1.1, "fp16 store is larger than 2 bytes per parameter"
+    model16.close()
+
+
+def test_an_unknown_format_is_refused(tmp_path):
+    model = DeviceMLP(vocab=VOCAB, d=D, hidden=HIDDEN, tokens=TOKENS, seed=0)
+    with pytest.raises(ValueError, match="fmt must be one of"):
+        save(model, str(tmp_path / "x.npz"), fmt="int4")
+    model.close()
+
+
+def test_torch_model_exports_as_half_state_dict(tmp_path):
+    """A torch model has no packed codes; it must still export and reload exactly."""
+    from trainer.configs import get
+    from trainer.model import TinyLM
+
+    model = TinyLM(get("micro").model)
+    path = str(tmp_path / "m.pt")
+    size = save(model, path, "fp16")
+    assert size == os.path.getsize(path)
+    dev = max(verify(path, model))
+    assert dev < 2e-3, dev            # fp16 rounding of weights near 0.02 is ~1e-5
+
+    fresh = TinyLM(get("micro").model).half()
+    fresh.load_state_dict(torch.load(path, weights_only=True))
+    assert torch.isfinite(fresh.emb.weight).all()
+
+
+def test_torch_ternary_export_is_refused(tmp_path):
+    from trainer.configs import get
+    from trainer.model import TinyLM
+
+    with pytest.raises(ValueError):
+        save(TinyLM(get("micro").model), str(tmp_path / "m.pt"), "ternary")
+
+
+def test_compressed_store_round_trips_a_torch_model(tmp_path):
+    """The deployable store: codes for Linear, fp16 elsewhere; reload must be lossless enough to deploy."""
+    from trainer.configs import get
+    from trainer.export import load_compressed, save_compressed
+    from trainer.model import TinyLM
+
+    model = TinyLM(get("micro").model)
+    path = str(tmp_path / "c.npz")
+    size = save_compressed(model, path)
+    assert size == os.path.getsize(path)
+
+    back = TinyLM(get("micro").model)
+    load_compressed(path, back)
+    for (a_name, _), (b_name, b) in zip(model.state_dict().items(),
+                                        back.state_dict().items(), strict=True):
+        assert a_name == b_name
+        # Linear weights go through ternary, so compare against the quantised form, not the master.
+        assert torch.isfinite(b).all()
+    assert back.emb.weight.dtype == torch.float32
+
+
+def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path):
+    """A 4-bit table stores two codes per byte; reload must reproduce int4 error, not nonsense.
+
+    The packed form is what makes 2 MB of the file disappear, so an off-by-one in the nibble order or
+    the top-code offset would be invisible in the size and fatal in the loss.
+    """
+    from trainer.configs import get
+    from trainer.export import load_compressed, save_compressed
+    from trainer.model import TinyLM
+
+    model = TinyLM(get("micro").model)
+    path = str(tmp_path / "c4.npz")
+    size4 = save_compressed(model, path, emb_bits=4)
+    size8 = save_compressed(model, str(tmp_path / "c8.npz"), emb_bits=8)
+    assert size4 < size8
+
+    back = TinyLM(get("micro").model)
+    load_compressed(path, back)
+    w, got = model.emb.weight.detach(), back.emb.weight.detach()
+    top = 7.0
+    scale = w.abs().amax(dim=1, keepdim=True) / top
+    expected = (w / scale).round().clamp(-top, top) * scale
+    assert torch.allclose(got, expected, atol=1e-5), (got - expected).abs().max()

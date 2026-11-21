@@ -1,0 +1,218 @@
+"""Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
+
+The integer device loop can express ternary weights but cannot answer whether they cost quality: that
+needs a real corpus and a long-enough run. This module puts the same quantiser into the torch model so
+the two can be compared on identical data.
+
+The quantiser is `trainer.q158.quantize_ternary`, not a copy of it: a second implementation would let
+the screen disagree with the format the exporter ships. LayerNorms and biases stay in fp32 (BitNet keeps
+them out of the ternary set), so only nn.Linear weights are quantised by default. `embed=True` also
+ternarises the token embedding, which in a tied model is the output projection as well: it was fp32 in
+every forward pass, and post-hoc quantisation of it scores 2.38 against 1.4595 (bench/repair_masters.py).
+"""
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from trainer.q158 import quantize_ternary
+from trainer.quant import ACT_MAX
+
+
+def quantize_ste(w, levels=3):
+    """Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
+
+    At L=3 this is exactly the ternary rule: grid step = mean|w| per output row, codes in {-1, 0, 1}.
+    Higher levels need a wider grid, and where that grid is anchored decides whether the format works:
+    anchored at the row mean it clips everything past one mean-absolute-value (measured: an int8 table
+    scored WORSE than ternary, 5.4514 against 5.0040, purely from clipping), and anchored at the row max
+    it lets one outlier stretch the step (measured: a 4-level grid scored worse than ternary). The grid
+    spans +-3 row standard deviations, and L=2 is sign times the row mean instead of a two-point grid.
+    Even level counts sit on half-integers, which is what makes 2 bits carry four values instead of three.
+    """
+    if levels == 3:
+        return ternary_ste(w)
+    if levels == 2:
+        # one bit: sign times the row's mean magnitude. A two-point grid wide enough to cover an
+        # outlier row-max would put both points past the bulk of the weights.
+        gamma = w.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
+        qd = torch.sign(w.detach()) * gamma
+        return qd.detach() + (w - w.detach())
+    # Grid half-width in row standard deviations. Optimal clipping narrows as levels fall: a 4-level
+    # grid that spans 3 sigma puts its outer points far past the bulk and wastes them. Anchoring at row
+    # max is worse at every level, because one outlier stretches the step for the whole row.
+    k = min(4.0, 1.0 + 0.4 * math.log2(levels))
+    gamma = k * w.detach().pow(2).mean(dim=1, keepdim=True).sqrt().clamp_min(1e-12)
+    top = (levels - 1) / 2
+    step = gamma / top
+    scaled = w.detach() / step
+    codes = torch.clamp(torch.round(scaled - 0.5) + 0.5 if levels % 2 == 0 else torch.round(scaled),
+                        -top, top)
+    qd = codes * step
+    return qd.detach() + (w - w.detach())
+
+
+def ternary_ste(w):
+    """gamma * round(w / gamma) on the forward pass, identity on the backward pass.
+
+    Everything runs on the weight's own device: an earlier version pushed the matrix through numpy
+    every forward pass, which halved the screen's throughput and would make a reference-scale run
+    dominated by PCIe. gamma is `mean|w|` per output row, the rule the packed format uses, and a test
+    pins the codes and scales to trainer.q158.quantize_ternary (codes identical; the row mean
+    can differ in its last bits because torch accumulates it in float32 and numpy in float64).
+    """
+    gamma = w.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
+    codes = torch.clamp(torch.round(w.detach() / gamma), -1.0, 1.0)
+    qd = codes * gamma
+    # Value is EXACTLY qd, gradient is exactly d/dw. The usual `w + (qd - w).detach()` is only
+    # approximately qd in floating point, which would make this module quantise differently from
+    # the exporter and break the test that pins them together.
+    return qd.detach() + (w - w.detach())
+
+
+class QATEmbedding(nn.Module):
+    """nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
+
+    In a tied model the same table is the output projection, so `quantised()` is what the head must use;
+    leaving the head on the fp32 master would train two different models at once.
+    """
+
+    def __init__(self, emb, levels=3):
+        super().__init__()
+        self.levels = levels
+        self.weight = emb.weight
+        self.padding_idx = emb.padding_idx
+        self.max_norm = emb.max_norm
+        self.norm_type = emb.norm_type
+        self.scale_grad_by_freq = emb.scale_grad_by_freq
+        self.sparse = emb.sparse
+
+    def quantised(self):
+        return quantize_ste(self.weight, self.levels)
+
+    def forward(self, idx):
+        return F.embedding(idx, self.quantised(), self.padding_idx, self.max_norm, self.norm_type,
+                           self.scale_grad_by_freq, self.sparse)
+
+
+class FactorEmbedding(nn.Module):
+    """nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
+
+    The tied output projection uses the same product, which is what keeps the head consistent with the
+    input table. Initialised from the SVD of the table it replaces, so it starts as the best rank-r
+    approximation of the original embedding rather than as noise.
+    """
+
+    def __init__(self, emb, rank):
+        super().__init__()
+        u, s, vh = torch.linalg.svd(emb.weight.detach().float(), full_matrices=False)
+        self.u = nn.Parameter((u[:, :rank] * s[:rank]).contiguous())
+        self.v = nn.Parameter(vh[:rank].contiguous())
+        self.padding_idx = emb.padding_idx
+        self.rank = rank
+
+    def quantised(self):
+        return self.u @ self.v
+
+    def forward(self, idx):
+        return F.embedding(idx, self.u) @ self.v
+
+
+class QATLinear(nn.Module):
+    """nn.Linear whose weight is ternarised each forward pass.
+
+    Takes over the original nn.Parameter object rather than copying it, so an optimiser built before
+    the swap still updates the master weights, and state_dict names stay usable.
+    """
+
+    def __init__(self, lin, levels=3):
+        super().__init__()
+        self.levels = levels
+        self.weight = lin.weight
+        self.bias = lin.bias
+        self.in_features, self.out_features = lin.in_features, lin.out_features
+
+    def forward(self, x):
+        return F.linear(x, quantize_ste(self.weight, self.levels), self.bias)
+
+
+class ActQuant:
+    """int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
+
+    Per-token absmax is the rule the integer kernels use, so the screen must use it too. Applied to a
+    tensor of any shape whose LAST dimension is the channel dimension: for (batch, seq, d) that is one
+    scale per token, which is what the device path computes in q_acts_kernel.
+    """
+
+    def __init__(self, granularity="token"):
+        if granularity not in ("token", "tensor"):
+            raise ValueError("granularity must be 'token' or 'tensor'")
+        self.granularity = granularity
+
+    def __call__(self, x):
+        absmax = x.detach().abs().amax(dim=-1, keepdim=True)
+        if self.granularity == "tensor":
+            absmax = absmax.max()
+        scale = (absmax / ACT_MAX).clamp_min(1e-8)
+        q = torch.clamp(torch.round(x.detach() / scale), -ACT_MAX, ACT_MAX) * scale
+        return q.detach() + (x - x.detach())
+
+
+class QATActLinear(QATLinear):
+    """Ternary weight, int8 activation, both straight-through."""
+
+    def __init__(self, lin, act="token", levels=3):
+        super().__init__(lin, levels)
+        self.act = ActQuant(act)
+
+    def forward(self, x):
+        return F.linear(self.act(x), quantize_ste(self.weight, self.levels), self.bias)
+
+
+def factorise_embedding(model, rank):
+    """Replace the tied token embedding with a rank-`rank` factorisation of the same table."""
+    for module in model.modules():
+        for name, child in list(module.named_children()):
+            if name == "emb" and isinstance(child, nn.Embedding):
+                setattr(module, name, FactorEmbedding(child, rank))
+                return True
+    return False
+
+
+def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None):
+    """Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
+
+    `embed=True` also ternarises the token embedding (nn.Embedding named `emb`), which a tied model uses
+    as its output projection. The positional table is left alone: 262k params, and quantising the
+    position signal costs quality for nothing.
+    """
+    n = 0
+    for module in model.modules():
+        for name, child in list(module.named_children()):
+            if isinstance(child, nn.Linear):
+                setattr(module, name, QATLinear(child, levels) if acts is None
+                        else QATActLinear(child, acts, levels))
+                n += 1
+            elif embed and name == "emb" and isinstance(child, nn.Embedding):
+                setattr(module, name, QATEmbedding(child, emb_levels or levels))
+                n += 1
+    return n
+
+
+def code_snapshot(model):
+    """Per-layer ternary codes, so a caller can tell how many entries actually change per step."""
+
+    return [quantize_ternary(m.weight.detach().cpu().numpy())[0]
+            for m in model.modules() if isinstance(m, QATLinear)]
+
+
+def code_change_rate(before, after):
+    """Fraction of ternary entries whose code differs between two snapshots."""
+    changed = total = 0
+    for a, b in zip(before, after, strict=True):
+        changed += int((a != b).sum())
+        total += a.size
+    return changed / max(1, total)
+
+

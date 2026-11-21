@@ -1,0 +1,46 @@
+# Static analysis configuration for this project.
+#
+# The rules below are switched off deliberately, not because they are wrong in general:
+#
+#   UP031  percent formatting. This codebase uses %-formatting uniformly, including where
+#          the format strings mirror C printf in the kernels. Converting some files to
+#          f-strings and not others is churn, not improvement.
+#   RUF059 unpacked variables a caller does not use (e.g. unpacking three fields of a
+#          stats dict and needing two). Underscore-prefixing every one hurts readability.
+#   PLR0402 'import torch.nn as nn' is the conventional spelling in torch code.
+#   RUF007 prefers itertools.pairwise over zip(a, a[1:]); the explicit form reads better
+#          next to the numeric assertions it checks.
+#   PLR2004 magic-value comparisons. This is numerical code: comparing a bound against 2 or
+#          a tolerance against 8.0 is the meaning, not a missing constant.
+#   PLR0913/PLR0917 argument counts. A training entry point takes cfg, data, log cadence; a
+#          bundled options object would only move the same arguments one level up.
+line-length = 120
+
+# CUDA sources are not Python; ruff must not try to parse them
+extend-exclude = ["trainer/csrc"]
+
+[lint]
+select = ["E", "F", "W", "B", "I", "UP", "RUF", "PL", "ARG", "SIM"]
+ignore = ["UP031", "RUF059", "PLR0402", "RUF007", "PLR2004", "PLR0913", "PLR0917"]
+
+[lint.per-file-ignores]
+# tests compare subprocess return codes explicitly, so check= is redundant there,
+# and local imports inside a test keep a slow dependency off the collection path
+"tests/*" = ["PLW1510", "ARG001", "ARG002", "PLC0415"]
+
+# bench/codec.py model adapters implement one protocol (cum(prefix)) and compressors are
+# optional third-party imports, so unused protocol arguments and local imports are expected
+"bench/codec.py" = ["ARG002", "ARG004", "ARG005", "PLC0415"]
+
+# the sentencepiece import lives in the CLI entry point so that importing trainer.data for
+# its sampler does not pull the tokenizer runtime into every process
+"trainer/data.py" = ["PLC0415"]
+
+
+# downloaded kernel output, not project code
+# the kernel template carries __CONFIG__, substituted by tools/kaggle_drive.py before push
+# the trainer package only exists after the kernel prepares sys.path
+"kaggle/kernel/train.py" = ["F821", "PLC0415"]
+# downloaded kernel output and probe logs, not project code
+"kaggle/out" = ["ALL"]
+"kaggle/pout" = ["ALL"]

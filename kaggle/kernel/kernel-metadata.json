@@ -1,0 +1,19 @@
+{
+  "id": "__USER__/floatops-tinystories-qat",
+  "title": "floatops tinystories qat",
+  "code_file": "train.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "__USER__/floatops-code",
+    "__USER__/tinystories-shards",
+    "__USER__/tinystories-valid"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

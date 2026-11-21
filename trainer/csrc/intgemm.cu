@@ -1,0 +1,207 @@
+// trainer/csrc/intgemm.cu -- C ABI around the three verified integer GEMMs.
+//
+// The kernels are not copied here. This file includes the standalone measurement programs with
+// INTGEMM_NO_MAIN defined, so the library a Python caller uses is bit-for-bit the same source
+// that bench/ and tests/ verify against an exact CPU integer replay. Duplicating the kernels
+// into a library file is how the two would drift apart.
+//
+// All three take HOST pointers and do their own device transfers. That is the correct first
+// step: the question being answered is "does the wired path compute the same integers", not
+// "how fast is it". Pipeline overlap is a separate, later optimisation.
+//
+//   forward : C[m,n] = sum_k x_q[m,k] * w_q[k,n]                x_q (M,K) int8,
+//             w_q (N,K/4) uint8 ternary codes, out = acc * s_x[m] * gamma[n]
+//   dw      : dW[m,n] = sum_t dOut[t,m] * act[t,n]             both int8 and TOKEN-MAJOR,
+//             dOut (T,M), act (T,N); out = acc * s_o * s_a
+//   dx      : dX[m,n] = sum_k dOut[m,k] * w_q.T[k,n]           dOut int8, codes_T (N,K/4),
+//             out[m,n] = acc * s_o[m]; the caller folds gamma into dOut before quantising
+#include <cstring>
+#include <cuda_runtime.h>
+
+#define INTGEMM_NO_MAIN
+#include "gemm_dp4a.cu"
+#include "gemm_dw.cu"
+#include "gemm_dx.cu"
+#include "gemm_dw_f32.cu"
+#include "intchain.cu"
+#include "inttrain.cu"
+
+#define EXPORT extern "C" __declspec(dllexport)
+
+namespace {
+
+struct Dev {
+    void *p = nullptr;
+    ~Dev() { if (p) cudaFree(p); }
+    int get(size_t bytes) {
+        if (bytes == 0) return 0;
+        return cudaMalloc(&p, bytes) == cudaSuccess ? 0 : 1;
+    }
+};
+
+int copy_in(void *dst, const void *src, size_t bytes) {
+    return cudaMemcpy(dst, src, bytes, cudaMemcpyHostToDevice) == cudaSuccess ? 0 : 1;
+}
+
+int copy_out(void *dst, const void *src, size_t bytes) {
+    return cudaMemcpy(dst, src, bytes, cudaMemcpyDeviceToHost) == cudaSuccess ? 0 : 1;
+}
+
+const char *last_error_text() { return cudaGetErrorString(cudaGetLastError()); }
+
+}  // namespace
+
+EXPORT int intgemm_forward(const signed char *h_x, const unsigned char *h_codes,
+                           const float *h_sx, const float *h_gamma,
+                           int M, int N, int K, float *h_out)
+{
+    if (K % 4 || M <= 0 || N <= 0 || K <= 0) return 1;
+    const size_t nx = (size_t)M * K, nw = (size_t)N * (K / 4), no = (size_t)M * N;
+
+    Dev dx, dc, dsx, dg, dout;
+    if (dx.get(nx) || dc.get(nw) || dsx.get(M * sizeof(float)) ||
+        dg.get(N * sizeof(float)) || dout.get(no * sizeof(float))) return 2;
+    if (copy_in(dx.p, h_x, nx) || copy_in(dc.p, h_codes, nw) ||
+        copy_in(dsx.p, h_sx, M * sizeof(float)) || copy_in(dg.p, h_gamma, N * sizeof(float)))
+        return 3;
+
+    launch_fwd((const signed char *)dx.p, (const unsigned char *)dc.p,
+               (const float *)dsx.p, (const float *)dg.p, M, N, K, nullptr,
+               (float *)dout.p);
+    if (cudaGetLastError() != cudaSuccess) return 4;
+    if (cudaDeviceSynchronize() != cudaSuccess) return 5;
+    if (copy_out(h_out, dout.p, no * sizeof(float))) return 6;
+    return 0;
+}
+
+EXPORT int intgemm_dw(const signed char *h_do, const signed char *h_act, float s_o, float s_a,
+                      int M, int N, int T, float *h_out)
+{
+    if (T % 4 || M <= 0 || N <= 0) return 1;
+    const size_t ndo = (size_t)M * T, nac = (size_t)N * T, no = (size_t)M * N;
+
+    Dev ddo, dac, dout;
+    if (ddo.get(ndo) || dac.get(nac) || dout.get(no * sizeof(float))) return 2;
+    if (copy_in(ddo.p, h_do, ndo) || copy_in(dac.p, h_act, nac)) return 3;
+
+    launch_dw((const signed char *)ddo.p, (const signed char *)dac.p, s_o, s_a,
+              M, N, T, nullptr, (float *)dout.p);
+    if (cudaGetLastError() != cudaSuccess) return 4;
+    if (cudaDeviceSynchronize() != cudaSuccess) return 5;
+    if (copy_out(h_out, dout.p, no * sizeof(float))) return 6;
+    return 0;
+}
+
+EXPORT int intgemm_dx(const signed char *h_do, const unsigned char *h_codes_t,
+                      const float *h_so, int M, int N, int K, float *h_out)
+{
+    if (K % 4 || M <= 0 || N <= 0) return 1;
+    const size_t ndo = (size_t)M * K, nc = (size_t)N * (K / 4), no = (size_t)M * N;
+
+    Dev ddo, dc, dso, dout;
+    if (ddo.get(ndo) || dc.get(nc) || dso.get(M * sizeof(float)) ||
+        dout.get(no * sizeof(float))) return 2;
+    if (copy_in(ddo.p, h_do, ndo) || copy_in(dc.p, h_codes_t, nc) ||
+        copy_in(dso.p, h_so, M * sizeof(float))) return 3;
+
+    launch_dx((const signed char *)ddo.p, (const unsigned char *)dc.p,
+              (const float *)dso.p, M, N, K, nullptr, (float *)dout.p);
+    if (cudaGetLastError() != cudaSuccess) return 4;
+    if (cudaDeviceSynchronize() != cudaSuccess) return 5;
+    if (copy_out(h_out, dout.p, no * sizeof(float))) return 6;
+    return 0;
+}
+
+EXPORT const char *intgemm_last_error(void) { return last_error_text(); }
+
+// --- Task I8 follow-up: does a real integer GEMM overlap a real float GEMM? -------------------
+//
+// Everything stays device-resident here: the question is whether the two pipes fill each other's
+// stalls, not how fast host transfers are. streamed=0 runs both on the default stream (serial),
+// streamed=1 puts them on two non-blocking streams. Each mode is timed with events recorded ON the
+// streams that carry the work, and the pair's wall time is the later of the two.
+EXPORT int intgemm_bench_pair(int M, int N, int K, int T, int reps, int streamed, float *h_ms)
+{
+    if (K % 4 || M <= 0 || N <= 0 || K <= 0 || T <= 0 || reps <= 0) return 1;
+
+    const size_t n_x = (size_t)M * K;              // int8 activations
+    const size_t n_c = (size_t)N * (K / 4);        // ternary codes
+    const size_t n_o = (size_t)M * N;
+    const size_t n_do = (size_t)T * M;             // token-major dOut, float32
+    const size_t n_ac = (size_t)T * N;             // token-major activations, float32
+
+    Dev dx, dc, dsx, dg, dout, ddo, dac, dw;
+    if (dx.get(n_x) || dc.get(n_c) || dsx.get(M * sizeof(float)) || dg.get(N * sizeof(float)) ||
+        dout.get(n_o * sizeof(float)) ||
+        ddo.get(n_do * sizeof(float)) || dac.get(n_ac * sizeof(float)) ||
+        dw.get(n_o * sizeof(float))) return 2;
+
+    // deterministic operands: 1/-1 ternary lanes and a small dense fill, so neither GEMM sees zeros
+    std::vector<signed char> x(n_x);
+    std::vector<unsigned char> codes(n_c);
+    std::vector<float> sx(M, 1.0f), gamma(N, 1.0f), fdo(n_do), fac(n_ac);
+    for (size_t i = 0; i < n_x; i++) x[i] = (signed char)((i % 7) - 3);
+    for (size_t i = 0; i < n_c; i++) codes[i] = (unsigned char)(i * 37u);   // random ternary bits
+    for (size_t i = 0; i < n_do; i++) fdo[i] = (float)((i % 13) - 6) * 0.01f;
+    for (size_t i = 0; i < n_ac; i++) fac[i] = (float)((i % 11) - 5) * 0.01f;
+
+    if (copy_in(dx.p, x.data(), n_x) || copy_in(dc.p, codes.data(), n_c) ||
+        copy_in(dsx.p, sx.data(), M * sizeof(float)) || copy_in(dg.p, gamma.data(), N * sizeof(float)) ||
+        copy_in(ddo.p, fdo.data(), n_do * sizeof(float)) ||
+        copy_in(dac.p, fac.data(), n_ac * sizeof(float))) return 3;
+
+    signed char *px = (signed char *)dx.p;
+    unsigned char *pc = (unsigned char *)dc.p;
+    float *psx = (float *)dsx.p, *pg = (float *)dg.p;
+    float *pfout = (float *)dout.p, *pdo = (float *)ddo.p, *pac = (float *)dac.p, *pdw = (float *)dw.p;
+
+    if (streamed == 0) {
+        cudaEvent_t e0, e1;
+        if (cudaEventCreate(&e0) || cudaEventCreate(&e1)) return 4;
+        launch_fwd(px, pc, psx, pg, M, N, K, (int *)nullptr, pfout);
+        launch_dw_f32(pdo, pac, M, N, T, pdw);
+        if (cudaDeviceSynchronize() != cudaSuccess) return 5;
+        cudaEventRecord(e0);
+        for (int r = 0; r < reps; r++) {
+            launch_fwd(px, pc, psx, pg, M, N, K, (int *)nullptr, pfout);
+            launch_dw_f32(pdo, pac, M, N, T, pdw);
+        }
+        cudaEventRecord(e1);
+        if (cudaDeviceSynchronize() != cudaSuccess) return 6;
+        float ms = 0.f;
+        cudaEventElapsedTime(&ms, e0, e1);
+        *h_ms = ms / (float)reps;
+        cudaEventDestroy(e0);
+        cudaEventDestroy(e1);
+        return 0;
+    }
+
+    cudaStream_t s1, s2;
+    if (cudaStreamCreateWithFlags(&s1, cudaStreamNonBlocking) ||
+        cudaStreamCreateWithFlags(&s2, cudaStreamNonBlocking)) return 7;
+    cudaEvent_t a1, b1, a2, b2;
+    if (cudaEventCreate(&a1) || cudaEventCreate(&b1) || cudaEventCreate(&a2) ||
+        cudaEventCreate(&b2)) return 8;
+
+    launch_fwd(px, pc, psx, pg, M, N, K, (int *)nullptr, pfout, s1);
+    launch_dw_f32(pdo, pac, M, N, T, pdw, s2);
+    if (cudaDeviceSynchronize() != cudaSuccess) return 9;
+
+    cudaEventRecord(a1, s1);
+    cudaEventRecord(a2, s2);
+    for (int r = 0; r < reps; r++) {
+        launch_fwd(px, pc, psx, pg, M, N, K, (int *)nullptr, pfout, s1);
+        launch_dw_f32(pdo, pac, M, N, T, pdw, s2);
+    }
+    cudaEventRecord(b1, s1);
+    cudaEventRecord(b2, s2);
+    if (cudaStreamSynchronize(s1) != cudaSuccess || cudaStreamSynchronize(s2) != cudaSuccess)
+        return 10;
+    float t1 = 0.f, t2 = 0.f;
+    cudaEventElapsedTime(&t1, a1, b1);
+    cudaEventElapsedTime(&t2, a2, b2);
+    *h_ms = ((t1 > t2 ? t1 : t2) / (float)reps);
+    cudaEventDestroy(a1); cudaEventDestroy(b1); cudaEventDestroy(a2); cudaEventDestroy(b2);
+    cudaStreamDestroy(s1); cudaStreamDestroy(s2);
+    return 0;
+}

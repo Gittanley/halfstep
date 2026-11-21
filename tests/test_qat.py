@@ -1,0 +1,139 @@
+"""Tests for ternary QAT (trainer/qat.py).
+
+The point of these is that the screen must quantise exactly as the exported format does - one
+implementation, not two that drift.
+"""
+import numpy as np
+import torch
+import torch.nn as nn
+
+from trainer.q158 import quantize_ternary
+from trainer.qat import QATLinear, apply_qat, quantize_ste, ternary_ste
+
+
+def test_forward_is_the_packed_formats_quantisation():
+    """Same codes, same scales to fp32 rounding, same weights.
+
+    Not bit-identical: torch accumulates the row mean in float32 while numpy/quantize_ternary
+    accumulates it in float64, so gamma can differ in its last bits and the product with it. What
+    must hold is that every CODE matches - that is what the packed format stores - and that the
+    dequantised weights agree to fp32 precision.
+    """
+    torch.manual_seed(0)
+    w = nn.Parameter(torch.randn(32, 48) * 0.05)
+    got = ternary_ste(w).detach().numpy()
+    q, gamma = quantize_ternary(w.detach().numpy())
+    want = q.astype(np.float32) * gamma[:, None]
+    g_torch = np.abs(w.detach().numpy()).mean(axis=1)
+    codes_torch = np.clip(np.rint(w.detach().numpy() / g_torch[:, None]), -1, 1)
+    assert np.array_equal(codes_torch, q.astype(np.float32)), "QAT and the export disagree on codes"
+    assert np.allclose(g_torch, gamma, rtol=1e-6), "scales disagree beyond fp32 rounding"
+    assert np.allclose(got, want, rtol=1e-6, atol=1e-8)
+
+
+def test_backward_is_the_identity():
+    """Straight-through: d(sum(w_used))/dw must be 1 everywhere, not the quantiser's derivative."""
+    w = nn.Parameter(torch.randn(8, 16) * 0.1)
+    ternary_ste(w).sum().backward()
+    assert torch.allclose(w.grad, torch.ones_like(w))
+
+
+def test_ste_returns_a_finite_ternary_valued_tensor():
+    torch.manual_seed(1)
+    w = nn.Parameter(torch.randn(16, 16))
+    out = ternary_ste(w).detach()
+    _, gamma = quantize_ternary(w.detach().numpy())
+    allowed = np.array([-1.0, 0.0, 1.0])
+    ratios = (out.numpy() / gamma[:, None]).round(6)
+    assert np.isin(ratios, allowed).all()
+    assert torch.isfinite(out).all()
+
+
+def test_apply_qat_replaces_linears_and_keeps_parameter_identity():
+    """An optimiser built before the swap must still see the same master weights."""
+    model = nn.Sequential(nn.Linear(4, 4, bias=False), nn.ReLU(), nn.Linear(4, 2))
+    before = [p for p in model.parameters()]
+    n = apply_qat(model)
+    after = [p for p in model.parameters()]
+    assert n == 2
+    assert len(before) == len(after)
+    assert all(a is b for a, b in zip(before, after, strict=True))
+    out = model(torch.randn(3, 4))
+    assert out.shape == (3, 2) and torch.isfinite(out).all()
+
+
+def test_qat_linear_matches_manual_linear_with_quantised_weight():
+    torch.manual_seed(3)
+    ref = nn.Linear(6, 5, bias=False)
+    qat = QATLinear(ref)
+    x = torch.randn(2, 6)
+    want = torch.nn.functional.linear(x, ternary_ste(ref.weight))
+    assert torch.allclose(qat(x), want, atol=1e-6)
+
+
+def test_activation_quantiser_matches_the_kernels_rule():
+    """trainer.quant.quantize_acts is what the device path runs, so the screen must not invent a
+    second activation rule."""
+    from trainer.qat import ActQuant
+    from trainer.quant import dequant_acts, quantize_acts
+
+    torch.manual_seed(4)
+    x = torch.randn(6, 9) * 0.3
+    got = ActQuant("token")(x).detach().numpy()
+    q, scale = quantize_acts(x.numpy())
+    want = dequant_acts(q, scale)
+    assert np.allclose(got, want, atol=1e-7), "screen and kernels disagree on activations"
+
+
+def test_activation_quantiser_has_the_right_error_size():
+    """int8 absmax leaves at most half a step of error per element: scale/2, which for a tensor whose
+    absmax maps to 127 is absmax/254."""
+    from trainer.qat import ActQuant
+
+    torch.manual_seed(5)
+    x = torch.randn(64, 32)
+    got = ActQuant("token")(x)
+    step = x.abs().amax(dim=-1, keepdim=True) / 127.0
+    assert (got - x).abs().max() <= float(step.max()) / 2 + 1e-6
+
+
+def test_embed_arm_quantises_the_tied_head_exactly():
+    """With embed=True the head must use the quantised table, not the fp32 master, or the screen
+    would train a different model than it reports."""
+    import numpy as np
+    import torch
+
+    from trainer.configs import get
+    from trainer.model import TinyLM
+    from trainer.q158 import quantize_ternary
+
+    model = TinyLM(get("micro").model)
+    apply_qat(model, "token", embed=True)
+    master = model.emb.weight.detach().cpu().numpy()
+    head = model.head_weights().detach().cpu().numpy()
+    q, gamma = quantize_ternary(master)
+    assert np.abs(head - q * gamma[:, None]).max() < 1e-6
+    assert not torch.equal(model.head_weights(), model.emb.weight), "head is still the fp32 master"
+
+
+def test_quantize_ste_error_falls_monotonically_with_levels():
+    """Every extra level must buy accuracy, or the bit-width screen compares broken grids.
+
+    This pins the bug that made an int8 embedding score worse than ternary (5.4514 against 5.0040):
+    the grid was anchored at the row mean for every level count, so a fine grid clipped at one
+    mean-absolute-value, and then anchored at the row max, which let one outlier stretch the step.
+    """
+    torch.manual_seed(0)
+    w = torch.randn(32, 64)
+    errs = [100 * (quantize_ste(w, levels) - w).abs().mean() / w.abs().mean()
+            for levels in (2, 3, 4, 8, 16, 64, 255)]
+    assert all(a > b for a, b in zip(errs, errs[1:], strict=False)), errs
+    assert errs[-1] < 2.0, errs[-1]
+
+
+def test_quantize_ste_at_three_levels_is_the_shipped_ternary_rule():
+    torch.manual_seed(1)
+    w = torch.randn(16, 32)
+    q, gamma = quantize_ternary(w.numpy())
+    assert torch.allclose(quantize_ste(w, 3), torch.tensor(q * gamma[:, None], dtype=torch.float32),
+                          atol=1e-6)
