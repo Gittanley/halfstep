@@ -260,6 +260,27 @@ difference 7.6e-05.
 This re-baselines the kernel project. The integer stack's 1.42-1.86x was measured against **eager** torch,
 so against compiled torch the honest headroom is 1.23-1.61x.
 
+Caveat on that row, measured later: the win is a long-horizon number. At 60 steps `--compile` gives
+4,513 tok/s against 10,406 eager, because inductor spends about 42 s compiling inside the run, so
+compiled torch is a loss for every short arm and only pays past a few hundred steps.
+
+### Local iteration speed, measured
+
+The reference step is 470 ms, of which forward plus backward is 430 ms and AdamW 40 ms. At
+1.69 TFLOP/s that is 90% of the 1.878 TFLOP/s cuBLAS fp32 reference, so step speed is a hardware
+result. What actually costs wall clock:
+
+| path | ms/step | tok/s | note |
+|---|---:|---:|---|
+| `--rung tiny` | 31 | 16,171 | 153 MiB, code-path smoke only |
+| `--rung micro --no-deterministic` | 16 | 25,948 | pipeline and tokenizer checks |
+| `--rung reference` | 470 | 8,725 | deterministic, the quoted number |
+| `--rung reference --no-deterministic` | 383 | 10,406 | 1.23x for one flag |
+
+Process startup is about 5 s and `import torch` is 3.2 s of it, so a 20-step arm is mostly startup.
+The nvcc build cache in `tests/_nvcc.py` keys on source bytes plus flags: the three bit-exact GEMM
+modules take 83 s cold and 34 s warm, the full 209-test suite 117 s warm against 145 s before it.
+
 Generation from the shipped artifact (`bench/generate.py`, `model_ref_codes.npz`):
 
 > Once upon a time, there was a little girl named Lily. She loved to play outside and explore the world

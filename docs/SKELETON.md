@@ -5,15 +5,16 @@ Signatures and docstring first lines only, with `#:line` for a jump. Bodies, imp
 comments are omitted on purpose: read the file only when the skeleton answers a question
 that needs the body.
 
-# trainer/configs.py (65 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
+# trainer/configs.py (69 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
   @dataclass(frozen=True) class Rung  #:21  
   def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:29  
-  MICRO = ...  #:36
-  SMALL = ...  #:39
-  REFERENCE = ...  #:41
-  LADDER = ...  #:44
-  def get(name)  #:47  
-  def regime(rung)  #:54  Parameter and MAC shares. These are the numbers that decide transfer.
+  TINY = ...  #:38
+  MICRO = ...  #:39
+  SMALL = ...  #:42
+  REFERENCE = ...  #:44
+  LADDER = ...  #:47
+  def get(name)  #:50  
+  def regime(rung)  #:58  Parameter and MAC shares. These are the numbers that decide transfer.
 
 # trainer/cost_model.py (194 lines) -- trainer/cost_model.py -- exact MAC accounting for one training step.
   @dataclass(frozen=True) class Cfg  #:16  
@@ -656,6 +657,12 @@ that needs the body.
 
 # tests/__init__.py (0 lines)
 
+# tests/_nvcc.py (58 lines)
+  ROOT = ...  #:13
+  BUILD = ...  #:14
+  def build(cu, *flags)  #:17  
+  def compile_info(cu, *flags)  #:36  
+
 # tests/test_bpe.py (68 lines)
   ROOT = ...  #:9
   @pytest.fixture(scope="module") def model(tmp_path_factory)  #:13  
@@ -675,13 +682,14 @@ that needs the body.
   def test_out_of_domain_is_worse_than_in_domain()  #:52  
   def test_baselines_beat_uniform_and_are_sane()  #:61  
 
-# tests/test_configs.py (47 lines)
+# tests/test_configs.py (52 lines)
   def test_ladder_is_ordered_small_to_large()  #:8  
   def test_get_rejects_unknown_rungs()  #:14  
-  def test_cost_model_and_torch_model_agree_exactly()  #:19  
-  def test_regime_shares_match_the_recorded_transfer_argument()  #:31  
-  def test_ffn_ratio_is_held_constant_across_the_ladder()  #:39  
-  def test_every_rung_carries_its_trust_statement()  #:45  
+  def test_tiny_rung_is_gettable_but_not_in_the_ladder()  #:19  
+  def test_cost_model_and_torch_model_agree_exactly()  #:24  
+  def test_regime_shares_match_the_recorded_transfer_argument()  #:36  
+  def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
+  def test_every_rung_carries_its_trust_statement()  #:50  
 
 # tests/test_cost_model.py (91 lines)
   CFG = ...  #:14
@@ -774,38 +782,35 @@ that needs the body.
   def test_compressed_store_round_trips_a_torch_model(tmp_path)  #:120  
   def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path)  #:141  
 
-# tests/test_gemm_dp4a.py (56 lines)
-  ROOT = ...  #:8
-  CU = ...  #:9
-  EXE = ...  #:10
+# tests/test_gemm_dp4a.py (46 lines)
+  ROOT = ...  #:9
+  CU = ...  #:10
   @pytest.fixture(scope="module") def output()  #:14  
-  def test_ternary_gemm_is_bit_exact_against_the_cpu_reference(output)  #:28  
-  def test_scaled_epilogue_is_exact_not_merely_close(output)  #:35  
-  def test_boundary_shape_is_covered(output)  #:39  
-  def test_throughput_is_reported_with_a_median_of_five(output)  #:45  
-  def test_no_register_spill_is_announced_at_build_time()  #:51  
+  def test_ternary_gemm_is_bit_exact_against_the_cpu_reference(output)  #:20  
+  def test_scaled_epilogue_is_exact_not_merely_close(output)  #:27  
+  def test_boundary_shape_is_covered(output)  #:31  
+  def test_throughput_is_reported_with_a_median_of_five(output)  #:37  
+  def test_no_register_spill_is_announced_at_build_time()  #:43  
 
-# tests/test_gemm_dw.py (58 lines)
-  ROOT = ...  #:8
-  CU = ...  #:9
-  EXE = ...  #:10
+# tests/test_gemm_dw.py (47 lines)
+  ROOT = ...  #:9
+  CU = ...  #:10
   @pytest.fixture(scope="module") def output()  #:14  
-  def test_weight_gradient_is_bit_exact_against_the_cpu_reference(output)  #:27  
-  def test_scaled_epilogue_is_exact(output)  #:34  
-  def test_reduction_tail_is_covered(output)  #:38  
-  def test_integer_dw_runs_near_the_forward_rate(output)  #:44  
-  def test_no_register_spill()  #:52  
+  def test_weight_gradient_is_bit_exact_against_the_cpu_reference(output)  #:20  
+  def test_scaled_epilogue_is_exact(output)  #:27  
+  def test_reduction_tail_is_covered(output)  #:31  
+  def test_integer_dw_runs_near_the_forward_rate(output)  #:37  
+  def test_no_register_spill()  #:45  
 
-# tests/test_gemm_dx.py (59 lines)
-  ROOT = ...  #:8
-  CU = ...  #:9
-  EXE = ...  #:10
+# tests/test_gemm_dx.py (49 lines)
+  ROOT = ...  #:9
+  CU = ...  #:10
   @pytest.fixture(scope="module") def output()  #:14  
-  def test_activation_gradient_is_bit_exact(output)  #:27  
-  def test_tail_shape_with_odd_k(output)  #:34  
-  def test_dx_runs_near_the_forward_rate(output)  #:39  
-  def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:45  
-  def test_no_register_spill()  #:54  
+  def test_activation_gradient_is_bit_exact(output)  #:20  
+  def test_tail_shape_with_odd_k(output)  #:27  
+  def test_dx_runs_near_the_forward_rate(output)  #:32  
+  def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:38  
+  def test_no_register_spill()  #:47  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14

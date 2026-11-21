@@ -33,6 +33,9 @@ def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq):
     return Rung(name=name, model=model, cost=cost, train=train, trust=trust)
 
 
+# Not in LADDER: a smoke rung for "does this code path run", never for a quality number. One step
+# here costs about a millisecond, so a broken path is found in seconds instead of minutes.
+TINY = _rung("tiny", 128, 2, 4, 512, 128, "nothing: code paths only", 3e-3, 4, 128)
 MICRO = _rung("micro", 256, 4, 4, 1024, 256,
               "pipeline, checkpoints, resume, tokenizer/vocab (amplified), LR sanity",
               3e-3, 16, 256)
@@ -45,10 +48,11 @@ LADDER = (MICRO, SMALL, REFERENCE)
 
 
 def get(name):
-    for r in LADDER:
+    for r in (*LADDER, TINY):
         if r.name == name:
             return r
-    raise KeyError("unknown rung %r; have %s" % (name, ", ".join(r.name for r in LADDER)))
+    names = ", ".join(r.name for r in (*LADDER, TINY))
+    raise KeyError("unknown rung %r; have %s" % (name, names))
 
 
 def regime(rung):

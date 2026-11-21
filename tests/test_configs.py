@@ -16,6 +16,11 @@ def test_get_rejects_unknown_rungs():
         get("huge")
 
 
+def test_tiny_rung_is_gettable_but_not_in_the_ladder():
+    assert get("tiny").name == "tiny"
+    assert "tiny" not in [r.name for r in LADDER]
+
+
 def test_cost_model_and_torch_model_agree_exactly():
     """The two config families must differ only by learned positions and LayerNorm gains.
     Any other gap means one of them has drifted from the architecture."""

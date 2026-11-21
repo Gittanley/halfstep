@@ -127,7 +127,7 @@ Context is volatile; the repo is not. Keep `NOTES.md`.
 
 - Read it at task start.
 - After every step that changes your understanding, append one line:
-  `path:line — fact — next action`.
+  `path:line -- fact -- next action`.
 - Before opening a new area or starting a subtask, write:
   goal, current state, next action.
 - Record dead ends and why. Never retry a noted dead end.
@@ -287,3 +287,30 @@ reading: `grep -n` costs a few hundred tokens and often ends the task.
 
 Regenerate the two generated files with `python -m tools.skeleton` whenever code changes;
 `tests/test_skeleton.py` fails when they are stale, so they cannot rot silently.
+
+## Local iteration speed (measured 2026-11-21; use these defaults)
+
+The step is already at the hardware. Forward plus backward is 430 ms of a 470 ms reference step, which
+is 1.69 TFLOP/s, or 90% of what cuBLAS fp32 reaches on this card (1.878). More step speed needs fewer
+FLOPs or a fused kernel, not tuning. What makes iteration slow is fixed cost and the wrong rung:
+
+| path | measured | use for |
+|---|---|---|
+| `--rung tiny`, 200 steps | 31 ms/step, 153 MiB | does this code path run at all |
+| `--rung micro --no-deterministic` | 16 ms/step | pipeline, tokenizer, LR sanity |
+| `--rung reference` (deterministic) | 470 ms/step, 8,725 tok/s | the number you will quote |
+| `--rung reference --no-deterministic` | 383 ms/step, 10,406 tok/s | exploration, 1.23x for one flag |
+| process startup | ~5 s, of which `import torch` is 3.2 s | why short arms are mostly startup |
+
+Rules that follow from the table:
+
+- Smoke tests and exploration: smallest rung that reaches the code, plus `--no-deterministic`. Paired
+  arm screens stay deterministic, because their delta is compared against sd 0.16-0.20.
+- Do NOT use `--compile` for short arms. At 60 steps it measures 4,513 tok/s against 10,406 eager,
+  because inductor spends about 42 s compiling inside the run. It pays only past a few hundred steps
+  (1.155x, measured on the long run).
+- nvcc test builds are cached by source bytes and flags in `trainer/csrc/build/` (`tests/_nvcc.py`):
+  the three bit-exact GEMM modules take 83 s cold and 34 s warm, the full suite 117 s warm.
+- Fast subset while iterating (84 s, 13 tests deselected, all of them bit-exactness or long tokeniser
+  runs): `python -m pytest tests -q -k "not bit_exact and not no_register_spill and not
+  chunked_tokenisation and not reproduces_the_recorded"`. Run the full suite before claiming done.

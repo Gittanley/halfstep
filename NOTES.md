@@ -322,3 +322,11 @@ Dead ends, do not retry:
   FineWeb-Edu sample-10BT, objective = capability per parameter.
 - Generation today: 84-113 tok/s eager greedy, ~47 tok/s through `bench/generate.py` on CPU; the KV
   cache is exact but buys nothing on this card, and torch's CUDA-graph path is measured chaos.
+
+Local iteration speed (measured 2026-11-21). tiny rung 31 ms/step, micro non-deterministic 16 ms/step,
+reference 470 ms/step deterministic vs 383 non-deterministic (1.23x for one flag). fwd+bwd is 430 of the
+470 ms = 1.69 TFLOP/s = 90% of the 1.878 cuBLAS fp32 reference, so step speed is a hardware result.
+--compile at 60 steps is 4,513 tok/s vs 10,406 eager: inductor compiles ~42 s inside the run, so it is a
+loss for short arms (the 11,016 figure is long-horizon only). nvcc test builds now cached by source bytes
+in trainer/csrc/build via tests/_nvcc.py: three GEMM modules 83 s cold -> 34 s warm, full suite 117 s.
+Startup is ~5 s, import torch 3.2 s of it.

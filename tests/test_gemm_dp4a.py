@@ -1,26 +1,18 @@
 import pathlib
 import re
-import shutil
 import subprocess
 
 import pytest
 
+from tests._nvcc import build, compile_info
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CU = ROOT / "trainer" / "csrc" / "gemm_dp4a.cu"
-EXE = ROOT / "trainer" / "csrc" / "gemm_dp4a.exe"
 
 
 @pytest.fixture(scope="module")
 def output():
-    if shutil.which("nvcc") is None:
-        pytest.skip("nvcc not available")
-    EXE.unlink(missing_ok=True)
-    r = subprocess.run(["nvcc", "-O3", "-arch=native", "-o", str(EXE), str(CU)],
-                       capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
-    # stale-binary trap: nvcc can fail while an old exe is still on disk
-    assert EXE.exists(), "nvcc reported success but produced no binary"
-    run = subprocess.run([str(EXE)], capture_output=True, text=True)
+    run = subprocess.run([str(build(CU))], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     return run.stdout
 
@@ -50,7 +42,5 @@ def test_throughput_is_reported_with_a_median_of_five(output):
 
 def test_no_register_spill_is_announced_at_build_time():
     """A spill silently costs ~2.4x (measured 1.41 vs 3.50 T-MAC/s)."""
-    r = subprocess.run(["nvcc", "-O3", "-arch=native", "-Xptxas", "-v", "-o", str(EXE), str(CU)],
-                       capture_output=True, text=True)
-    info = r.stdout + r.stderr   # nvcc sends -Xptxas -v output to stdout on Windows
+    info = compile_info(CU)
     assert "0 bytes spill stores" in info, info

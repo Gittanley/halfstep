@@ -24,7 +24,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Answer to the original question  #:299
   What would be needed to go higher  #:325
 
-## AGENTS.md (289 lines, 18.9 KB)
+## AGENTS.md (316 lines, 20.8 KB)
   Ponytail  #:1
   Before you write  #:7
   The smallest complete change  #:11
@@ -57,12 +57,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Run discipline (rules the user set, persisted here so a compaction cannot lose them)  #:233
   Environment: how to work in this repo without being reminded  #:244
   Context budget: the repo does not fit in the window  #:271
+  Local iteration speed (measured 2026-11-21; use these defaults)  #:291
 
-## NOTES.md (324 lines, 29.9 KB)
+## NOTES.md (332 lines, 30.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
 
-## docs/MEASURED.md (575 lines, 30.5 KB)
+## docs/MEASURED.md (596 lines, 31.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -75,24 +76,25 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   7. Quality screens on the torch ladder  #:152
   8. Method and capacity screens on smaller standard corpora  #:169
   9. Bit-width frontier, host tax, and generation  #:230
-  Is it a transformer LM, and is the attention actually used?  #:272
-  10. Process rules this session added  #:294
-  11. Not measured, and open  #:304
-  12. Post-ladder method results  #:329
-  Optimisers  #:334
-  Weight reuse in depth (ModelCfg.depth)  #:351
-  Does shrinking the model save total time? Yes  #:358
-  Bit-width frontier (T1.1)  #:373
-  Depth sharing across horizons  #:378
-  Tokenizer vocabulary  #:384
-  Near-duplicate rate  #:410
-  Compressing the tables (the tied embedding is 66% of the file)  #:427
-  The quantiser grid bug and what it invalidated  #:445
-  Other arms measured this segment  #:461
-  Evaluation suite (`bench/eval_suite.py`)  #:470
-  Depth sharing at reference scale (TinyStories)  #:507
-  KV cache for generation: correct, and no speedup on this hardware  #:525
-  Attempts to make cached decoding faster: unstable, not a lever  #:550
+  Local iteration speed, measured  #:267
+  Is it a transformer LM, and is the attention actually used?  #:293
+  10. Process rules this session added  #:315
+  11. Not measured, and open  #:325
+  12. Post-ladder method results  #:350
+  Optimisers  #:355
+  Weight reuse in depth (ModelCfg.depth)  #:372
+  Does shrinking the model save total time? Yes  #:379
+  Bit-width frontier (T1.1)  #:394
+  Depth sharing across horizons  #:399
+  Tokenizer vocabulary  #:405
+  Near-duplicate rate  #:431
+  Compressing the tables (the tied embedding is 66% of the file)  #:448
+  The quantiser grid bug and what it invalidated  #:466
+  Other arms measured this segment  #:482
+  Evaluation suite (`bench/eval_suite.py`)  #:491
+  Depth sharing at reference scale (TinyStories)  #:528
+  KV cache for generation: correct, and no speedup on this hardware  #:546
+  Attempts to make cached decoding faster: unstable, not a lever  #:571
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1
