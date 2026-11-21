@@ -140,7 +140,7 @@ Dead ends, do not retry:
   +0.4098 (sd 0.200). Lion loses at every LR tried and its spread is tiny, so it is not LR mistuning
   alone; 700 steps is 1 epoch and sign methods usually pay off at longer horizons, hence the 3-epoch retest.
 - Optimiser A/B, wt2 micro, 2100 steps (3 epochs), 3 paired seeds: AdamW 4.9673 | lion lr/10 5.2398
-  (+0.2725, sd 0.159 — per-seed gaps +0.089/+0.369/+0.359) | sgd+momentum 7.1916 (+2.2242). Retraction:
+  (+0.2725, sd 0.159 - per-seed gaps +0.089/+0.369/+0.359) | sgd+momentum 7.1916 (+2.2242). Retraction:
   the mid-run read that lion "closed the gap on seed 0" (+0.089) was one seed; at 3 seeds the gap is
   +0.27, inside noise of the +0.40 measured at 1 epoch, so the sign-method-needs-horizon hypothesis is
   NOT supported. Lion never wins and is also slower (38.4k vs 42k tok/s). AdamW stands.
