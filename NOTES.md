@@ -378,3 +378,11 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   5.5656 = -0.0661 (se 0.0077, 5 se). Wide batch wins per second, loses per token. `train.py` gained
   --int and --act-ckpt so the measured-best config is reachable; micro smoke 16,489 tok/s 637 MiB.
 
+- Attention (2026-11-22): SDPA efficient fwd 1.370 / bwd 7.317 ms at (8,8,512,64) = 0.79 and 0.37
+  T-MAC/s against a 0.94 ceiling. Hand-written fused causal forward (attn_flash.cu, transposed Q/K in
+  shared, float4/float2) 3.028 ms = 0.35 T-MAC/s -- correct to 4.8e-07 but 2.2x slower than SDPA, so
+  the forward is at the ceiling and the fused backward (needs >=0.45 to tie, 0.7 to win) is STOPPED.
+- Step profile at batch 32 + ckpt (kernel time 969 of 991 ms): fmha bwd 182.3, dp4a_gemm 160.7,
+  dp4a_dw 101.7, dp4a_dx 78.9, qacts 69.2, fmha fwd 68.7, head 42.6, qfixed+qmax 60.1. Attention 25%,
+  dp4a GEMMs 34%, activation quantisation 13%; launch gaps down to 22 ms.
+- int_dw at batch 32 pays 1.11x (1112.2 -> 999.9 ms, 14,731 -> 16,385 tok/s, same VRAM). Keep.

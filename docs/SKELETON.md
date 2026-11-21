@@ -5,15 +5,15 @@ Signatures and docstring first lines only, with `#:line` for a jump. Bodies, imp
 comments are omitted on purpose: read the file only when the skeleton answers a question
 that needs the body.
 
-# trainer/attn_flash.py (76 lines) -- Forward of the hand-written fused causal attention, checked against torch's SDPA.
+# trainer/attn_flash.py (70 lines) -- Forward of the hand-written fused causal attention, checked against torch's SDPA.
   _LIB = ...  #:12
   def _lib()  #:15  Load trainer/csrc/attn_flash.dll once.
-  def _ptr(t)  #:32  
-  def attn_forward(q, k, v, causal=True)  #:36  q, k, v: (B, H, T, 64) fp32 CUDA -> (out, lse). Causal only.
-  class _Attn(torch.autograd.Function): @staticmethod  #:54  
-    @staticmethod def forward(ctx, q, k, v)  #:56  
-    @staticmethod def backward(ctx, do)  #:62  
-  def attn(q, k, v)  #:74  Autograd wrapper: fused forward, torch backward for now.
+  def _ptr(t)  #:25  
+  def attn_forward(q, k, v, causal=True)  #:29  q, k, v: (B, H, T, 64) fp32 CUDA -> (out, lse). Causal only.
+  class _Attn(torch.autograd.Function): @staticmethod  #:47  
+    @staticmethod def forward(ctx, q, k, v)  #:49  
+    @staticmethod def backward(ctx, do)  #:55  
+  def attn(q, k, v)  #:68  Autograd wrapper: fused forward, torch backward for now.
 
 # trainer/configs.py (69 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
   @dataclass(frozen=True) class Rung  #:21  
@@ -43,10 +43,10 @@ that needs the body.
   def hours_for_corpus(cfg, gigabytes, tokens_per_byte, dW_engine="dp4a")  #:139  Epoch time for a corpus that is measured in BYTES.
   def table(cfg, tokens)  #:150  
 
-# trainer/csrc/attn_flash.cu (196 lines)
-  __device__ __forceinline__ float warp_max8(...  #:20
-  __device__ __forceinline__ float warp_sum8(...  #:26
-  __global__ void attn_fwd_kernel(...  #:33
+# trainer/csrc/attn_flash.cu (182 lines)
+  __device__ __forceinline__ float warp_max16(...  #:24
+  __device__ __forceinline__ float warp_sum16(...  #:30
+  __global__ void attn_fwd_kernel(...  #:37
 
 # trainer/csrc/gemm_dp4a.cu (368 lines)
   static inline int decode_code(...  #:38
@@ -730,6 +730,10 @@ that needs the body.
   BUILD = ...  #:14
   def build(cu, *flags)  #:17  
   def compile_info(cu, *flags)  #:36  
+
+# tests/test_attn_flash.py (37 lines)
+  @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device") @pytest.mark.parametrize("shape", [(1, 1, 40), (1, 1, 512), (2, 2, 512), (8, 8, 512)]) def test_forward_matches_sdpa(shape)  #:12  
+  @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device") def test_autograd_wrapper_gives_sdpa_gradients()  #:27  
 
 # tests/test_bpe.py (68 lines)
   ROOT = ...  #:9

@@ -850,3 +850,70 @@ decides a training run. `python -m trainer.train` now takes `--int` (integer for
 tied head) and `--act-ckpt` (gradient checkpointing) so the measured-best configuration is
 reachable without the screen harness; 6-step smoke run on micro: 16,489 tok/s, 637 MiB.
 
+
+## Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it
+
+torch's attention at (8,8,512,64) fp32 on this card, by backend (`sdpa_kernel`, 5 reps after 2):
+
+| backend | fwd ms | bwd ms | total ms |
+|---|---:|---:|---:|
+| efficient_attention (default) | 1.370 | 7.317 | 8.687 |
+| math | 6.795 | 6.410 | 13.205 |
+| flash / cudnn | unavailable (fp32 has no kernel here, no tensor cores) |
+
+1.066 G-MAC per forward, so the default forward runs at 0.79 T-MAC/s against the 0.94 T-MAC/s fp32
+SGEMM ceiling: **there is nothing to win in the forward.** The backward is 0.37 T-MAC/s, four times
+worse, because it writes the score matrix to global memory.
+
+`trainer/csrc/attn_flash.cu` is a hand-written fused causal forward: one block per (64-row query
+tile, batch*head), 256 threads, Q and K held TRANSPOSED in shared memory so a score step is one
+float4 plus one float2 load for 16 MACs, V held [key][dim] so P V is one float4 per step, online
+softmax with the running max as the reference point for both the accumulator and the new tile.
+
+| version | ms | T-MAC/s |
+|---|---:|---:|
+| first attempt (128 threads, scalar shared loads) | 8.329 | 0.13 |
+| transposed layout, float4/float2, 256 threads | 3.028 | 0.35 |
+| torch SDPA forward | 1.370 | 0.79 |
+
+Correct against SDPA to 4.8e-07 on (1,1,40), (1,1,512), (2,2,512), (8,8,512). 72 registers, 44,288 B
+shared, so one block per SM: the inner loop issues roughly 260 shared loads against 1024 FFMA per
+thread per k-tile, so it is memory-instruction bound at 8% of FP32 peak, not FP32 bound.
+
+The backward is therefore not built. It needs 2.7 G-MAC; to beat torch's 7.317 ms it needs
+0.45 T-MAC/s and to win by a useful margin 0.7, and this design measures 0.35 on the easier
+direction. Passing that bar means cutlass-grade register blocking (more rows and columns per thread,
+Q tile in registers), which is a kernel of a different order on a 64 KB shared-memory budget.
+
+## Where the integer step's time actually goes (batch 32, checkpointing)
+
+`torch.profiler`, 6 steps, kernel time 969 ms of a 991 ms step (so launch gaps are down to 22 ms at
+this batch size, against 84 ms at batch 8):
+
+| kernel | ms/step | share |
+|---|---:|---:|
+| fmha_cutlass backward | 182.3 | 19% |
+| dp4a_gemm (forward) | 160.7 | 17% |
+| dp4a_dw | 101.7 | 10% |
+| dp4a_dx | 78.9 | 8% |
+| qacts_rows | 69.2 | 7% |
+| fmha_cutlass forward | 68.7 | 7% |
+| head sgemm | 42.6 | 4% |
+| qfixed + qmax_rows | 60.1 | 6% |
+| elementwise (all) | 26.5 | 3% |
+
+Attention is 251 ms (25%) and the three dp4a GEMMs 341 ms (34%). Activation quantisation is 129 ms
+(13%), of which the two-pass per-tensor path for the wgrad input is 60 ms.
+
+## int_dw pays at batch 32, though it measured 1.02x at batch 8
+
+Reference rung, batch 32, checkpointing, `int_gemm + int_head`, 3 repeats of 6 steps, best kept:
+
+| wgrad dtype | ms/step | tok/s | peak MiB |
+|---|---:|---:|---:|
+| float (fp32 GEMM) | 1112.2 | 14,731 | 2,762 |
+| int (dp4a_dw + int8 quantisation) | 999.9 | **16,385** | 2,763 |
+
+1.11x and no memory cost, so the integer wgrad stays on. The batch-8 measurement that read 1.02x was
+correct for that size: at batch 32 the fp32 dW GEMM grows with the token count while the quantiser
+and the dp4a kernel do not grow as fast.

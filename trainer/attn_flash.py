@@ -9,24 +9,17 @@ import pathlib
 
 import torch
 
-_LIB = None
+_LIB = {}
 
 
 def _lib():
     """Load trainer/csrc/attn_flash.dll once."""
-    global _LIB
-    if _LIB is not None:
-        return _LIB
-    p = pathlib.Path(__file__).resolve().parent / "csrc"
-    exe = p / "intgemm.dll"
-    dev = ctypes.CDLL(str(exe)) if exe.exists() else None
-    lib = ctypes.CDLL(str(p / "attn_flash.dll"))
-    if dev is not None:  # share the already-loaded CUDA context
-        del dev
-    lib.attn_fwd_dev.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_float]
-    lib.attn_fwd_dev.restype = ctypes.c_int
-    _LIB = lib
-    return lib
+    if "attn" not in _LIB:
+        lib = ctypes.CDLL(str(pathlib.Path(__file__).resolve().parent / "csrc" / "attn_flash.dll"))
+        lib.attn_fwd_dev.argtypes = [ctypes.c_void_p] * 5 + [ctypes.c_int] * 3 + [ctypes.c_float]
+        lib.attn_fwd_dev.restype = ctypes.c_int
+        _LIB["attn"] = lib
+    return _LIB["attn"]
 
 
 def _ptr(t):
@@ -63,11 +56,12 @@ class _Attn(torch.autograd.Function):
         q, k, v, out, lse = ctx.saved_tensors
         # placeholder: torch's own attention backward on the same inputs, so the forward can be
         # measured and trained before the hand-written backward exists
-        qq = q.detach().requires_grad_(True)
-        kk = k.detach().requires_grad_(True)
-        vv = v.detach().requires_grad_(True)
-        y = torch.nn.functional.scaled_dot_product_attention(qq, kk, vv, is_causal=True)
-        (dq, dk, dv) = torch.autograd.grad(y, (qq, kk, vv), do, allow_unused=False)
+        with torch.enable_grad():  # backward runs with grad off; this inner graph needs it back
+            qq = q.detach().requires_grad_(True)
+            kk = k.detach().requires_grad_(True)
+            vv = v.detach().requires_grad_(True)
+            y = torch.nn.functional.scaled_dot_product_attention(qq, kk, vv, is_causal=True)
+            (dq, dk, dv) = torch.autograd.grad(y, (qq, kk, vv), do, allow_unused=False)
         return dq, dk, dv
 
 
