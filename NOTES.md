@@ -411,3 +411,7 @@ NN lever -- SwiGLU at 2/3 width (equal params 29,606,912 vs 29,639,680): micro w
 3-7 paired -0.0516 (sd 0.0131, 5 seeds), small wt2 3 epochs 3 seeds -0.0546 (sd 0.0064, 14.8 sigma),
 speed -2% inside noise. Flag `--swiglu`, default off. Seed 0 base outlier (5.8412) moved the 3-seed
 mean from -0.05 to -0.21 -- base is seed-sensitive at 700 steps, use 5+ seeds or a median.
+NN lever -- swiglu under the int path: micro wt2 700 steps 3 seeds int_ref 5.6308 vs int_swiglu
+5.6013 = -0.0295 (sd 0.037, se 0.021, 1.4 sigma) and throughput 31.9-38.0k -> 30.3-32.8k tok/s.
+Three int linears instead of two = extra launch + quantiser call; this path is launch-bound.
+Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, so not screened.

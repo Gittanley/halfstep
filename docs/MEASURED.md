@@ -963,3 +963,19 @@ not (5.3284-5.3689, range 0.04). Report medians or more seeds, not the 3-seed me
 free in FLOPs, but it is not confirmed at the reference rung on TinyStories, and the depth-sharing
 result showed a small-corpus penalty shrinks by 2.5x at scale, so the size of this one at reference
 is unknown. `--swiglu` or `ModelCfg.swiglu = True`; `n_experts > 1` with `swiglu` raises.
+
+### SwiGLU under the integer path costs throughput
+
+The deployable arithmetic is ternary weights with int8 activations through the dp4a kernels, so the
+MLP-shape win has to be re-measured there (micro rung, wt2, 700 steps, 3 paired seeds):
+
+| arm | val | tok/s |
+|---|---:|---:|
+| int_ref (GELU, 2 matrices) | 5.6308 | 31,950 / 37,065 / 38,043 |
+| int_swiglu (3 matrices) | 5.6013 | 30,297 / 30,380 / 32,778 |
+| paired | **-0.0295** (sd 0.0370, se 0.0213) | -2% to -15% |
+
+Same sign as the fp32 screens, less than half the size, and not resolved at three seeds. The cost is
+mechanical: three int linears per block instead of two means three activation-quantiser calls and
+three GEMM launches, and this path is launch-bound at the micro rung. **SwiGLU is a quality lever,
+not a free one, once the integer path is on.** That trade needs a reference-rung arm to settle.

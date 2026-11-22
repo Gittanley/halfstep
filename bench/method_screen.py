@@ -55,6 +55,12 @@ ARMS = {
     "loop4": {"layers": 4, "depth": 8},
     # gate*up at 2/3 width: the parameter count stays level with the GELU FFN
     "swiglu": {"swiglu": True},
+    # the deployable arithmetic: does the MLP-shape win survive ternary weights and int8 acts
+    "int_swiglu": {"int_gemm": True, "int_dw": True, "int_head": True, "swiglu": True},
+    # depth against width at level parameters (small rung: 13.96M base, 13.84M deep, 13.53M wide).
+    # Sizing note: both need a 2+ hour run to resolve a 0.05 effect, so they are not screened at micro.
+    "shape_deep": {"d": 320, "layers": 9, "heads": 8, "ffn": 1280},
+    "shape_wide": {"d": 448, "layers": 4, "heads": 8, "ffn": 1792},
     # integer path controlled for batch size: 700 steps at batch 16 vs 350 at batch 32 = equal tokens
     "int_ref": {"int_gemm": True, "int_dw": True, "int_head": True},
     "int_b32_lr2": "int_b32_lr2",
