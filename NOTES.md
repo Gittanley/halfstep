@@ -419,3 +419,13 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - 2026-11-22 torch.compile on the int path is null (969.6 vs 975.6 ms): inductor graph-breaks at the ctypes GEMMs so the elementwise tail is never fused.
 - 2026-11-22 partial checkpointing (stride 2/3) peaks 4,689/5,170 MiB and thrashes: ~480 MiB per live block at batch 32, so stride 1 is forced. -- dead lever on this card
 - 2026-11-22 launch gaps are 26 ms of a 970 ms step (kernel time 944.0) -> CUDA graph capture has 2.7% at most, dead lever.
+
+- 2026-11-22 kaggle dual GPU: WorldSource broadcasts the global batch, rank r takes slice r, so a
+  checkpoint of the wrapped source resumes every rank at one position. 2-process gloo test: weights
+  identical to 1e-4, rows disjoint, per-rank loss differs (each rank scores its own slice).
+- 2026-11-22 build failures only a real session can find: (1) package rebuild copied *.cu but not
+  *.cuh -> q1_58.cuh missing; (2) EXPORT was MSVC __declspec in intgemm/intchain/inttrain .cu so
+  linux nvcc rejected every entry point -> #if defined(_WIN32) guard plus visibility(default);
+  (3) a failed nvcc build silently dropped --int and trained in fp32 for the whole session.
+  Rule: the kernel must abort on a failed int build, and print the FIRST nvcc lines, not the tail.
+  -- next: the first real test of the .so build and of nccl on two T4s is a Kaggle session.

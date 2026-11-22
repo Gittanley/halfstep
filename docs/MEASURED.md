@@ -531,7 +531,21 @@ spread 0.025), so it cannot resolve narrative arcs; POS tags are rule-based; MAU
 encoder that is not installed, so the 3-gram KL stands in for it; and in-context fact retrieval is at chance
 from N=128 for both files, which is a capability the model does not have rather than a horizon to measure.
 
-### Depth sharing at reference scale (TinyStories)
+### Two-GPU data parallelism (verified on CPU, not yet on two T4s)
+
+`trainer/sources.py::WorldSource` draws the global batch on rank 0, broadcasts it, and gives each rank
+its own slice, so the update count and the batch size are unchanged and only wall time halves. The
+wrapped source's checkpoint state is rank-0 state, so a resume puts every rank back at the same
+position instead of each rank re-seeding its own sampler.
+
+Measured with two real gloo processes on CPU (`tests/test_ddp.py`, tiny rung, 3 steps): the two ranks
+end with the same weights to 1e-4, their rows are disjoint, and their reported losses differ -- a rank
+scores its own slice, so equal loss across ranks would be the bug, not the check.
+
+Not measured: the Linux nvcc build of `intgemm.so` and nccl on two T4s. A Kaggle session is the first
+execution of both.
+
+## Depth sharing at reference scale (TinyStories)
 
 Reference rung, `data/shards_full`, 12M tokens per arm (2930 steps at batch 8 x 512), one seed, ternary
 weights and int8 activations:
