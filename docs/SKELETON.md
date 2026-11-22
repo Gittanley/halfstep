@@ -1014,7 +1014,7 @@ that needs the body.
   def test_lr_schedule_warms_up_then_decays_midway()  #:150  
   def test_clip_grad_scales_the_global_norm_and_accepts_a_dict()  #:163  
 
-# tests/test_intops.py (102 lines)
+# tests/test_intops.py (104 lines)
   SHAPES = ...  #:12
   def _data(M, N, K, seed=0)  #:15  
   def test_forward_matches_integer_replay_bit_exactly()  #:22  

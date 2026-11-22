@@ -95,8 +95,10 @@ def test_float_wgrad_kernel_matches_and_runs_on_two_streams():
     this device they barely do (measured 1.06x) and a test that demanded overlap would be lying."""
     from trainer import intops
 
-    serial = intops.bench_pair(256, 128, 64, 256, reps=2, streamed=False)
-    two = intops.bench_pair(256, 128, 64, 256, reps=2, streamed=True)
+    serial = intops.bench_pair(256, 128, 64, 256, reps=8, streamed=False)
+    two = intops.bench_pair(256, 128, 64, 256, reps=8, streamed=True)
     assert serial > 0.0 and two > 0.0
-    # two streams must never be dramatically slower than serial; anything else is a scheduling bug
-    assert two < serial * 2.0, (serial, two)
+    # Two streams must never be dramatically slower than serial; anything else is a scheduling bug.
+    # reps=8 and a 2.5x bound, because these kernels run in well under a millisecond and at reps=2 a
+    # noisy host pushed the ratio past 2.0 once in a full-suite run.
+    assert two < serial * 2.5, (serial, two)
