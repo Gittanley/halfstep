@@ -1317,3 +1317,38 @@ half-width 0.0053 nats, paired difference against the first file.
 embedding cost; the effect is real at 32x more tokens (+0.0127 paired). Absolute loss on this held-out
 set is 1.5042, not 1.4596. The earlier conclusion does not change (the coherence test already showed
 4-bit damage), but 1.4596 should be quoted as "16-batch sample" or replaced by 1.5042.
+
+### Full artifact metrics (`bench/artifact_metrics.py`)
+
+One command, no training: value loss is a forward pass over held-out tokens, so it can be re-measured
+from any `.npz` at any time. 2,097,152 held-out tokens, 8.8 MB of text, batch-level standard error
+0.0053 nats.
+
+| metric | `model_ref_codes.npz` | `model_ref_codes_q4.npz` |
+|---|---:|---:|
+| file size | 8.86 MiB | 6.82 MiB |
+| parameters | 29,639,680 | 29,639,680 |
+| artifact bits/param | 2.507 | 1.931 |
+| nats/token | 1.5042 | 1.5169 |
+| ppl | 4.501 | 4.558 |
+| bits/token | 2.1701 | 2.1885 |
+| **BPB** | **0.5157** | **0.5200** |
+| top-1 next-token accuracy | 60.94% | 60.62% |
+| loss, first quarter of window | 1.667 | 1.680 |
+| loss, last quarter of window | 1.453 | 1.466 |
+| greedy distinct-3 (per story) | 0.979 | 0.879 |
+| worst repeated 5-gram | 1.0 | 2.0 |
+| 4-bit cost, paired | - | +0.0127 (se 0.0001) |
+
+Reading: the window loses ~0.21 nats from its first to its last quarter (the model is worse on the first
+tokens, which is context-free prediction), and both variants show it, so it is a property of the model,
+not of the quantisation. 4-bit embedding costs 0.0127 nats and 0.32 points of top-1 accuracy, and the
+generation metrics are where the damage is visible (distinct-3 0.979 -> 0.879, a 5-gram repeated twice
+instead of once).
+
+Measurable from an artifact, beyond this table: value loss on any held-out token stream that uses the
+same tokenizer, BPB once tokens/byte is measured for that corpus, quantisation error per layer
+(`bench/quant_error.py`), full training-step throughput and VRAM of the same architecture
+(`bench/batch_sweep.py`), and decode latency. NOT measurable from an artifact: the fp32 masters' loss
+(they were never deployable: 7.0497), the in-run loss curve, or BPB on wt2/shake, which use different
+tokenizers (vocab 8192 but different merges, so their token ids mean different bytes).

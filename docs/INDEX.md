@@ -65,7 +65,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1319 lines, 73.4 KB)
+## docs/MEASURED.md (1354 lines, 75.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -130,6 +130,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1264
   Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1281
   Artifact metrics in bits per byte (and a correction to the archived loss)  #:1299
+  Full artifact metrics (`bench/artifact_metrics.py`)  #:1321
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

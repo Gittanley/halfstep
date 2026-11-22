@@ -479,6 +479,17 @@ that needs the body.
   def score(path, batches, tpb)  #:33  
   def main(argv)  #:60  
 
+# bench/artifact_metrics.py (154 lines)
+  VALID_TEXT = ...  #:28
+  SHARDS = ...  #:29
+  TOKENIZER = ...  #:30
+  def tokens_per_byte()  #:34  
+  def load(path, dev)  #:41  
+  def file_size(path)  #:48  
+  @torch.no_grad() def held_out(model, batches, dev)  #:55  
+  def generated(model, sp, human, dev, new_tokens=140)  #:71  
+  def main(argv=None)  #:81  
+
 # bench/batch_sweep.py (100 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30
