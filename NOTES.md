@@ -470,3 +470,14 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   tensor +0.0002. Removes the 98 absmax launches = 5.2% of the 991 ms integer step.
 - combo = loop4 + share_attn: 13,902,848 params (-53.1%), artifact 5.81 MiB emb8 / 3.72 MiB emb4.
 - Bug: save_compressed duplicated aliased block weights (11.34 -> 5.81 MiB after dedupe by data_ptr).
+- Static-scale epilogue measured worthless: per-row scale load free (1.640 vs 1.655 ms), fused absmax
+  free too, all DRAM-bound at ~160 GB/s. Cross-step reuse unsafe: one absmax held 30 steps is off by
+  1.187-5.393x. Idea E shrinks to deleting the qmax pass (24.9 ms of 991). Not built.
+- Ternary zero rate 0.327 per code but only 0.0119 all-zero BYTES: skipping them saves 4.1 ms of 991.
+  A 4-bit 4-tuple code needs 81 patterns (6.34 bits), and 2:4 sparsity makes zero bytes impossible.
+- MTP: +0.5 block = +5.31% params, +6.2% compute. fp16 masters save 59 MB local / 600 MB at 300M.
+- 8-bit Adam state REJECTED by measurement: per-row uint8 sqrt(v) NaNs (den -> eps, 49-wide jump),
+  fp16 sqrt(v) is subnormal (v~1e-12), per-256 block scales still +7.6976 nats vs base 5.7738 at 700
+  steps. Pure-fp32 formula matches torch AdamW to 7.451e-09, so the maths is right and the coding is
+  what fails: Adam needs per-element RELATIVE precision (mini-float), not a linear block scale.
+  VRAM-only prize (1.8 GB at 300M), deferred. trainer/opt8.py deleted; numbers kept in docs/MEASURED.md.

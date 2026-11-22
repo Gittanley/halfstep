@@ -59,13 +59,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (472 lines, 42.7 KB)
+## NOTES.md (483 lines, 43.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1190 lines, 65.4 KB)
+## docs/MEASURED.md (1260 lines, 69.6 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -123,6 +123,10 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Ternary error feedback: a null at the only resolution that was affordable  #:1127
   Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1136
   The combo config: 4 blocks, one shared attention  #:1175
+  Static-scale epilogue: nothing to win (idea E, closed)  #:1192
+  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1211
+  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1228
+  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1240
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

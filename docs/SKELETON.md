@@ -585,6 +585,11 @@ that needs the body.
   static void run(...  #:9
   int main(...  #:33
 
+# bench/ep_scale.cu (110 lines)
+  __global__ void ep_kernel(...  #:21
+  static float bench(...  #:62
+  int main(...  #:83
+
 # bench/eval_suite.py (346 lines)
   SEP = ...  #:35
   WORD = ...  #:36
@@ -743,6 +748,10 @@ that needs the body.
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
+
+# bench/scale_drift.py (78 lines)
+  def main()  #:26  
+  def cfg_dummy_lr(args)  #:73  
 
 # bench/sensitivity.py (102 lines)
   def one(rung, shard_dir, steps, seed, lr_scale=1.0, tail=50)  #:35  

@@ -1188,3 +1188,73 @@ Launch (`--share-attn --layers 4 --depth 8`, and add `--rot` for the RMSNorm var
     python -u -m trainer.train --rung reference --steps 94000 --int --act-ckpt --layers 4 --depth 8 \
         --share-attn --shards data/shards_full --eval-shards data/shards_valid \
         --eval-every 2000 --save-every 5000 --save model_ref_combo.pt
+
+## Static-scale epilogue: nothing to win (idea E, closed)
+`bench/ep_scale.cu` runs the real epilogue shape (64x128 tile, 4x8 per thread) three ways, median of
+6, `nvcc -O3 -std=c++17 -arch=native -o bench/ep_scale.exe bench/ep_scale.cu`:
+
+| shape | per-row scale | scalar scale | scalar + fused absmax |
+|---|---:|---:|---:|
+| 16384x2048 | 1.640 ms (164 GB/s) | 1.655 (162) | 1.642 (164) |
+| 16384x1536 | 1.271 (158) | 1.291 (156) | 1.278 (158) |
+| 16384x512 | 0.430 (156) | 0.429 (157) | 0.427 (157) |
+
+All three are DRAM-bound, so the per-row scale vector costs nothing to read and a fused absmax costs
+nothing to compute. The static-scale epilogue was therefore not built.
+
+`bench/scale_drift.py` (`--rung micro --steps 30`, RMSNorm) shows why cross-step reuse would not work
+anyway: one per-tensor absmax held across 30 steps would be off by max/min 1.187 (blocks.0.qkv) to
+5.393 (blocks.2.w2), i.e. either clipping 1.5x or wasting ~2.5 bits. The max must be recomputed every
+step. Idea E reduces to deleting the `qmax_rows4` pass (24.9 ms of the 991 ms batch-32 step) by fusing
+absmax into the producer kernels, which needs the fused-step project.
+
+## Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)
+Decoded the shipped `model_ref_codes.npz` (2-bit codes, LUT `[0,1,2,-1]`, 4 codes per byte):
+
+| tensor | single-code zero rate | all-zero bytes |
+|---|---:|---:|
+| blocks.0.qkv | 0.321 | 0.0113 |
+| blocks.0.proj | 0.298 | 0.0107 |
+| blocks.0.w1 | 0.326 | 0.0112 |
+| blocks.0.w2 | 0.328 | 0.0115 |
+| whole model | 0.327 | 0.0119 |
+
+Skipping all-zero bytes saves 1.19% of dp4a work = 4.1 ms of the 341 ms of dp4a in the 991 ms step.
+The nibble claim fails arithmetically: a 4-bit code indexes 16 patterns, but ternary 4-tuples number
+81 (72 of those satisfy 2:4), so the index needs 6.34 bits (6.17 constrained). Enforcing 2:4 sparsity
+requires at least two nonzeros per 4-group, which drives the all-zero-byte rate to zero: the two halves
+of the idea cancel.
+
+## Multi-token prediction and master-weight precision: arithmetic only, no run
+Reference rung, base 29,639,680 params, per block 3,147,776:
+
+| idea | params | compute |
+|---|---:|---:|
+| MTP with +0.5 block | +5.31% | +6.2% |
+| MTP with +1 block | +10.62% | +12.5% |
+
+fp16 master weights: local reference masters 118.6 MB -> 59.3 MB (4.2% of the measured 2,761 MiB
+peak); a 300M model on Kaggle 1,200 -> 600 MB. AdamW state 237.1 -> 59.3 MB locally, 2,400 -> 600 MB
+at 300M. The AdamW kernel is 14.6 ms of the 991 ms step (1.5%), so both are VRAM levers only.
+
+## 8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)
+Built `AdamW8` (int8 `m`, uint8 `sqrt(v)`, one float32 scale per row then per 256-element block) and
+drove it from `make_optimizer`. The arithmetic is not the problem: a pure-fp32 re-implementation of the
+same update matches `torch.optim.AdamW` to **7.451e-09** over 6 steps. The state coding is:
+
+- Per-row uint8 `sqrt(v)`: small entries round to exactly 0, so `mh / (0 + 1e-8)` measured as a
+  **49-wide parameter jump in one step** at lr 1e-3, then NaN (micro screen printed `val nan`, 3 seeds).
+- Same, with the denominator floored at the row's smallest representable `sqrt(v)`: stable, micro
+  wt2 700 steps seed 0 **25.9685** vs base 5.7941.
+- fp16 `sqrt(v)` instead: `v` can be ~1e-12, so `sqrt(v)` ~1e-6 is **subnormal in fp16** (min normal
+  6e-5) and loses its precision; micro seed 0 **12.4965** vs base 5.7738, and a synthetic problem
+  diverges to max `|w8 - w32|` 1.3e-3 in 6 steps on `|w| = 0.08`.
+- Per-256-element block scales for both states (what 8-bit-Adam implementations use): micro seed 0
+  **13.4714** vs base 5.7738, paired **+7.6976**; the synthetic problem still diverges to 1.6e-3 after
+  one step.
+
+Cause: Adam is scale-free **per element** (`m / sqrt(v)`), so a code whose relative precision is
+1/127 of a block maximum annihilates any element far below that maximum, and the ratio is what the
+update is. A working form needs per-element relative precision - a mini-float (1 sign, 4 exponent,
+3 mantissa) or a logarithmic code with a shared block exponent - not a linear int8 scale. Deferred:
+the prize is VRAM only (1.8 GB at the 300M Kaggle stage), never step time.
