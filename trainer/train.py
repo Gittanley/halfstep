@@ -107,13 +107,23 @@ def _report(hist, dt, rung, dev):
         print("loss %.4f -> %.4f" % (hist[0]["loss"], hist[-1]["loss"]))
 
 
+def _train_cfg(rung, args, dev):
+    """Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+    the horizon has to travel with it."""
+    over = {"total_steps": args.steps, "device": str(dev), "amp": args.amp}
+    if args.batch:
+        over["batch_size"] = args.batch
+    return rung.train.__class__(**{**rung.train.__dict__, **over})
+
+
 def _compile(model, on):
     """Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
     module, so a compiled run saves exactly the state_dict an uncompiled one would."""
     return torch.compile(model, mode="reduce-overhead") if on else model
 
 
-def main(argv=None):
+def _parser():
+    """Every flag in one place; main() stays under the linter's statement limit."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", help="micro | small | reference")
     ap.add_argument("--shards", required=True, help="directory written by trainer.data.write_shards")
@@ -133,12 +143,17 @@ def main(argv=None):
     ap.add_argument("--eval-every", type=int, default=0, help="evaluate every N steps (0 = never)")
     ap.add_argument("--save-every", type=int, default=0,
                     help="write a checkpoint every N steps (0 = only at the end)")
+    ap.add_argument("--batch", type=int, default=0, help="batch size (0 = rung default)")
     ap.add_argument("--eval-batches", type=int, default=8)
     ap.add_argument("--compile", action="store_true",
                     help="torch.compile the training step: measured 1.155x here (needs triton on Windows)")
     _add_model_flags(ap)
     ap.set_defaults(deterministic=True)
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    args = _parser().parse_args(argv)
 
     if args.deterministic:
         determinism.enable()
@@ -153,10 +168,7 @@ def main(argv=None):
               % (args.qat, apply_qat(model, None if args.qat == "weights" else "token")))
     shards = Shards(args.shards)
     source = ShardSource(shards, seed=rung.train.seed)
-    train_cfg = rung.train.__class__(**{**rung.train.__dict__,
-                                        "total_steps": args.steps,
-                                        "device": str(dev),
-                                        "amp": args.amp})
+    train_cfg = _train_cfg(rung, args, dev)
     opt = make_optimizer(model, train_cfg)
     ev = _build_eval(args, rung)
 

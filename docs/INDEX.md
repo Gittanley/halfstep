@@ -59,12 +59,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (417 lines, 37.5 KB)
+## NOTES.md (421 lines, 38.2 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
 
-## docs/MEASURED.md (981 lines, 52.8 KB)
+## docs/MEASURED.md (1014 lines, 55.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -112,6 +112,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The forward GEMM tile is at its optimum; the shape is what costs  #:921
   The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:942
   SwiGLU under the integer path costs throughput  #:967
+  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:983
+  Two more attempted levers, both measured null  #:1004
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1

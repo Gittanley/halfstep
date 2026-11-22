@@ -78,6 +78,10 @@ def upload(args):
         if first.returncode != 0:
             kag(["datasets", "version", "-p", str(code), "--dir-mode", "zip", "-m", "update"])
 
+        if args.code_only:
+            print("code dataset uploaded; shards untouched")
+            return
+
         data = tmp / "data"
         data.mkdir()
         for f in (ROOT / args.shards).iterdir():
@@ -102,7 +106,9 @@ def push(args):
         cfg = {"rung": args.rung, "steps": args.steps, "qat": args.qat,
                "log_every": args.log_every, "save_every": args.save_every,
                "eval_every": args.eval_every, "until": args.until, "resume": args.resume,
-               "deterministic": args.deterministic, "export": args.export}
+               "deterministic": args.deterministic, "export": args.export,
+               "int": args.int, "batch": args.batch, "act_ckpt": args.act_ckpt,
+               "layers": args.layers, "depth": args.depth}
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
         out = kag(["kernels", "push", "-p", str(kdir)])
@@ -131,6 +137,7 @@ def main():
 
     up = sub.add_parser("upload")
     up.add_argument("--shards", default="data/shards_full")
+    up.add_argument("--code-only", action="store_true", help="skip the 775 MB shard re-upload")
     up.set_defaults(fn=upload)
 
     pu = sub.add_parser("push")
@@ -145,6 +152,11 @@ def main():
     pu.add_argument("--resume", action="store_true", help="resume from an attached /kaggle/input/resume")
     pu.add_argument("--export", default="fp16", choices=("fp16", "fp32", "ternary", "none"),
                     help="weights to export for fetching (default fp16, ~60 MB instead of 355 MB)")
+    pu.add_argument("--int", action="store_true", help="integer GEMM/dW/int8 head (needs nvcc in session)")
+    pu.add_argument("--batch", type=int, default=0, help="batch size (0 = rung default)")
+    pu.add_argument("--act-ckpt", action="store_true", help="gradient checkpointing")
+    pu.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung default)")
+    pu.add_argument("--depth", type=int, default=0, help="block applications (0 = layers)")
     pu.add_argument("--deterministic", action="store_true",
                     help="keep deterministic kernels (slow on Pascal; measured to stall a 200-step run)")
     pu.set_defaults(fn=push)

@@ -14,3 +14,6 @@ ck*.pt
 .pytest_cache/
 .ruff_cache/
 __pycache__/
+kaggle/out/
+kaggle/probe_out/
+_tmp/

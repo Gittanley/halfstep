@@ -9,6 +9,7 @@ Checkpoints and stdout land in /kaggle/working, which `kaggle kernels output` re
 """
 import pathlib
 import shutil
+import subprocess
 import sys
 
 # Replaced by tools/kaggle_drive.py at push time. The kernel runner uploads only the code file, so a
@@ -72,23 +73,43 @@ def ensure_trainer_package(code_dir):
     pkg.mkdir(parents=True, exist_ok=True)
     for f in code_dir.glob("*.py"):
         shutil.copy2(f, pkg / f.name)
+    for f in code_dir.rglob("*.cu"):
+        (pkg / "csrc").mkdir(exist_ok=True)
+        shutil.copy2(f, pkg / "csrc" / f.name)
     (pkg / "__init__.py").touch()
     print("rebuilt trainer package from %d loose modules in %s" % (len(list(pkg.glob("*.py"))), code_dir),
           flush=True)
     return WORK
 
 
-def main():
-    code = ensure_trainer_package(find_code())
-    shards, valid = find_shard_sets()
-    sys.path.insert(0, str(code))
+def build_int_lib(pkg_root, sm):
+    """Compile the dp4a kernels for this image. Returns True when the library is usable.
 
-    cfg = CFG
-    print("config  %s" % cfg, flush=True)
-    print("shards  %s (%d files)" % (shards, len(list(shards.iterdir()))), flush=True)
+    The Windows build is a shipping artefact of the local repo; Kaggle is Linux with its own CUDA, so
+    the .cu sources travel with the code dataset and are compiled here. A failure is reported and the
+    run continues on the fp32 path rather than dying after the data is loaded.
+    """
+    nvcc = shutil.which("nvcc")
+    if not nvcc:
+        print("no nvcc on PATH; integer path unavailable", flush=True)
+        return False
+    src = pathlib.Path(pkg_root) / "trainer" / "csrc" / "intgemm.cu"
+    out = pathlib.Path(pkg_root) / "trainer" / "csrc" / "intgemm.so"
+    cmd = [nvcc, "-O3", "-std=c++17", "-arch=sm_%d%d" % sm, "-shared", "-Xcompiler", "-fPIC",
+           "-o", str(out), str(src)]
+    print("building %s" % " ".join(cmd), flush=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout)[-2000:]
+        print("nvcc failed rc=%d: %s" % (r.returncode, tail), flush=True)
+        return False
+    print("built %s (%.1f MB)" % (out, out.stat().st_size / 1e6), flush=True)
+    return True
 
-    from trainer.train import main as train_main
 
+def train_argv(cfg, shards, valid):
+    """The trainer command line for this config. Split out of main() to stay under the linter's
+    branch limit; every option here is optional in the trainer, so an unset key simply drops."""
     argv = ["--rung", cfg["rung"],
             "--shards", str(shards),
             "--steps", str(cfg["steps"]),
@@ -100,9 +121,15 @@ def main():
         if valid is None:
             raise SystemExit("eval_every set but only one shard dataset is attached")
         argv += ["--eval-shards", str(valid), "--eval-every", str(cfg["eval_every"])]
+    if cfg.get("batch"):
+        argv += ["--batch", str(cfg["batch"])]
+    if cfg.get("int"):
+        argv += ["--int"]
+    if cfg.get("act_ckpt"):
+        argv += ["--act-ckpt"]
+    if cfg.get("depth"):
+        argv += ["--layers", str(cfg["layers"]), "--depth", str(cfg["depth"])]
     if cfg.get("deterministic", True) is False:
-        # Determinism measured +4.3% on the 1650S, but on a P100 it can force a much slower
-        # attention/backward kernel path: a 200-step run exceeded 30 minutes with it on.
         argv += ["--no-deterministic"]
     if cfg.get("until"):
         argv += ["--until", str(cfg["until"])]
@@ -110,9 +137,28 @@ def main():
         found = sorted(INPUT.rglob("ck.pt")) + sorted(INPUT.rglob("ck.pt-*.pt"))
         if not found:
             raise SystemExit("resume requested but no checkpoint is attached")
-        argv += ["--resume", str(found[0])]
         print("resuming from %s" % found[0], flush=True)
-    train_main(argv)
+        argv += ["--resume", str(found[0])]
+    return argv
+
+
+def main():
+    code = ensure_trainer_package(find_code())
+    shards, valid = find_shard_sets()
+    sys.path.insert(0, str(code))
+
+    cfg = CFG
+    if cfg.get("int"):
+        import torch as _t
+        prop = _t.cuda.get_device_properties(0) if _t.cuda.is_available() else None
+        if prop is None or not build_int_lib(code, (prop.major, prop.minor)):
+            cfg = dict(cfg, int=False)
+    print("config  %s" % cfg, flush=True)
+    print("shards  %s (%d files)" % (shards, len(list(shards.iterdir()))), flush=True)
+
+    from trainer.train import main as train_main
+
+    train_main(train_argv(cfg, shards, valid))
 
     # The fetch is what costs wall time, and a full checkpoint carries the optimiser state: three
     # 355 MB files for this rung. Ship the deployable weights too so a result can be retrieved

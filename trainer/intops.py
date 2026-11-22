@@ -19,10 +19,12 @@ Codes are 2-bit ternary packed four per byte; the byte -> value map is the one i
 import ctypes
 import functools
 import pathlib
+import sys
 
 import numpy as np
 
-DLL_PATH = pathlib.Path(__file__).parent / "csrc" / "intgemm.dll"
+_SRC = pathlib.Path(__file__).parent / "csrc"
+DLL_PATH = _SRC / ("intgemm.dll" if sys.platform == "win32" else "intgemm.so")
 
 
 def _declare_chain(d):

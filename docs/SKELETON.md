@@ -267,21 +267,22 @@ that needs the body.
   def model_torch(vocab, d, seed=0, n_hidden=2)  #:152  The identical architecture in float32, so a loss comparison isolates quantisation.
   def torch_step(model, opt, tokens, targets)  #:163  
 
-# trainer/intops.py (213 lines) -- trainer/intops.py -- Python access to the three verified integer GEMMs.
-  DLL_PATH = ...  #:25
-  def _declare_chain(d)  #:28  Argument and return types for the device-resident chain (intchain.cu, inttrain.cu).
-  @functools.cache def lib()  #:73  Load the DLL once. Raises with a clear message if it was never built.
-  def bench_pair(M, N, K, T, reps=5, streamed=False)  #:127  Wall time in ms for an integer forward GEMM and a float wgrad GEMM, serial or on two streams.
-  def _i8(a)  #:141  
-  def _u8(a)  #:145  
-  def _f32(a)  #:149  
-  def _ptr(a)  #:153  
-  def _check(rc, what, arrays)  #:159  
-  def forward(x, codes, s_x, gamma)  #:166  
-  def dw(dout, act, s_o, s_a)  #:179  dout (T, M) and act (T, N), token-major; returns dW (M, N).
-  def dx(dout, codes_t, s_o)  #:192  
-  _CODE_VALUE = ...  #:204
-  def unpack_codes(codes, K)  #:207  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
+# trainer/intops.py (215 lines) -- trainer/intops.py -- Python access to the three verified integer GEMMs.
+  _SRC = ...  #:26
+  DLL_PATH = ...  #:27
+  def _declare_chain(d)  #:30  Argument and return types for the device-resident chain (intchain.cu, inttrain.cu).
+  @functools.cache def lib()  #:75  Load the DLL once. Raises with a clear message if it was never built.
+  def bench_pair(M, N, K, T, reps=5, streamed=False)  #:129  Wall time in ms for an integer forward GEMM and a float wgrad GEMM, serial or on two streams.
+  def _i8(a)  #:143  
+  def _u8(a)  #:147  
+  def _f32(a)  #:151  
+  def _ptr(a)  #:155  
+  def _check(rc, what, arrays)  #:161  
+  def forward(x, codes, s_x, gamma)  #:168  
+  def dw(dout, act, s_o, s_a)  #:181  dout (T, M) and act (T, N), token-major; returns dW (M, N).
+  def dx(dout, codes_t, s_o)  #:194  
+  _CODE_VALUE = ...  #:206
+  def unpack_codes(codes, K)  #:209  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
 
 # trainer/inttorch.py (227 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
   CODES_PER_BYTE = ...  #:23
@@ -417,14 +418,16 @@ that needs the body.
     def set_state(self, state)  #:63  
   def as_source(data, seed=0)  #:67  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (193 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (205 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:31  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:43  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:64  Flags that change the model or its numerics, kept out of main() to stay readable.
   def _build_model(args, rung, dev)  #:82  Rung config, with the FFN optionally replaced by routed experts.
   def _report(hist, dt, rung, dev)  #:98  Throughput, peak memory and the loss span, printed once per run.
-  def _compile(model, on)  #:110  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def main(argv=None)  #:116  
+  def _train_cfg(rung, args, dev)  #:110  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:119  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _parser()  #:125  Every flag in one place; main() stays under the linter's statement limit.
+  def main(argv=None)  #:155  
 
 # bench/__init__.py (0 lines)
 
@@ -1108,7 +1111,7 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tools/kaggle_drive.py (162 lines)
+# tools/kaggle_drive.py (174 lines)
   ROOT = ...  #:22
   KAG = ...  #:23
   CODE_FILES = ...  #:24
@@ -1118,10 +1121,10 @@ that needs the body.
   def auth(_args)  #:49  
   def stage_dataset(dest, dataset_id, title)  #:58  
   def upload(args)  #:64  
-  def push(args)  #:93  
-  def status(_args)  #:113  
-  def fetch(args)  #:118  
-  def main()  #:127  
+  def push(args)  #:97  
+  def status(_args)  #:119  
+  def fetch(args)  #:124  
+  def main()  #:133  
 
 # tools/skeleton.py (145 lines)
   ROOT = ...  #:19
