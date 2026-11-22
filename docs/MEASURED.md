@@ -1380,3 +1380,53 @@ Pipeline facts proven by this session (first real execution of each): the Linux 
 `-arch=sm_75` in 7 s; nccl on two T4s trains; `WorldSource` broadcasts one global batch and slices per
 rank; a checkpoint is written every 2,000 steps and the session ran to its horizon. Peak 915 MiB against
 14.56 GB means memory is not the binding constraint at this config: global batch 16 uses 1/15 of the card.
+
+## The whole stack as one equation, and where it says to spend the next GPU hour
+
+`bench/sysmodel.py` prices a candidate in milliseconds instead of a 12-hour run. Three parts:
+structure (params, forward MACs), money (payload bytes, then file bytes at the measured
+deflate ratio 0.8447), and loss
+
+    L = E + B / (D/1e9)^0.35 + 0.0239 * log2(N_ref / N) + lever deltas + 0.188 * log2(batch / 8)
+
+E and B are solved exactly on the two base TinyStories points; the parameter term is the
+*measured* cost of one halving (loop4, +0.0191 at equal updates), not a fitted exponent. A
+fitted power law in N on the four anchors went rank-deficient and even produced a negative A
+(more params predicted to hurt), which is why the measured slope is used instead.
+
+Calibration (`python -m bench.sysmodel --check`):
+
+| anchor | measured | model | residual |
+|---|---:|---:|---:|
+| base 12.0M tok | 2.2220 | 2.2220 | 0.0000 |
+| base 385M tok | 1.4888 | 1.4888 | 0.0000 |
+| loop4 12.0M tok | 2.2411 | 2.2411 | 0.0000 |
+| loop4 385M tok (Kaggle v16, global batch 16) | 1.6808 | 1.6959 | **+0.0151** |
+
+The last row is the only anchor the law was not solved on, so its 0.0151 is a real prediction.
+Solved floor: E = 1.1791 nats = **0.4042 BPB**, B = 0.2218. Structure rows reproduce exactly
+(params 29,639,680 / 17,048,576 / 13,902,848, fwd 33,554,432 MAC/token, payload 10,981,312 B);
+file size lands 0.2% under the shipped 9,289,942 B because the levers table is rounded.
+
+What the search says (`--search 0.45 30`), global batch 8, 25 tokens/param, Kaggle 2xT4 at the
+measured 34.5k tok/s:
+
+| file | predicted | params | shape | tokens | hours |
+|---:|---:|---:|---|---:|---:|
+| 8.40 MiB | 0.4619 BPB | 36.0M | d448 L16 ffn1344 V8192, 4-bit emb, swiglu | 901M | 7.3 |
+| 8.87 MiB | 0.4644 BPB | 33.6M | d512 L8 ffn2048 V16384, 4-bit emb, swiglu | 846M | 6.8 |
+| **8.86 MiB shipped** | **0.5157 BPB** | 29.6M | d512 L8 ffn2048 V8192, 8-bit emb | 385M | -- |
+
+So at equal file size the model's best move is **more tokens (385M -> 850M)**, not more
+architecture: predicted -0.052 BPB. The cheapest quality lever in the whole space at fixed
+bytes is training longer, and 7 h of Kaggle quota buys it.
+
+Three caveats, each measured elsewhere in this file: the parameter slope was measured only
+between 17M and 30M and is extrapolated to 36M; 4-bit embedding costs coherent structure
+(distinct-3 0.872, worst 5-gram x2) which no nats-based model can see, so 8-bit stays the
+shipping default; and SwiGLU's -0.055 was measured in fp32 and halves under the integer path.
+
+One finding falls out of the anchor table rather than the search: the 0.188 wide-batch penalty
+is still ~0.19 at 385M tokens and 47,000 updates (that is exactly the v16 residual, and v16 ran
+global batch 16). So the Kaggle config should keep **global batch 8 by using per-GPU batch 4**
+on two T4s, not per-GPU 8. The shipped update count is then preserved and the 0.19 nats returns.

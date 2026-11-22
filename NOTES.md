@@ -513,3 +513,5 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - Repetition-theory test priced, not started: reference rung, TinyStories 12M tokens/epoch, passes 1/2/4,
   int b32 = 12.1 + 24.2 + 48.4 = 84.7 min (1 seed), 2.8 h (2 seeds). Discriminates log-linear
   (-0.147 nats/doubling -> ep2 1.3423, ep4 1.1958) from power law beta 0.35 (1.4221 / 1.3697).
+
+- bench/sysmodel.py -- params / MACs / artifact bytes / loss as one closed form. Loss = E + B/D^0.35 + 0.0239*log2(Nref/N) + levers + 0.188*log2(batch/8); E=1.1791 nats (0.4042 BPB), B=0.2218 solved on the two base points; param slope is the MEASURED loop4 cost, not a fit (fitted A went negative). --check: 3 anchors exact, v16 (the only prediction) +0.0151 nats. --search 0.45: at <=9 MiB the model prefers 36M params / 901M tokens / 4-bit emb / swiglu -> 0.4619 BPB vs shipped 0.5157, so the lever is TOKENS, 7.3 h Kaggle. -- next: treat Tier 7 A/B as tests of the D^0.35 assumption, and set Kaggle to per-GPU batch 4 (global 8) because the 0.188 wide-batch penalty still holds at 385M tokens.

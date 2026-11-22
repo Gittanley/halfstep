@@ -794,6 +794,28 @@ that needs the body.
   def bench(f, n=10)  #:18  
   def main()  #:26  
 
+# bench/sysmodel.py (258 lines)
+  NAT_PER_BPB = ...  #:29
+  DEFLATE = ...  #:30
+  LEVERS = ...  #:33
+  BETA = ...  #:35
+  N_REF = ...  #:36
+  PARAM_NATS = ...  #:37
+  def params(d, layers, ffn, vocab, ctx, uniq=None, share_attn=False)  #:40  
+  def macs_fwd(d, layers, ffn, vocab, ctx, uniq=None, share_attn=False)  #:47  
+  def artifact_bytes(d, layers, ffn, vocab, ctx, uniq=None, share_attn=False, emb_bits=8, rope=False)  #:55  
+  def file_bytes(*a, **kw)  #:66  
+  def tok_per_s(tokens_per_step, depth_shared=False)  #:70  
+  def fit_loss(points, alpha=0.29, beta=0.35)  #:80  
+  def _solve3(m, v)  #:93  
+  ANCHORS = ...  #:118
+  def model()  #:126  
+  def predict(e, b, n, tokens, swiglu=False, share_attn=False, batch=8, base_batch=8)  #:134  
+  def check()  #:143  
+  def _priced(e, b, d, layers, ffn, vocab, uniq, shared, emb_bits, swiglu, target_bpb, max_hours)  #:167  
+  def search(target_bpb, max_hours, device="kaggle2")  #:185  
+  def main(argv=None)  #:246  
+
 # bench/tc_gemm.cu (218 lines)
   __device__ __forceinline__ unsigned pack4(...  #:38
   __device__ __forceinline__ void mma_m8n8k16(...  #:44
@@ -1211,6 +1233,12 @@ that needs the body.
 # tests/test_swiglu.py (24 lines)
   def test_swiglu_at_two_thirds_width_keeps_the_parameter_count()  #:9  
   def test_swiglu_block_runs_and_backpropagates()  #:17  
+
+# tests/test_sysmodel.py (46 lines)
+  @pytest.mark.parametrize( "got,said", [ (sm.params(512, 8, 2048, 8192, 512), 29639680), (sm.params(512, 8, 2048, 8192, 512, uniq=4), 17048576), (sm.params(512, 8, 2048, 8192, 512, uniq=4, share_attn=True), 13902848), (sm.macs_fwd(512, 8, 2048, 8192, 512), 33554432), (sm.artifact_bytes(512, 8, 2048, 8192, 512), 10981312), ], ) def test_structure_matches_the_published_numbers(got, said)  #:23  
+  def test_file_bytes_are_within_one_percent_of_the_shipped_npz()  #:27  
+  def test_every_anchor_is_reproduced_and_the_unfitted_one_predicts()  #:31  
+  def test_the_model_moves_the_way_the_stack_does()  #:39  
 
 # tests/test_tokenizer.py (86 lines)
   ROOT = ...  #:16
