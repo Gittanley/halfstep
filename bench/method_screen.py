@@ -63,6 +63,9 @@ ARMS = {
     "combo_rot": {"layers": 4, "depth": 8, "share_attn": True, "norm": "rms", "rot": True},
     # gate*up at 2/3 width: the parameter count stays level with the GELU FFN
     "swiglu": {"swiglu": True},
+    # one extra block predicting t+2 through the same head; discarded at export
+    "mtp": {"mtp": 0.3},
+    "mtp01": {"mtp": 0.1},
     # the deployable arithmetic: does the MLP-shape win survive ternary weights and int8 acts
     "int_swiglu": {"int_gemm": True, "int_dw": True, "int_head": True, "swiglu": True},
     # depth against width at level parameters (small rung: 13.96M base, 13.84M deep, 13.53M wide).

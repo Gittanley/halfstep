@@ -13,6 +13,7 @@ Two model kinds are exported. The integer device model (`IntMLP`, handle-based l
 gamma-scaled codes, which is the only place ternary exists. A torch model has no packed codes, so it
 ships as a half-precision state dict and reloads with `TinyLM(cfg).half().load_state_dict(...)`.
 """
+
 import os
 
 import numpy as np
@@ -70,8 +71,13 @@ def _save_torch(model, path, fmt):
     if fmt == "ternary":
         raise ValueError("ternary export needs the integer device model's packed codes")
     cast = (lambda v: v.half()) if fmt == "fp16" else (lambda v: v.float())
-    torch.save({k: cast(v.detach().cpu()) if v.is_floating_point() else v.detach().cpu()
-                for k, v in model.state_dict().items()}, path)
+    torch.save(
+        {
+            k: cast(v.detach().cpu()) if v.is_floating_point() else v.detach().cpu()
+            for k, v in model.state_dict().items()
+        },
+        path,
+    )
     return _size(path)
 
 
@@ -114,8 +120,7 @@ def verify(path, model, fmt=None):
         live, _, _ = _layer_state(layer)
         got = masters_f if masters_f is not None else decode(codes, gamma)
         if got.shape != live.shape:
-            raise AssertionError("shape %r does not match the model's %r"
-                                 % (got.shape, live.shape))
+            raise AssertionError("shape %r does not match the model's %r" % (got.shape, live.shape))
         deviations.append(float(np.abs(got - live).max()))
     return deviations
 
@@ -123,8 +128,7 @@ def verify(path, model, fmt=None):
 def _verify_torch(path, model):
     """Max abs deviation per parameter against the live masters, in state-dict order."""
     sd = torch.load(path, map_location="cpu", weights_only=True)
-    return [float((sd[k].float() - v.detach().cpu().float()).abs().max())
-            for k, v in model.state_dict().items()]
+    return [float((sd[k].float() - v.detach().cpu().float()).abs().max()) for k, v in model.state_dict().items()]
 
 
 def _size(path):
@@ -149,6 +153,8 @@ def save_compressed(model, path, emb_bits=8):
     # alias, or the file carries one full copy per depth (measured: 11.34 MiB against 6.6 MiB).
     first = {}
     for name, p in model.state_dict().items():
+        if name.startswith("mtp."):  # training-only auxiliary head; never part of the artifact
+            continue
         ptr = p.data_ptr()
         if ptr in first:
             aliases.append(name + "|" + first[ptr])
@@ -198,8 +204,7 @@ def load_compressed(path, into):
             if name in tern:
                 sd[name] = torch.from_numpy(decode(z[name], z[name + "|gamma"]))
             elif name in int8_names:
-                bits = int(dict((n.split("|")[0], n.split("|")[1])
-                                for n in z["meta_int8"].tolist())[name])
+                bits = int(dict((n.split("|")[0], n.split("|")[1]) for n in z["meta_int8"].tolist())[name])
                 raw = z[name]
                 if bits <= 4:
                     top = 2 ** (bits - 1) - 1
@@ -209,8 +214,7 @@ def load_compressed(path, into):
                     codes[0::2], codes[1::2] = low, high
                 else:
                     codes = raw.astype(np.float32).reshape(-1)
-                sd[name] = torch.from_numpy(codes.reshape(z[name + "|scale"].shape[0], -1)
-                                            * z[name + "|scale"])
+                sd[name] = torch.from_numpy(codes.reshape(z[name + "|scale"].shape[0], -1) * z[name + "|scale"])
             else:
                 sd[name] = torch.from_numpy(z[name].astype(np.float32))
         for name, src in aliases.items():

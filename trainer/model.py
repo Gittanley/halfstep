@@ -47,6 +47,7 @@ class ModelCfg:
     int_dw: bool = False  # weight gradients integer too (per-tensor int8 scales)
     int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
     rot: bool = False  # Hadamard rotation of the residual stream; needs norm="rms" to be exact
+    mtp: float = 0.0  # weight of an extra block's t+2 loss; 0 disables it (training only, never exported)
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -92,8 +93,7 @@ class Block(nn.Module):
         self._aux = None  # router load-balance term, reset by every forward
         if cfg.qk_norm:
             shared = cfg.share_attn and share_from is not None and hasattr(share_from, "qn")
-            self.qn, self.kn = (share_from.qn, share_from.kn) if shared else (
-                nn.RMSNorm(hd), nn.RMSNorm(hd))
+            self.qn, self.kn = (share_from.qn, share_from.kn) if shared else (nn.RMSNorm(hd), nn.RMSNorm(hd))
 
     def forward(self, x):
         if self.checkpoint and self.training:
@@ -224,6 +224,10 @@ class TinyLM(nn.Module):
         elif not cfg.tied:
             self.head = nn.Linear(cfg.d, cfg.vocab, bias=False)
         self._aux = None
+        # Multi-token prediction: one extra block predicts t+2 through the same head. It adds
+        # supervision, not capacity at inference, so export drops it.
+        self.mtp = Block(cfg) if cfg.mtp else None
+        self._mtp_h = None
         self.apply(self._init)
         if cfg.n_pages:
             nn.init.normal_(self.page_w, std=0.02)
@@ -311,6 +315,12 @@ class TinyLM(nn.Module):
         nll = head_nll(out, targets, self.cfg)
         if self._aux is not None and self.cfg.moe_aux:
             nll = nll + self.cfg.moe_aux * self._aux
+        if self.mtp is not None and self._mtp_h is not None and targets.shape[1] > 1:
+            h2 = self._lnf(self.mtp(self._mtp_h))
+            out2 = self._head(h2, self.head_weights())
+            # position t of the second block predicts the target two steps ahead of t
+            nll = nll + self.cfg.mtp * head_nll(out2[:, :-1], targets[:, 1:], self.cfg)
+            self._mtp_h = None  # do not hold the graph past the loss
         return nll
 
     def _head(self, h, m):
@@ -327,6 +337,7 @@ class TinyLM(nn.Module):
 
     def forward(self, idx):
         h = self.body(idx)
+        self._mtp_h = h if self.mtp is not None else None
         if self.cfg.n_pages:
             page = F.linear(h, self.page_w)
             # TIED: the offset rows for page p ARE that page's embedding rows, so the head

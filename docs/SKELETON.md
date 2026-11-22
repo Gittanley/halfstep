@@ -192,19 +192,19 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (219 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
-  FORMATS = ...  #:24
-  def _layer_state(layer)  #:27  
-  def _has_ternary(layer)  #:42  
-  def save(model, path, fmt="fp16")  #:46  Writes layers in order under a single npz. Returns the file size in bytes.
-  def _save_torch(model, path, fmt)  #:68  A torch model ships as a state dict. Ternary needs codes the integer model packs, not these.
-  def load(path)  #:78  Returns (fmt, list of (masters_fp32 or None, codes, gamma)) with the layout recorded in the file.
-  def decode(codes, gamma)  #:92  Ternary codes plus per-channel scales -> fp32 weights.
-  def verify(path, model, fmt=None)  #:101  Round-trip check against the live model. Returns per-layer max abs deviation from the masters.
-  def _verify_torch(path, model)  #:123  Max abs deviation per parameter against the live masters, in state-dict order.
-  def _size(path)  #:130  
-  def save_compressed(model, path, emb_bits=8)  #:134  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def load_compressed(path, into)  #:188  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+# trainer/export.py (223 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+  FORMATS = ...  #:25
+  def _layer_state(layer)  #:28  
+  def _has_ternary(layer)  #:43  
+  def save(model, path, fmt="fp16")  #:47  Writes layers in order under a single npz. Returns the file size in bytes.
+  def _save_torch(model, path, fmt)  #:69  A torch model ships as a state dict. Ternary needs codes the integer model packs, not these.
+  def load(path)  #:84  Returns (fmt, list of (masters_fp32 or None, codes, gamma)) with the layout recorded in the file.
+  def decode(codes, gamma)  #:98  Ternary codes plus per-channel scales -> fp32 weights.
+  def verify(path, model, fmt=None)  #:107  Round-trip check against the live model. Returns per-layer max abs deviation from the masters.
+  def _verify_torch(path, model)  #:128  Max abs deviation per parameter against the live masters, in state-dict order.
+  def _size(path)  #:134  
+  def save_compressed(model, path, emb_bits=8)  #:138  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
+  def load_compressed(path, into)  #:194  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
@@ -326,11 +326,11 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:212  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:224  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (364 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (375 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:51  
-  class Block(nn.Module)  #:60  
-    def __init__(self, cfg, share_from=None)  #:61  
+    def __post_init__(self)  #:52  
+  class Block(nn.Module)  #:61  
+    def __init__(self, cfg, share_from=None)  #:62  
     def forward(self, x)  #:98  
     def _lin(self, x, m)  #:103  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
     def _mlp(self, x)  #:121  Dense GELU FFN, or the routed experts when `n_experts > 1`.
@@ -341,20 +341,20 @@ that needs the body.
     def _fwd(self, x)  #:192  
   class TinyLM(nn.Module)  #:198  
     def __init__(self, cfg: ModelCfg)  #:199  
-    @staticmethod def _init(m)  #:234  
-    def _embed(self, idx, offset=0)  #:238  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:244  
-    def _lnf(self, x)  #:253  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
-    def head_weights(self)  #:260  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:268  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:275  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:284  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:296  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:303  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:316  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:328  
-  def head_nll(out, targets, cfg: ModelCfg)  #:342  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:363  
+    @staticmethod def _init(m)  #:238  
+    def _embed(self, idx, offset=0)  #:242  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:248  
+    def _lnf(self, x)  #:257  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:264  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:272  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:279  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:288  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:300  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:307  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:326  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:338  
+  def head_nll(out, targets, cfg: ModelCfg)  #:353  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:374  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -659,12 +659,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (180 lines)
+# bench/method_screen.py (183 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:86
-  def resolve(arm, cfg)  #:125  
-  def main()  #:132  
+  RELATIVE = ...  #:89
+  def resolve(arm, cfg)  #:128  
+  def main()  #:135  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18
@@ -1114,6 +1114,11 @@ that needs the body.
   def test_router_receives_gradient_through_the_model_loss()  #:58  
   def test_aux_is_not_accumulated_across_forwards()  #:69  
   def test_top_k_outside_range_is_refused()  #:80  
+
+# tests/test_mtp.py (44 lines)
+  def test_mtp_adds_exactly_one_block_and_no_artifact_bytes(tmp_path)  #:10  
+  def dataclasses_replace(cfg, **kw)  #:26  
+  def test_mtp_block_gets_gradient_and_does_not_leak_across_forwards()  #:32  
 
 # tests/test_pack.py (81 lines)
   ROOT = ...  #:13

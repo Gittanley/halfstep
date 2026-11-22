@@ -111,6 +111,44 @@ Acceptance: paired deltas, 3 seeds. Cost: ~40 min.
 - Fused CUDA transformer step: still the only lever that can change the speed ceiling, but only after
   T1.2 shows what compile and graphs already recover. 6-12 sessions.
 
+## Tier 5: deferred, with the trigger written down
+
+### T5.1 Mini-float8 optimiser state (for the 300M stage only)
+
+Why: AdamW state is 8 bytes/param. At the shipped reference rung that is 237 MB of a 2,761 MiB peak
+(and the kernel is 14.6 ms of a 991 ms step, so this is VRAM only). At the 300M Kaggle stage the same
+ratio is 2.4 GB of a roughly 9.5 GB budget, and it is what caps the batch size.
+
+Measured first attempt, rejected: int8 `m` + uint8 `sqrt(v)` with one scale per row, then per
+256-element block, and fp16 `sqrt(v)`. All three break Adam (micro wt2, 700 steps: 25.9685 / 13.4714 /
+12.4965 against base 5.7738; per-row uint8 without a denominator floor NaNs in one step). The update
+formula itself matches `torch.optim.AdamW` to 7.451e-09, so the failure is the code, not the maths:
+Adam is scale-free per element, so a code with 1/127 of a block maximum annihilates every element far
+below that maximum.
+
+Task: replace the linear scale with per-element relative precision - a mini-float (1 sign, 4 exponent,
+3 mantissa) or a 6-8 bit logarithmic code with one shared exponent per block.
+
+Gate, in order: (1) synthetic max `|w8 - w32|` under 1e-5 after 60 steps against `torch.optim.AdamW`;
+(2) micro wt2, 700 steps, 3 paired seeds, inside +0.05 nats of base; (3) only then a small-rung
+confirmation. Cost: about 30 min of work and 7 min of GPU to (2), 21 min more for (3).
+
+Trigger: only when the 300M run is actually scheduled - it buys nothing at the current sizes.
+
+### T5.2 fp16 master weights
+
+Same trigger, cheaper, no quality risk in the arithmetic: 59.3 MB saved locally, 600 MB at 300M.
+Needs stochastic rounding on the optimiser step, and one screen at micro to show parity.
+
+### T5.3 Multi-token prediction: measured at micro, rejected
+
+One extra block predicting t+2 through the same head, lambda 0.3 (`ModelCfg.mtp`). Measured micro wt2,
+700 steps, 3 paired seeds: base 5.5456 against mtp **7.5955, paired +2.0499 (sd 0.3074)**. Train loss
+moves the same way (7.49 against 5.77), so the trunk is being pulled by the harder objective, not
+merely measured differently. The +6.2% compute estimate was right; the quality premise was wrong at
+this scale and this lambda. Code kept behind a default-off flag; export drops it (`trainer/export.py`
+skips `mtp.*`), which is proven by `tests/test_mtp.py`.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently

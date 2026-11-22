@@ -481,3 +481,8 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   steps. Pure-fp32 formula matches torch AdamW to 7.451e-09, so the maths is right and the coding is
   what fails: Adam needs per-element RELATIVE precision (mini-float), not a linear block scale.
   VRAM-only prize (1.8 GB at 300M), deferred. trainer/opt8.py deleted; numbers kept in docs/MEASURED.md.
+- MTP-2 (one extra block, t+2, same head) measured micro wt2 700 steps 3 seeds: base 5.5456 vs
+  lambda 0.3 7.5955 (+2.0499 sd 0.3074); lambda 0.1 seed 0 6.5090 vs base 5.8298. Train loss moves too,
+  so the trunk is pulled by the harder objective. Rejected; flag default-off, export drops mtp.*.
+- Tensor-core probe on a real T4: naive mma.m8n8k16 kernel verifies but gets 0.73 T-MAC/s = 1.1% of
+  the 65 T-MAC/s peak, ~6x SLOWER than the dp4a path (4.6). Gate failed; needs cutlass-grade pipelining.

@@ -1258,3 +1258,38 @@ Cause: Adam is scale-free **per element** (`m / sqrt(v)`), so a code whose relat
 update is. A working form needs per-element relative precision - a mini-float (1 sign, 4 exponent,
 3 mantissa) or a logarithmic code with a shared block exponent - not a linear int8 scale. Deferred:
 the prize is VRAM only (1.8 GB at the 300M Kaggle stage), never step time.
+
+## Multi-token prediction at micro: the auxiliary head pulls the trunk backwards
+`ModelCfg.mtp` adds one extra `Block` fed by the trunk output, predicting t+2 through the same head,
+loss weight `cfg.mtp`. Export drops every `mtp.*` key (`tests/test_mtp.py` asserts the stored payload is
+byte-identical to the base model's). Cost at reference: +3,147,776 params (+10.6%), +12.5% compute.
+
+Measured, micro rung, wt2, 700 steps, batch 16x256, paired seeds 0-2:
+
+| arm | val | paired vs base | throughput |
+|---|---:|---:|---:|
+| base | 5.5456 | - | 42,508-43,437 tok/s |
+| mtp (lambda 0.3) | 7.5955 | **+2.0499 (sd 0.3074)** | 27,801-28,708 |
+| mtp01 (lambda 0.1, seed 0 only) | 6.5090 | +0.6792 | 29,182 |
+
+Train loss moves with it (base 5.7711/5.2724/5.2474 against mtp 7.4919/7.7458/7.2570), so the trunk is
+being spent on the harder objective rather than mis-measured. The cost estimate was right; the quality
+premise fails at this scale. Rejected, flag left default-off.
+
+## Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)
+`kaggle/tc_probe` ran on `Tesla T4, sm 7.5, 40 SMs, 1590 MHz`. The kernel is `mma.sync.m8n8k16.s32.s8`,
+one warp per 16x16 tile, 16 warps over a 64x64 block tile, no multi-stage pipeline. It verifies (0 of
+4096 elements differ) and then measures:
+
+| shape | time | rate |
+|---|---:|---:|
+| qkv 16384x1536x512 | 26.945 ms | 0.48 T-MAC/s |
+| proj 16384x512x512 | 5.976 | 0.72 |
+| w1 16384x2048x512 | 23.550 | 0.73 |
+| w2 16384x512x2048 | 14.156 | 1.21 |
+| total | 70.627 ms | 0.73 = **1.1% of the 65 T-MAC/s int8 peak** |
+
+The ternary dp4a path reaches 4.6 T-MAC/s on the same shapes locally, so this naive tensor-core kernel
+is ~6x slower than dp4a. Verdict: the hardware can do it, but taking it needs cutlass-grade pipelining
+(cp.async multi-stage, warp specialisation) - weeks, not a session. The 300M plan cannot assume tensor
+cores until such a kernel exists.
