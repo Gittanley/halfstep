@@ -13,6 +13,7 @@ That is a PRODUCT of two conditionals, not the softmax of summed logits. Summing
 offset logits and then taking one softmax gives a different distribution, because the
 offset normaliser would not be page-conditional. The test file pins this distinction.
 """
+
 from dataclasses import dataclass
 
 import torch
@@ -31,23 +32,26 @@ class ModelCfg:
     heads: int = 8
     ffn: int = 2048
     tied: bool = True
-    n_pages: int = 0          # 0 = flat head; 64 = two-level with 128 offsets
+    n_pages: int = 0  # 0 = flat head; 64 = two-level with 128 offsets
     checkpoint: bool = False  # recompute block activations in backward: less VRAM, more compute
-    norm: str = "layer"       # layer | rms; RMSNorm drops the mean subtraction and its bias
-    depth: int = 0            # 0 = layers; > layers reuses blocks cyclically at equal compute
-    qk_norm: bool = False     # RMS-normalise q and k per head; bounds logits so a higher LR is safe
-    n_experts: int = 0        # 0 = dense MLP; >1 replaces it with top-k routed full-width experts
-    top_k: int = 2            # experts used per token (active params = top_k / n_experts of the FFN)
-    moe_aux: float = 0.01     # load-balance loss weight; 0 disables the router term
-    int_gemm: bool = False    # block projections through the dp4a kernels instead of fp32 cuBLAS
-    int_dw: bool = False      # weight gradients integer too (per-tensor int8 scales)
-    int_head: bool = False    # the tied head GEMM through the dp4a kernels (ternary, not int8)
+    norm: str = "layer"  # layer | rms; RMSNorm drops the mean subtraction and its bias
+    depth: int = 0  # 0 = layers; > layers reuses blocks cyclically at equal compute
+    qk_norm: bool = False  # RMS-normalise q and k per head; bounds logits so a higher LR is safe
+    n_experts: int = 0  # 0 = dense MLP; >1 replaces it with top-k routed full-width experts
+    top_k: int = 2  # experts used per token (active params = top_k / n_experts of the FFN)
+    moe_aux: float = 0.01  # load-balance loss weight; 0 disables the router term
+    swiglu: bool = False  # gate*up FFN at 2/3 width, so the parameter count stays level
+    int_gemm: bool = False  # block projections through the dp4a kernels instead of fp32 cuBLAS
+    int_dw: bool = False  # weight gradients integer too (per-tensor int8 scales)
+    int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
 
     def __post_init__(self):
         if self.d % self.heads:
             raise ValueError("d_model must divide by heads")
         if self.n_pages and self.vocab % self.n_pages:
             raise ValueError("vocab must divide by n_pages")
+        if self.swiglu and self.n_experts > 1:
+            raise ValueError("swiglu has no routed form here; use one or the other")
 
 
 class Block(nn.Module):
@@ -62,13 +66,19 @@ class Block(nn.Module):
         self.proj = nn.Linear(d, d, bias=False)
         if cfg.n_experts > 1:
             self.moe = MoEFFN(d, cfg.ffn, cfg.n_experts, cfg.top_k)
+        elif cfg.swiglu:
+            h = cfg.ffn * 2 // 3 // 32 * 32
+            self.wg = nn.Linear(d, h, bias=False)
+            self.w1 = nn.Linear(d, h, bias=False)
+            self.w2 = nn.Linear(h, d, bias=False)
         else:
             self.w1 = nn.Linear(d, cfg.ffn, bias=False)
             self.w2 = nn.Linear(cfg.ffn, d, bias=False)
+        self.swiglu = cfg.swiglu
         self.int_gemm = cfg.int_gemm
         self.int_dw = cfg.int_dw
         self.qk_norm = cfg.qk_norm
-        self._aux = None      # router load-balance term, reset by every forward
+        self._aux = None  # router load-balance term, reset by every forward
         if cfg.qk_norm:
             self.qn, self.kn = nn.RMSNorm(hd), nn.RMSNorm(hd)
 
@@ -102,6 +112,8 @@ class Block(nn.Module):
         the block has one return value. Only training accumulates it, and every forward resets it.
         """
         if getattr(self, "moe", None) is None:
+            if self.swiglu:
+                return self._lin(F.silu(self._lin(x, self.wg)) * self._lin(x, self.w1), self.w2)
             return self._lin(F.gelu(self._lin(x, self.w1)), self.w2)
         out, aux = self.moe(x)
         if self.training:
@@ -212,7 +224,7 @@ class TinyLM(nn.Module):
 
     def body(self, idx):
         B, T = idx.shape
-        self._aux = None      # one forward, one aux term: a stale value would double-count the router loss
+        self._aux = None  # one forward, one aux term: a stale value would double-count the router loss
         x = self.emb(idx) + self.pos(torch.arange(T, device=idx.device))[None]
         # depth sharing: fewer unique blocks applied more times. Compute is set by depth, parameters by
         # layers, so this is the only knob that moves params-per-quality at fixed FLOPs.
@@ -244,9 +256,13 @@ class TinyLM(nn.Module):
         """Fixed-size K/V buffers for `forward_cached_static`, one per depth step."""
         ctx = ctx or self.cfg.ctx
         shape = (batch, self.cfg.heads, ctx, self.cfg.d // self.cfg.heads)
-        return [(torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),
-                 torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype))
-                for _ in range(self.depth)]
+        return [
+            (
+                torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),
+                torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),
+            )
+            for _ in range(self.depth)
+        ]
 
     def forward_cached_static(self, idx, cache, offset):
         """One generation step into fixed buffers. Returns logits for the given positions."""
@@ -292,8 +308,7 @@ class TinyLM(nn.Module):
             # costs only n_pages*d. This computes every page, which is what torch must do;
             # the integer kernel needs only the true page at train time, and that is where
             # the 42.7x comes from.
-            w = (self.emb.weight.view(self.cfg.n_pages, self.off_size, self.cfg.d)
-                 if self.cfg.tied else self.off_w)
+            w = self.emb.weight.view(self.cfg.n_pages, self.off_size, self.cfg.d) if self.cfg.tied else self.off_w
             off = torch.einsum("btd,pod->btpo", h, w)
             return page, off
         return self._head(h, self.head_weights())

@@ -938,3 +938,28 @@ w2 3.10. The constants are `#ifndef`-guarded so this sweep is repeatable.
 
 With the default build the measured-best step is 980-1000 ms at batch 32 (16,385-16,714 tok/s),
 which is 1.46-1.49x the fp32 batch-8 baseline of 11,194.
+
+## The MLP shape: SwiGLU at 2/3 width, measured at two rungs
+
+The GELU FFN is two matrices (d -> ffn -> d). SwiGLU is three (gate, up, down), so equal
+parameters means width 2/3 ffn: 2048 -> 1344, which holds the reference model at 29,606,912
+against 29,639,680 (-0.11%), at equal FLOPs.
+
+| rung | corpus | steps | seeds | base | swiglu | paired | sd | se |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| micro (4.7M) | wt2 | 700 | 5 (seeds 3-7) | 5.4008 | 5.3492 | **-0.0516** | 0.0131 | 0.0058 |
+| small (13M) | wt2, 3 epochs | 1332 | 3 | 5.0198 | 4.9651 | **-0.0546** | 0.0064 | 0.0037 |
+
+Both rungs agree at about -0.05 nats, and the small rung is 14.8 sigma. Speed cost is 2%
+(19,020 -> 18,636 tok/s) on a figure that includes the host-side quantiser, so treat it as inside
+noise at equal FLOPs.
+
+One caveat from the first pass, kept because it explains a number: the micro screen's seed 0 base
+arm came back at 5.8412 against 5.39-5.41 for every other base seed, and that single outlier moved
+the 3-seed paired mean from -0.05 to -0.21. The base arm is seed-sensitive at 700 steps; SwiGLU was
+not (5.3284-5.3689, range 0.04). Report medians or more seeds, not the 3-seed mean.
+
+**Verdict: candidate, adopted as a flag, off by default.** It is consistent at two rungs on wt2 and
+free in FLOPs, but it is not confirmed at the reference rung on TinyStories, and the depth-sharing
+result showed a small-corpus penalty shrinks by 2.5x at scale, so the size of this one at reference
+is unknown. `--swiglu` or `ModelCfg.swiglu = True`; `n_experts > 1` with `swiglu` raises.

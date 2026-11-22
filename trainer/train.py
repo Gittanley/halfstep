@@ -73,6 +73,8 @@ def _add_model_flags(ap):
                     help="integer dp4a forward, backward and tied head (1.37x measured, batch 8)")
     ap.add_argument("--act-ckpt", action="store_true",
                     help="gradient checkpointing: recompute activations, frees ~54%% VRAM")
+    ap.add_argument("--swiglu", action="store_true",
+                    help="gate*up FFN at 2/3 width; parameter count stays level")
     ap.add_argument("--amp", default="none", choices=["none", "fp16"],
                     help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
 
@@ -88,6 +90,8 @@ def _build_model(args, rung, dev):
         cfg = dataclasses.replace(cfg, int_gemm=True, int_dw=True, int_head=True)
     if args.act_ckpt:
         cfg = dataclasses.replace(cfg, checkpoint=True)
+    if args.swiglu:
+        cfg = dataclasses.replace(cfg, swiglu=True)
     return TinyLM(cfg).to(dev)
 
 

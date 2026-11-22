@@ -53,6 +53,8 @@ ARMS = {
     "loop3": {"layers": 3, "depth": 6},
     "loop2": {"layers": 2, "depth": 6},
     "loop4": {"layers": 4, "depth": 8},
+    # gate*up at 2/3 width: the parameter count stays level with the GELU FFN
+    "swiglu": {"swiglu": True},
     # integer path controlled for batch size: 700 steps at batch 16 vs 350 at batch 32 = equal tokens
     "int_ref": {"int_gemm": True, "int_dw": True, "int_head": True},
     "int_b32_lr2": "int_b32_lr2",

@@ -406,3 +406,8 @@ iteration speed -- `bench/batch_sweep.py --batch N [--int] [--ckpt]` is now the 
 timer (argparse, own process, 240 s timeout). Same harness, 20 steps, 3 repeats: batch 8 fp32
 456.7 ms / 8,970 tok/s / 2,082 MiB vs batch 32 int+ckpt 996.8-998.4 ms / 16,436-16,410 tok/s /
 2,762 MiB = 1.83x within one harness.
+
+NN lever -- SwiGLU at 2/3 width (equal params 29,606,912 vs 29,639,680): micro wt2 700 steps seeds
+3-7 paired -0.0516 (sd 0.0131, 5 seeds), small wt2 3 epochs 3 seeds -0.0546 (sd 0.0064, 14.8 sigma),
+speed -2% inside noise. Flag `--swiglu`, default off. Seed 0 base outlier (5.8412) moved the 3-seed
+mean from -0.05 to -0.21 -- base is seed-sensitive at 700 steps, use 5+ seeds or a median.
