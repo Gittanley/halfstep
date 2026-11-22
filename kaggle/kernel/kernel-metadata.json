@@ -8,7 +8,7 @@
   "enable_gpu": true,
   "enable_tpu": false,
   "enable_internet": false,
-  "machine_shape": "NvidiaTeslaT4",
+  "machine_shape": "NvidiaTeslaT4x2",
   "dataset_sources": [
     "__USER__/floatops-code",
     "__USER__/tinystories-shards",

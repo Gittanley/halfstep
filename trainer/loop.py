@@ -161,7 +161,8 @@ def _amp_context(cfg: TrainCfg, dev):
 
 def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
     """One optimiser step with optional micro-batch accumulation."""
-    loss_fn = loss_fn or model.loss
+    if loss_fn is None:                      # a DistributedDataParallel wrapper has no .loss
+        loss_fn = model.loss if hasattr(model, "loss") else model.module.loss
     x, y = batch
     model.train()
     opt.zero_grad(set_to_none=True)

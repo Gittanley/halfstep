@@ -64,6 +64,47 @@ class ShardSource:
         self.gen.bit_generator.state = state["gen"]
 
 
+class WorldSource:
+    """One source split across ranks: rank 0 draws the global batch and broadcasts it.
+
+    Broadcasting keeps the data order a single stream, so one checkpoint of the wrapped source
+    resumes every rank at the same position; re-seeding each rank instead would give every rank its
+    own sampler and make resume a different run.
+    """
+
+    kind = "world"
+
+    def __init__(self, source, rank, world, device=None):
+        if world < 2:
+            raise ValueError("WorldSource needs world >= 2, got %d" % world)
+        self.source = source
+        self.rank = rank
+        self.world = world
+        self.device = device
+
+    def next_batch(self, batch_size, seq_len):
+        n = batch_size * self.world
+        x, y = self.source.next_batch(n, seq_len) if self.rank == 0 else (None, None)
+        return (self._share(x, n, seq_len), self._share(y, n, seq_len))
+
+    def _share(self, t, n, seq_len):
+        """Broadcast refills the buffer on every rank, so only rank 0 allocates from the source."""
+        if self.rank == 0:
+            buf = t.to(self.device) if self.device is not None else t
+            buf = buf.to(torch.long).contiguous()
+        else:
+            buf = torch.empty(n, seq_len, dtype=torch.long, device=self.device)
+        torch.distributed.broadcast(buf, src=0)
+        lo = self.rank * (n // self.world)
+        return buf[lo:lo + n // self.world]
+
+    def state(self):
+        return self.source.state()
+
+    def set_state(self, state):
+        self.source.set_state(state)
+
+
 def as_source(data, seed=0):
     """Accept a flat tensor, a Shards set, or an existing source."""
     if hasattr(data, "next_batch"):

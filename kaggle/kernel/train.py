@@ -1,3 +1,4 @@
+# FOR OWNER, LAUNCH THIS VERSION
 """Kaggle script kernel: train the 1.58-bit reference model on the deduped TinyStories shards.
 
 Runs headless via `kaggle kernels push`. Inputs are three attached datasets:
@@ -73,7 +74,7 @@ def ensure_trainer_package(code_dir):
     pkg.mkdir(parents=True, exist_ok=True)
     for f in code_dir.glob("*.py"):
         shutil.copy2(f, pkg / f.name)
-    for f in code_dir.rglob("*.cu"):
+    for f in code_dir.rglob("*.cu*"):   # .cu and .cuh; a missing header fails nvcc, not Python
         (pkg / "csrc").mkdir(exist_ok=True)
         shutil.copy2(f, pkg / "csrc" / f.name)
     (pkg / "__init__.py").touch()
@@ -100,8 +101,8 @@ def build_int_lib(pkg_root, sm):
     print("building %s" % " ".join(cmd), flush=True)
     r = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if r.returncode != 0:
-        tail = (r.stderr or r.stdout)[-2000:]
-        print("nvcc failed rc=%d: %s" % (r.returncode, tail), flush=True)
+        out_err = (r.stdout or "") + "\n--stderr--\n" + (r.stderr or "")
+        print("nvcc failed rc=%d: %s" % (r.returncode, out_err[:3000]), flush=True)
         return False
     print("built %s (%.1f MB)" % (out, out.stat().st_size / 1e6), flush=True)
     return True
@@ -121,6 +122,8 @@ def train_argv(cfg, shards, valid):
         if valid is None:
             raise SystemExit("eval_every set but only one shard dataset is attached")
         argv += ["--eval-shards", str(valid), "--eval-every", str(cfg["eval_every"])]
+    if cfg.get("gpus", 1) > 1:
+        argv += ["--gpus", str(cfg["gpus"])]
     if cfg.get("batch"):
         argv += ["--batch", str(cfg["batch"])]
     if cfg.get("int"):
@@ -152,7 +155,7 @@ def main():
         import torch as _t
         prop = _t.cuda.get_device_properties(0) if _t.cuda.is_available() else None
         if prop is None or not build_int_lib(code, (prop.major, prop.minor)):
-            cfg = dict(cfg, int=False)
+            raise SystemExit("int was requested but the nvcc build failed; see the error above")
     print("config  %s" % cfg, flush=True)
     print("shards  %s (%d files)" % (shards, len(list(shards.iterdir()))), flush=True)
 

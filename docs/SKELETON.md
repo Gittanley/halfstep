@@ -112,7 +112,7 @@ that needs the body.
   int bps = argc > 2 ? atoi(...  #:148
   int *h_i = (...  #:158
 
-# trainer/csrc/intchain.cu (363 lines)
+# trainer/csrc/intchain.cu (367 lines)
   __global__ void relu_fwd_kernel(...  #:20
   __global__ void relu_bwd_kernel(...  #:27
   __global__ void ter_pack_kernel(...  #:34
@@ -123,30 +123,30 @@ that needs the body.
   __global__ void adamw_kernel(...  #:183
   __global__ void ce_kernel(...  #:198
 
-# trainer/csrc/intgemm.cu (476 lines)
-  int get(...  #:36
-  int copy_in(...  #:42
-  int copy_out(...  #:46
-  __global__ void qmax_rows_scalar(...  #:122
-  __global__ void qmax_rows4_kernel(...  #:145
-  __global__ void qfixed_scalar(...  #:180
-  int iv = __float2int_rn(...  #:189
-  __global__ void qfixed4_kernel(...  #:195
-  int *qw = reinterpret_cast<int *>(...  #:203
-  int c0 = __float2int_rn(...  #:207
-  int c2 = __float2int_rn(...  #:208
-  __global__ void qacts_rows_scalar(...  #:236
-  int iv = __float2int_rn(...  #:266
-  __global__ void qacts_rows4_kernel(...  #:272
-  int *qw = reinterpret_cast<int *>(...  #:313
-  int c0 = __float2int_rn(...  #:317
-  int c2 = __float2int_rn(...  #:318
+# trainer/csrc/intgemm.cu (480 lines)
+  int get(...  #:40
+  int copy_in(...  #:46
+  int copy_out(...  #:50
+  __global__ void qmax_rows_scalar(...  #:126
+  __global__ void qmax_rows4_kernel(...  #:149
+  __global__ void qfixed_scalar(...  #:184
+  int iv = __float2int_rn(...  #:193
+  __global__ void qfixed4_kernel(...  #:199
+  int *qw = reinterpret_cast<int *>(...  #:207
+  int c0 = __float2int_rn(...  #:211
+  int c2 = __float2int_rn(...  #:212
+  __global__ void qacts_rows_scalar(...  #:240
+  int iv = __float2int_rn(...  #:270
+  __global__ void qacts_rows4_kernel(...  #:276
+  int *qw = reinterpret_cast<int *>(...  #:317
+  int c0 = __float2int_rn(...  #:321
+  int c2 = __float2int_rn(...  #:322
 
-# trainer/csrc/inttrain.cu (445 lines)
-  static int alloc_dev(...  #:62
-  static int alloc_host(...  #:68
-  __global__ void q_acts_kernel(...  #:79
-  int iv = __float2int_rn(...  #:116
+# trainer/csrc/inttrain.cu (449 lines)
+  static int alloc_dev(...  #:66
+  static int alloc_host(...  #:72
+  __global__ void q_acts_kernel(...  #:83
+  int iv = __float2int_rn(...  #:120
 
 # trainer/csrc/lut_check.cu (35 lines)
   __device__ int unpack_independent(...  #:7
@@ -304,7 +304,7 @@ that needs the body.
   def pack_all(w)  #:215  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
   def int_linear(x, w, dw_int=False, packed=None)  #:221  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
-# trainer/loop.py (253 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
+# trainer/loop.py (254 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:28  
   def lr_at(step, cfg: TrainCfg) -> float  #:44  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
   def newton_schulz5(g, steps=5)  #:53  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
@@ -317,9 +317,9 @@ that needs the body.
   def make_optimizer(model, cfg: TrainCfg)  #:130  
   def _amp_context(cfg: TrainCfg, dev)  #:147  Autocast context for mixed precision.
   def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:162  One optimiser step with optional micro-batch accumulation.
-  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:201  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
-  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:211  
-  def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:223  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
+  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:202  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
+  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:212  
+  def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:224  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
 # trainer/model.py (339 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
@@ -404,7 +404,7 @@ that needs the body.
   def quantize_tensor(x, eps=1e-12)  #:44  Per-tensor absmax int8. x: anything -> (int8, float32 scale).
   def assert_dw_accum_safe(tokens)  #:53  Each dW term is bounded by 127*127, so int32 holds 133,144 token terms.
 
-# trainer/sources.py (75 lines) -- trainer/sources.py -- batch sources, so the loop does not know where tokens live.
+# trainer/sources.py (116 lines) -- trainer/sources.py -- batch sources, so the loop does not know where tokens live.
   def sample_batch(tokens, batch_size, seq_len, gen)  #:15  Random contiguous crops, targets shifted by one. tokens is a flat int64 tensor.
   class TensorSource  #:25  Random crops from one flat int64 token tensor.
     def __init__(self, tokens, seed=0)  #:30  
@@ -416,18 +416,28 @@ that needs the body.
     def next_batch(self, batch_size, seq_len)  #:55  
     def state(self)  #:60  
     def set_state(self, state)  #:63  
-  def as_source(data, seed=0)  #:67  Accept a flat tensor, a Shards set, or an existing source.
+  class WorldSource  #:67  One source split across ranks: rank 0 draws the global batch and broadcasts it.
+    def __init__(self, source, rank, world, device=None)  #:77  
+    def next_batch(self, batch_size, seq_len)  #:85  
+    def _share(self, t, n, seq_len)  #:90  Broadcast refills the buffer on every rank, so only rank 0 allocates from the source.
+    def state(self)  #:101  
+    def set_state(self, state)  #:104  
+  def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (205 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
-  def _build_eval(args, rung)  #:31  Fixed held-out batches, or None when eval is off.
-  def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:43  Per-step logging plus periodic held-out eval and checkpointing.
-  def _add_model_flags(ap)  #:64  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:82  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev)  #:98  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:110  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:119  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _parser()  #:125  Every flag in one place; main() stays under the linter's statement limit.
-  def main(argv=None)  #:155  
+# trainer/train.py (264 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+  def _build_eval(args, rung)  #:34  Fixed held-out batches, or None when eval is off.
+  def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
+  def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
+  def _build_model(args, rung, dev)  #:85  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1)  #:101  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:113  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:122  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _parser()  #:128  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:161
+  def _ddp_worker(rank, world, argv)  #:164  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _init_dist(gpus, cuda)  #:171  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:197  
+  def main(argv=None)  #:205  
 
 # bench/__init__.py (0 lines)
 
@@ -822,6 +832,12 @@ that needs the body.
   def test_a_corpus_shorter_than_one_shard_still_works(tmp_path)  #:105  
   def test_chunked_tokenisation_matches_whole_file(tmp_path)  #:115  
 
+# tests/test_ddp.py (57 lines)
+  WORLD = ...  #:20
+  PORT = ...  #:21
+  def _worker(rank, out)  #:24  
+  @pytest.mark.skipif(torch.cuda.device_count() > 1, reason="gloo on CPU here; a real box has nccl") def test_two_ranks_share_weights_and_split_the_batch()  #:48  
+
 # tests/test_dedup.py (90 lines)
   A = ...  #:6
   B = ...  #:8
@@ -1111,7 +1127,7 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tools/kaggle_drive.py (174 lines)
+# tools/kaggle_drive.py (176 lines)
   ROOT = ...  #:22
   KAG = ...  #:23
   CODE_FILES = ...  #:24
@@ -1122,9 +1138,15 @@ that needs the body.
   def stage_dataset(dest, dataset_id, title)  #:58  
   def upload(args)  #:64  
   def push(args)  #:97  
-  def status(_args)  #:119  
-  def fetch(args)  #:124  
-  def main()  #:133  
+  def status(_args)  #:120  
+  def fetch(args)  #:125  
+  def main()  #:134  
+
+# tools/kaggle_dry.py (71 lines)
+  ROOT = ...  #:15
+  TMP = ...  #:16
+  def stage(shards: str) -> pathlib.Path  #:19  
+  def main()  #:34  
 
 # tools/skeleton.py (145 lines)
   ROOT = ...  #:19

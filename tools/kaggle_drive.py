@@ -108,6 +108,7 @@ def push(args):
                "eval_every": args.eval_every, "until": args.until, "resume": args.resume,
                "deterministic": args.deterministic, "export": args.export,
                "int": args.int, "batch": args.batch, "act_ckpt": args.act_ckpt,
+               "gpus": args.gpus,
                "layers": args.layers, "depth": args.depth}
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
@@ -153,6 +154,7 @@ def main():
     pu.add_argument("--export", default="fp16", choices=("fp16", "fp32", "ternary", "none"),
                     help="weights to export for fetching (default fp16, ~60 MB instead of 355 MB)")
     pu.add_argument("--int", action="store_true", help="integer GEMM/dW/int8 head (needs nvcc in session)")
+    pu.add_argument("--gpus", type=int, default=1, help="processes to launch (2 on a dual-T4 box)")
     pu.add_argument("--batch", type=int, default=0, help="batch size (0 = rung default)")
     pu.add_argument("--act-ckpt", action="store_true", help="gradient checkpointing")
     pu.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung default)")

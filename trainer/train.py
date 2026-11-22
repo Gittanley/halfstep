@@ -14,6 +14,9 @@ continues at the checkpointed step with the checkpointed data position and optim
 """
 import argparse
 import dataclasses
+import os
+import subprocess
+import sys
 import time
 
 import torch
@@ -25,7 +28,7 @@ from trainer.eval import eval_loss, heldout_batches
 from trainer.loop import load_ckpt, make_optimizer, run, save_ckpt
 from trainer.model import TinyLM, n_params
 from trainer.qat import apply_qat
-from trainer.sources import ShardSource
+from trainer.sources import ShardSource, WorldSource
 
 
 def _build_eval(args, rung):
@@ -95,10 +98,10 @@ def _build_model(args, rung, dev):
     return TinyLM(cfg).to(dev)
 
 
-def _report(hist, dt, rung, dev):
+def _report(hist, dt, rung, dev, world=1):
     """Throughput, peak memory and the loss span, printed once per run."""
     done = len(hist)
-    toks = rung.train.batch_size * rung.train.seq_len * done
+    toks = rung.train.batch_size * rung.train.seq_len * done * world
     print("%d steps in %.1f s -> %.0f tok/s (advisory: torch reference loop)"
           % (done, dt, toks / dt))
     if dev.type == "cuda":
@@ -143,7 +146,10 @@ def _parser():
     ap.add_argument("--eval-every", type=int, default=0, help="evaluate every N steps (0 = never)")
     ap.add_argument("--save-every", type=int, default=0,
                     help="write a checkpoint every N steps (0 = only at the end)")
-    ap.add_argument("--batch", type=int, default=0, help="batch size (0 = rung default)")
+    ap.add_argument("--batch", type=int, default=0,
+                    help="batch size PER GPU/process (0 = rung default)")
+    ap.add_argument("--gpus", type=int, default=1,
+                    help="processes to launch under torchrun; >1 is data parallel")
     ap.add_argument("--eval-batches", type=int, default=8)
     ap.add_argument("--compile", action="store_true",
                     help="torch.compile the training step: measured 1.155x here (needs triton on Windows)")
@@ -152,14 +158,60 @@ def _parser():
     return ap
 
 
+_RDZV_PORT = "29601"
+
+
+def _ddp_worker(rank, world, argv):
+    """One Windows worker: mp.spawn cannot pass the process group, only the environment."""
+    os.environ.update(RANK=str(rank), WORLD_SIZE=str(world), LOCAL_RANK=str(rank),
+                      MASTER_ADDR="127.0.0.1", MASTER_PORT=_RDZV_PORT)
+    main(argv)
+
+
+def _init_dist(gpus, cuda):
+    """(rank, world, local) and the process group. --gpus N relaunches the whole command under
+    torchrun, so nothing else in this file has to know a second GPU exists."""
+    rank = int(os.environ.get("RANK", "0"))
+    world = int(os.environ.get("WORLD_SIZE", "1"))
+    local = int(os.environ.get("LOCAL_RANK", "0"))
+    if gpus > 1 and world == 1:
+        if sys.platform == "win32":
+            # Windows torch ships without libuv, so torchrun's c10d rendezvous refuses to start
+            # there ("use_libuv was requested but PyTorch was built without libuv support")
+            torch.multiprocessing.spawn(_ddp_worker, args=(gpus, sys.argv[1:]), nprocs=gpus)
+            raise SystemExit(0)
+        cmd = [sys.executable, "-m", "torch.distributed.run", "--standalone",
+               "--nproc_per_node", str(gpus), "-m", "trainer.train", *sys.argv[1:]]
+        print("launching %d workers: %s" % (gpus, " ".join(cmd)), flush=True)
+        raise SystemExit(subprocess.call(cmd))
+    if world > 1:
+        if cuda:
+            if local >= torch.cuda.device_count():
+                raise SystemExit("--gpus %d asked for device %d but only %d are visible"
+                                 % (gpus, local, torch.cuda.device_count()))
+            torch.cuda.set_device(local)
+        torch.distributed.init_process_group("nccl" if cuda else "gloo")
+    return rank, world, local
+
+
+def _device(args, world, local):
+    if args.device:
+        return torch.device(args.device)
+    if torch.cuda.is_available():
+        return torch.device("cuda:%d" % local if world > 1 else "cuda")
+    return torch.device("cpu")
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
 
     if args.deterministic:
         determinism.enable()
 
+    cuda = args.device is None and torch.cuda.is_available()
+    rank, world, local = _init_dist(args.gpus, cuda)
     rung = get(args.rung)
-    dev = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    dev = _device(args, world, local)
 
     torch.manual_seed(0)
     model = _build_model(args, rung, dev)
@@ -168,6 +220,8 @@ def main(argv=None):
               % (args.qat, apply_qat(model, None if args.qat == "weights" else "token")))
     shards = Shards(args.shards)
     source = ShardSource(shards, seed=rung.train.seed)
+    if world > 1:
+        source = WorldSource(source, rank, world, dev)
     train_cfg = _train_cfg(rung, args, dev)
     opt = make_optimizer(model, train_cfg)
     ev = _build_eval(args, rung)
@@ -177,25 +231,30 @@ def main(argv=None):
         start, _ = load_ckpt(args.resume, model, opt, source=source)
         print("resumed at step %d" % start)
 
-    print("rung %s: %d params, %d shard tokens, device %s | trust: %s"
-          % (rung.name, n_params(model), shards.total_tokens, dev, rung.trust))
+    if rank == 0:
+        print("rung %s: %d params, %d shard tokens, device %s, world %d | trust: %s"
+              % (rung.name, n_params(model), shards.total_tokens, dev, world, rung.trust))
 
     t0 = time.perf_counter()
     if dev.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
     until = args.steps if args.until is None else args.until
-    on_step = _make_on_step(args, model, opt, ev, dev, train_cfg, source)
+    on_step = _make_on_step(args, model, opt, ev, dev, train_cfg, source) if rank == 0 else None
 
     train_model = _compile(model, args.compile)
+    if world > 1:
+        train_model = torch.nn.parallel.DistributedDataParallel(
+            train_model, device_ids=[local] if dev.type == "cuda" else None)
     hist, opt, source = run(train_model, shards, train_cfg, log_every=args.log_every,
                             steps=until - start, on_step=on_step,
                             source=source, start_step=start, opt=opt)
     dt = time.perf_counter() - t0
 
-    _report(hist, dt, rung, dev)
+    if rank == 0:
+        _report(hist, dt, rung, dev, world)
     done = len(hist)
 
-    if args.save:
+    if args.save and rank == 0:
         save_ckpt(args.save, model, opt, start + done, train_cfg, source=source)
         print("saved %s" % args.save)
     return hist

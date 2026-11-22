@@ -248,7 +248,11 @@ __global__ void ce_kernel(const float *__restrict__ logits, const int *__restric
     }
 }
 
+#if defined(_WIN32)
 #define EXPORT_CHN extern "C" __declspec(dllexport)
+#else
+#define EXPORT_CHN extern "C" __attribute__((visibility("default")))
+#endif
 
 EXPORT_CHN void chn_relu_fwd(float *d_x, int n)
 {

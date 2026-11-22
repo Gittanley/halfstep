@@ -20,7 +20,11 @@
 #include <cstring>
 #include <cuda_runtime.h>
 
+#if defined(_WIN32)
 #define EXPORT_ITT extern "C" __declspec(dllexport)
+#else
+#define EXPORT_ITT extern "C" __attribute__((visibility("default")))
+#endif
 
 struct IntLayer {
     int N = 0, K = 0, maxM = 0;

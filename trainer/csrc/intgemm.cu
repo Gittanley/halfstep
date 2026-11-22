@@ -26,7 +26,11 @@
 #include "intchain.cu"
 #include "inttrain.cu"
 
+#if defined(_WIN32)
 #define EXPORT extern "C" __declspec(dllexport)
+#else
+#define EXPORT extern "C" __attribute__((visibility("default")))
+#endif
 
 namespace {
 
