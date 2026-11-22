@@ -149,6 +149,74 @@ merely measured differently. The +6.2% compute estimate was right; the quality p
 this scale and this lambda. Code kept behind a default-off flag; export drops it (`trainer/export.py`
 skips `mtp.*`), which is proven by `tests/test_mtp.py`.
 
+
+## Tier 6: the ultimate artifact (scope extended 2026-11-23)
+
+Goal changed from "smallest artifact at equal quality" to "one artifact that is worth measuring on
+intelligence benchmarks". Constraints unchanged: English only, general purpose, ternary blocks, int8
+activations, integer path on this card; Kaggle T4x2 when local VRAM is the binding limit.
+
+### T6.1 What the loss floor actually is
+`nats/token` is tokenizer-specific and must not be compared across tokenizers. All projections below are
+in BPB, using the measured 0.237621 tokens/byte of this corpus (1 nat = 0.3428 BPB).
+
+Measured anchors:
+- this repo, 29.6M/385M tokens (13 tok/param), 4-bit-free shipped form: **0.5157 BPB**
+- Kybern, 58.9M/1.55B tokens (26 tok/param, vocab 32768), 2,000 whole held-out stories: **0.438 BPB**
+- pocket-chinchilla, 23 tiny models on TinyStories: fitted alpha 0.29, beta 0.35, and their own note
+  that the irreducible term E is NOT identified at this scale
+
+So "theoretical best" decomposes into (a) the corpus's conditional entropy E, which only a much larger
+model could reveal, and (b) the reducible part, which the exponent fit prices. Using alpha 0.29,
+beta 0.35 and E = 0.35 BPB (1.021 nats), split evenly across the parameter and data terms at the current
+point:
+
+| model | tokens | tok/param | projected BPB | projected nats |
+|---|---:|---:|---:|---:|
+| 29.6M (now) | 0.39B | 13 | 0.516 (measured) | 1.504 |
+| 100M | 2.0B | 20 | 0.455 | 1.327 |
+| 300M | 7.5B | 25 | 0.422 | 1.230 |
+| 1B | 25B | 25 | 0.399 | 1.164 |
+
+The 59M/1.55B point of this projection is ~0.44, which is where Kybern measured 0.438, so the shape is
+not fantasy. Caveat to keep: E is assumed, not measured; a 1B model that lands on E = 0.30 BPB moves the
+whole table down by 0.05.
+
+### T6.2 MoE: reasonable for intelligence, unreasonable for this artifact
+Measured here: torch MoE is 3.6-12x cost per active FLOP (per-expert gather of small GEMMs); 4 experts
+top-2 at 96.8M params ran at 839 tok/s and peaked at 4,045 MiB, i.e. the 4 GB card's ceiling. The 1B MoE
+stage needs a grouped-GEMM kernel first.
+
+Decision rule for the ultimate artifact: MoE buys intelligence per FLOP, not intelligence per byte. The
+artifact's bytes scale with TOTAL parameters (2.5 bits/param measured), while its compute scales with
+ACTIVE parameters. So:
+- if the artifact is judged by benchmark score per byte shipped: dense wins (MoE of equal total size
+  ships the same bytes for fewer active FLOPs' worth of quality, and costs 3.6-12x to train here)
+- if it is judged by score at a fixed inference budget on the Kaggle/T4 target: MoE wins, but only after
+  the grouped-GEMM kernel exists
+Ship dense for the ultimate artifact. Keep MoE as T6.4, gated on the kernel.
+
+### T6.3 Proposed path to the ultimate artifact
+1. Benchmark harness first (no GPU, ~1 h): `lm-eval` (`lm_eval`) over ARC-Easy, HellaSwag, PIQA,
+   LAMBADA, run offline against `model_ref_codes.npz` to establish that our 29.6M model scores near
+   chance. Without this there is no "performs well on intelligence benchmarks" claim to make, only BPB.
+2. Corpus: the ultimate artifact cannot be TinyStories (synthetic, template-bound, and the physics
+   questions benchmarks ask are absent). FineWeb-Edu sample-10BT was already chosen for the 300M stage;
+   this plan inherits it, with WikiText-103 held out for BPB.
+3. Architecture at 300M dense: d 1024, 12 layers, 16 heads, ffn 4096, vocab 16384, RoPE (the 512-token
+   wall is a benchmark handicap: LAMBADA and ARC contexts exceed it), SwiGLU at 2/3 width (-0.055 nats
+   measured at equal params in fp32), depth sharing decided by measurement at this scale, int8 acts,
+   ternary blocks.
+4. Budget: 7.5B tokens (25 tok/param) at the measured Kaggle rate of 32.9k tok/s on 2x T4 is 63 h, i.e.
+   ~2.5 Kaggle weeks at 30 h/week, or 3 sessions of 12 h plus resume per 400M tokens. Checkpoint/resume
+   and the 2-GPU path are already verified to run; the unverified part is a 12 h session surviving.
+5. Gate before spending that: a 1-hour 3-point scaling arm on FineWeb-Edu at 20M/60M/150M params,
+   0.4B tokens each, to measure alpha and E for THIS corpus instead of borrowing them.
+
+### T6.4 Deferred with trigger
+Grouped-GEMM kernel (prerequisite for any MoE): needed only when the 300M dense artifact exists and the
+question becomes "same score, less inference compute".
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
