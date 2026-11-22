@@ -41,3 +41,20 @@ def test_cached_generation_reproduces_greedy_text():
         for _ in range(steps):
             plain = torch.cat([plain, model(plain)[:, -1].argmax(dim=-1, keepdim=True)], dim=1)
     assert torch.equal(cached, plain), (cached.tolist(), plain.tolist())
+
+
+def test_static_cache_matches_the_uncached_forward():
+    """The fixed-buffer path exists for CUDA graphs; it must still compute the same logits.
+
+    It takes one position per call by design, so feed an 8-token prompt one token at a time and compare
+    each step with the uncached forward at the same length.
+    """
+    torch.manual_seed(2)
+    model = TinyLM(get("micro").model).eval()
+    idx = torch.randint(0, 8192, (2, 8))
+    cache = model.new_cache(batch=2)
+    with torch.no_grad():
+        for t in range(idx.shape[1]):
+            step = model.forward_cached_static(idx[:, t : t + 1], cache, t)
+            full = model(idx[:, : t + 1])[:, -1]
+            assert torch.allclose(full, step[:, -1], atol=1e-5), f"position {t}"

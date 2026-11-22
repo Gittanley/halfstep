@@ -142,8 +142,15 @@ repo root
   blocks and apply the head; two attention implementations compute the same thing.
 - **Problem:** these must change together. Adding a norm, a bias or changing `qk_norm` handling in one
   leaves the others silently stale, and the cached path is not covered by the training tests.
-- **Fix:** one `body(idx, offset=0, cache=None)` with an optional cache, and one attention function
-  taking either a growing list or fixed buffers.
+- **Fix (done, differently):** one attention implementation per block (`Block._qkv`, `Block._finish`) with
+  three thin wrappers that differ only in the scores call and the cache form: `_fwd`, `cached`,
+  `cached_static`. On the model side one `_embed(idx, offset)` and one `_flat(x)` replace the position
+  and lnf-plus-refusal code that was copied three times.
+- **Deliberately not done:** collapsing the three `TinyLM` loops into one method with a mode flag. They
+  differ in position source, per-depth cache collection and output shape; a flag would be longer and
+  read worse than the three four-line loops. The duplication that could go stale silently is gone.
+- **Coverage added:** `tests/test_kv_cache.py::test_static_cache_matches_the_uncached_forward` pins the
+  fixed-buffer path, which had no test before this refactor touched it.
 - **If we skip it:** the next architecture change ships a model whose generation path disagrees with
   its training path.
 
@@ -251,10 +258,9 @@ Fixed in code, each verified by the test suite (199 pass, ruff clean):
 - **7** covered by the test above, which fails on the pre-fix code (0.0 row) and on the truncating
   code (fact deleted).
 
-Not fixed, still open: **10** (the three copies of the transformer body, a refactor across three
-verified paths rather than a bug). Finding **6** is fixed by `trainer/gpulock.py` and its test.
+All 17 findings are now closed: **6** by `trainer/gpulock.py`, **10** by the block/model merge above.
 
-Net effect of the fix pass: 16 of 17 findings fixed, -245 lines, 200 tests passing, ruff clean.
+Net effect of the fix pass: 17 of 17 findings fixed, -245 lines, 200 tests passing, ruff clean.
 
 ## Verdict
 

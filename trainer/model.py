@@ -120,13 +120,8 @@ class Block(nn.Module):
             self._aux = aux if self._aux is None else self._aux + aux
         return out
 
-    def cached(self, x, past=None):
-        """Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-
-        A cache makes each new token one position of work instead of re-running the whole prefix.
-        Cached steps take exactly one new position: with more, the causal mask inside the chunk
-        would have to be built by hand, and generation never needs that.
-        """
+    def _qkv(self, x):
+        """(q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied."""
         B, T, D = x.shape
         q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
         q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
@@ -134,19 +129,32 @@ class Block(nn.Module):
         v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
         if self.qk_norm:
             q, k = self.qn(q), self.kn(k)
+        return q, k, v
+
+    def _finish(self, x, y):
+        """Attention output (B, heads, T, hd) plus the block input -> the block output."""
+        B, T, D = x.shape
+        x = x + self._lin(y.transpose(1, 2).reshape(B, T, D), self.proj)
+        return x + self._mlp(self.ln2(x))
+
+    def cached(self, x, past=None):
+        """Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+
+        A cache makes each new token one position of work instead of re-running the whole prefix.
+        A cached step takes exactly one new position: with more, the causal mask inside the chunk
+        would have to be built by hand, and generation never needs that.
+        """
+        q, k, v = self._qkv(x)
         if past is None:
             y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         else:
-            if T != 1:
+            if x.shape[1] != 1:
                 raise ValueError("cached attention takes one new position at a time")
             k = torch.cat([past[0], k], dim=2)
             v = torch.cat([past[1], v], dim=2)
             # every cached key is at or before the new position, so no mask is needed
             y = F.scaled_dot_product_attention(q, k, v, is_causal=False)
-        y = y.transpose(1, 2).reshape(B, T, D)
-        x = x + self._lin(y, self.proj)
-        x = x + self._mlp(self.ln2(x))
-        return x, (k, v)
+        return self._finish(x, y), (k, v)
 
     def cached_static(self, x, kb, vb, offset):
         """Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
@@ -156,15 +164,9 @@ class Block(nn.Module):
         the whole generation. Measured on the shipped artifact: 9.37 ms per eager step against 1.02 ms
         per compiled step, and the compiled step needs these static shapes to be captured at all.
         """
-        B, T, D = x.shape
-        if T != 1:
+        if x.shape[1] != 1:
             raise ValueError("static cached attention takes one new position at a time")
-        q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
-        q = q.view(B, 1, self.heads, self.hd).transpose(1, 2)
-        k = k.view(B, 1, self.heads, self.hd).transpose(1, 2)
-        v = v.view(B, 1, self.heads, self.hd).transpose(1, 2)
-        if self.qk_norm:
-            q, k = self.qn(q), self.kn(k)
+        q, k, v = self._qkv(x)
         # offset may be an int or a 0-dim tensor. A tensor keeps torch from specializing the graph on
         # one position per value, which was re-capturing a CUDA graph per token.
         off = torch.as_tensor(offset, device=x.device).reshape(1)
@@ -172,24 +174,12 @@ class Block(nn.Module):
         vb.index_copy_(2, off, v)
         allow = torch.arange(kb.shape[2], device=x.device)[None, :] <= off
         y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow)
-        y = y.transpose(1, 2).reshape(B, 1, D)
-        x = x + self._lin(y, self.proj)
-        x = x + self._mlp(self.ln2(x))
-        return x
+        return self._finish(x, y)
 
     def _fwd(self, x):
-        B, T, D = x.shape
-        q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
-        q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
-        k = k.view(B, T, self.heads, self.hd).transpose(1, 2)
-        v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
-        if self.qk_norm:
-            q, k = self.qn(q), self.kn(k)
+        q, k, v = self._qkv(x)
         y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
-        y = y.transpose(1, 2).reshape(B, T, D)
-        x = x + self._lin(y, self.proj)
-        x = x + self._mlp(self.ln2(x))
-        return x
+        return self._finish(x, y)
 
 
 class TinyLM(nn.Module):
@@ -222,10 +212,14 @@ class TinyLM(nn.Module):
         if isinstance(m, (nn.Linear, nn.Embedding)):
             nn.init.normal_(m.weight, std=0.02)
 
+    def _embed(self, idx, offset=0):
+        """Token plus learned position, for training (offset 0) and generation (offset = past length)."""
+        pos = torch.arange(offset, offset + idx.shape[1], device=idx.device)
+        return self.emb(idx) + self.pos(pos)[None]
+
     def body(self, idx):
-        B, T = idx.shape
         self._aux = None  # one forward, one aux term: a stale value would double-count the router loss
-        x = self.emb(idx) + self.pos(torch.arange(T, device=idx.device))[None]
+        x = self._embed(idx)
         # depth sharing: fewer unique blocks applied more times. Compute is set by depth, parameters by
         # layers, so this is the only knob that moves params-per-quality at fixed FLOPs.
         for i in range(self.depth):
@@ -240,17 +234,21 @@ class TinyLM(nn.Module):
             return quantised() if quantised is not None else self.emb.weight
         return self.head.weight
 
+    def _flat(self, x):
+        """lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it."""
+        h = self.lnf(x)
+        if self.cfg.n_pages:
+            raise NotImplementedError("cached generation supports the flat head only")
+        return h
+
     def forward_cached(self, idx, past=None, offset=0):
         """One generation step with a KV cache. Returns (logits, per-depth cache for the next step)."""
-        x = self.emb(idx) + self.pos(torch.arange(offset, offset + idx.shape[1], device=idx.device))[None]
+        x = self._embed(idx, offset)
         new = []
         for i in range(self.depth):
             x, kv = self.blocks[i % self.cfg.layers].cached(x, None if past is None else past[i])
             new.append(kv)
-        h = self.lnf(x)
-        if self.cfg.n_pages:
-            raise NotImplementedError("cached generation supports the flat head only")
-        return F.linear(h, self.head_weights()), new
+        return F.linear(self._flat(x), self.head_weights()), new
 
     def new_cache(self, batch=1, ctx=None):
         """Fixed-size K/V buffers for `forward_cached_static`, one per depth step."""
@@ -266,14 +264,10 @@ class TinyLM(nn.Module):
 
     def forward_cached_static(self, idx, cache, offset):
         """One generation step into fixed buffers. Returns logits for the given positions."""
-        pos = torch.as_tensor(offset, device=idx.device) + torch.arange(idx.shape[1], device=idx.device)
-        x = self.emb(idx) + self.pos(pos)[None]
+        x = self._embed(idx, int(torch.as_tensor(offset).reshape(())))
         for i in range(self.depth):
             x = self.blocks[i % self.cfg.layers].cached_static(x, cache[i][0], cache[i][1], offset)
-        h = self.lnf(x)
-        if self.cfg.n_pages:
-            raise NotImplementedError("cached generation supports the flat head only")
-        return F.linear(h, self.head_weights())
+        return F.linear(self._flat(x), self.head_weights())
 
     def loss(self, out, targets):
         """The single loss path. Callers must not choose a loss for the head type themselves:

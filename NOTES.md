@@ -440,3 +440,6 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   CUDA run allocates; second trainer exits instead of halving both rates. OS lock, not a pid file, so a
   crash frees it. tests/test_gpulock.py starts two real trainers and asserts exactly one trains.
   -- next: #10 (three transformer-body copies) only when that code next changes.
+- 2026-11-22 audit #10 fixed: Block._qkv/_finish are the only attention/residual implementation;
+  Model._embed/_flat remove the triplicated position and head code. Static cache had NO test, so one was
+  added first and it pinned the path through the refactor. All 17 audit findings closed.

@@ -59,7 +59,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (442 lines, 40.1 KB)
+## NOTES.md (445 lines, 40.4 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -117,7 +117,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1028
   Two more attempted levers, both measured null  #:1049
 
-## docs/AUDIT.md (276 lines, 14.8 KB)
+## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
   What this repo does  #:5
   State at audit time  #:16
@@ -133,17 +133,17 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   8. A test that proves nothing  #:120
   9. A parameter no caller uses, which raises on the wrong input  #:129
   10. The transformer body is written three times  #:138
-  11. Three scripts measure the same thing  #:150
-  Nice to have  #:162
-  12. `IntLinear.step` fails with AttributeError if `backward` never ran  #:164
-  13. Two kernel return codes are ignored  #:174
-  14. Dead helper kept with a note saying it is meaningless  #:184
-  15. One device sync per accumulation chunk  #:193
-  16. A one-line alias with one caller  #:201
-  17. Two stale numbers in the docs  #:209
-  Status after the fix pass (2026-11-21)  #:224
-  Verdict  #:259
-  Not checked  #:271
+  11. Three scripts measure the same thing  #:157
+  Nice to have  #:169
+  12. `IntLinear.step` fails with AttributeError if `backward` never ran  #:171
+  13. Two kernel return codes are ignored  #:181
+  14. Dead helper kept with a note saying it is meaningless  #:191
+  15. One device sync per accumulation chunk  #:200
+  16. A one-line alias with one caller  #:208
+  17. Two stale numbers in the docs  #:216
+  Status after the fix pass (2026-11-21)  #:231
+  Verdict  #:265
+  Not checked  #:277
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.6 KB)
   (history; outline omitted - grep the file if you need it)
