@@ -492,3 +492,6 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - CORRECTION: the archived 1.4596 is a 16-batch (65k token) sample with 95% half-width 0.05, so it
   could not resolve the 4-bit embedding cost; 2.1M tokens gives 1.5042. Quote the protocol with the
   number from now on.
+- CORRECTION to the line above: 1.4596 / 1.4715 are 16-batch (65k token) samples. At 2.1M held-out
+  tokens the shipped file is 1.5042 (ppl 4.501, BPB 0.5157) and q4 is 1.5169 (0.5200), paired
+  +0.0127. Use these when a loss is quoted.

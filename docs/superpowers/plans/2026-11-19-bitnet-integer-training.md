@@ -50,7 +50,7 @@ Co-residency measured +0.5%, so the 18.6 figure was retired as a hardware ceilin
 |---|---|
 | reference config | vocab 8192, ctx 512, d 512, L 8, heads 8, ffn 2048, tied = **29,639,680 params** |
 | reference run | val **1.4888** (ppl 4.43) at step 94,000 on 387M TinyStories tokens, ~9,500 tok/s, 2.08 GB, ~12 h |
-| shipped artifact | `model_ref_codes.npz`, **8.86 MiB**, as-trained ternary weights + int8 activations, **val 1.4596** |
+| shipped artifact | `model_ref_codes.npz`, **8.86 MiB**, as-trained ternary weights + int8 activations, **val 1.5042** (2.1M held-out tokens; 1.4596 was the 16-batch sample) |
 | 4-bit embedding variant | 6.82 MiB, val 1.4715, rejected on coherence (distinct-3 0.872, 5-gram loops) |
 | compression floor | ternary entropy 1.583 bits/param = 5.5 MB, so entropy coding of ternary is dead |
 

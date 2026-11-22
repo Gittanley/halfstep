@@ -192,7 +192,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (223 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (225 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:25
   def _layer_state(layer)  #:28  
   def _has_ternary(layer)  #:43  
@@ -204,7 +204,7 @@ that needs the body.
   def _verify_torch(path, model)  #:128  Max abs deviation per parameter against the live masters, in state-dict order.
   def _size(path)  #:134  
   def save_compressed(model, path, emb_bits=8)  #:138  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def load_compressed(path, into)  #:194  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+  def load_compressed(path, into)  #:196  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13

@@ -59,13 +59,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (494 lines, 44.7 KB)
+## NOTES.md (497 lines, 45.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1317 lines, 73.0 KB)
+## docs/MEASURED.md (1319 lines, 73.4 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -75,61 +75,61 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   4. Configuration surface: exhausted  #:81
   5. Training VRAM (`bench/ckpt_vram.py`)  #:104
   6. Compression, measured as loss rather than as weight error (`bench/quant_eval_ref.py`)  #:119
-  7. Quality screens on the torch ladder  #:152
-  8. Method and capacity screens on smaller standard corpora  #:169
-  9. Bit-width frontier, host tax, and generation  #:230
-  Local iteration speed, measured  #:267
-  Is it a transformer LM, and is the attention actually used?  #:299
-  10. Process rules this session added  #:321
-  11. Not measured, and open  #:331
-  12. Post-ladder method results  #:356
-  Optimisers  #:361
-  Weight reuse in depth (ModelCfg.depth)  #:378
-  Does shrinking the model save total time? Yes  #:385
-  Bit-width frontier (T1.1)  #:400
-  Depth sharing across horizons  #:405
-  Tokenizer vocabulary  #:411
-  Near-duplicate rate  #:437
-  Compressing the tables (the tied embedding is 66% of the file)  #:454
-  The quantiser grid bug and what it invalidated  #:472
-  Other arms measured this segment  #:488
-  Evaluation suite (`bench/eval_suite.py`)  #:497
-  Depth sharing under the integer path: 1.29x faster and 171 MiB smaller  #:534
-  Two-GPU data parallelism (verified on CPU, not yet on two T4s)  #:565
-  Depth sharing at reference scale (TinyStories)  #:579
-  KV cache for generation: correct, and no speedup on this hardware  #:597
-  Attempts to make cached decoding faster: unstable, not a lever  #:622
-  Integer GEMM at the step's real shapes (CUDA transformer, stage A)  #:649
-  Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:689
-  Integer training step, wired (CUDA transformer, stage C)  #:719
-  The integer quantiser and the tied head (stage C, continued)  #:753
-  int8 head GEMM: the 20 ms becomes worth taking  #:787
-  Attention is already causal, and the integer pipe cannot help it  #:818
-  Batch 32 with gradient checkpointing: 16,527 tok/s  #:833
-  A packing bug that only gradient checkpointing exposed  #:854
-  The wide batch costs quality per token (it buys throughput per second)  #:862
-  Equal wall clock: the wide batch wins  #:882
-  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:899
-  Where the integer step's time actually goes (batch 32, checkpointing)  #:933
-  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:953
-  The forward GEMM tile is at its optimum; the shape is what costs  #:966
-  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:987
-  SwiGLU under the integer path costs throughput  #:1012
-  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1028
-  Two more attempted levers, both measured null  #:1049
-  The tensor-core question (T4 only, gated by one probe)  #:1061
-  Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1085
-  Where the depth capacity lives: the FFN, not the attention  #:1106
-  Ternary error feedback: a null at the only resolution that was affordable  #:1127
-  Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1136
-  The combo config: 4 blocks, one shared attention  #:1175
-  Static-scale epilogue: nothing to win (idea E, closed)  #:1192
-  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1211
-  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1228
-  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1240
-  Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1262
-  Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1279
-  Artifact metrics in bits per byte (and a correction to the archived loss)  #:1297
+  7. Quality screens on the torch ladder  #:154
+  8. Method and capacity screens on smaller standard corpora  #:171
+  9. Bit-width frontier, host tax, and generation  #:232
+  Local iteration speed, measured  #:269
+  Is it a transformer LM, and is the attention actually used?  #:301
+  10. Process rules this session added  #:323
+  11. Not measured, and open  #:333
+  12. Post-ladder method results  #:358
+  Optimisers  #:363
+  Weight reuse in depth (ModelCfg.depth)  #:380
+  Does shrinking the model save total time? Yes  #:387
+  Bit-width frontier (T1.1)  #:402
+  Depth sharing across horizons  #:407
+  Tokenizer vocabulary  #:413
+  Near-duplicate rate  #:439
+  Compressing the tables (the tied embedding is 66% of the file)  #:456
+  The quantiser grid bug and what it invalidated  #:474
+  Other arms measured this segment  #:490
+  Evaluation suite (`bench/eval_suite.py`)  #:499
+  Depth sharing under the integer path: 1.29x faster and 171 MiB smaller  #:536
+  Two-GPU data parallelism (verified on CPU, not yet on two T4s)  #:567
+  Depth sharing at reference scale (TinyStories)  #:581
+  KV cache for generation: correct, and no speedup on this hardware  #:599
+  Attempts to make cached decoding faster: unstable, not a lever  #:624
+  Integer GEMM at the step's real shapes (CUDA transformer, stage A)  #:651
+  Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:691
+  Integer training step, wired (CUDA transformer, stage C)  #:721
+  The integer quantiser and the tied head (stage C, continued)  #:755
+  int8 head GEMM: the 20 ms becomes worth taking  #:789
+  Attention is already causal, and the integer pipe cannot help it  #:820
+  Batch 32 with gradient checkpointing: 16,527 tok/s  #:835
+  A packing bug that only gradient checkpointing exposed  #:856
+  The wide batch costs quality per token (it buys throughput per second)  #:864
+  Equal wall clock: the wide batch wins  #:884
+  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:901
+  Where the integer step's time actually goes (batch 32, checkpointing)  #:935
+  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:955
+  The forward GEMM tile is at its optimum; the shape is what costs  #:968
+  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:989
+  SwiGLU under the integer path costs throughput  #:1014
+  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1030
+  Two more attempted levers, both measured null  #:1051
+  The tensor-core question (T4 only, gated by one probe)  #:1063
+  Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1087
+  Where the depth capacity lives: the FFN, not the attention  #:1108
+  Ternary error feedback: a null at the only resolution that was affordable  #:1129
+  Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1138
+  The combo config: 4 blocks, one shared attention  #:1177
+  Static-scale epilogue: nothing to win (idea E, closed)  #:1194
+  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1213
+  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1230
+  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1242
+  Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1264
+  Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1281
+  Artifact metrics in bits per byte (and a correction to the archived loss)  #:1299
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -159,7 +159,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Verdict  #:265
   Not checked  #:277
 
-## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.6 KB)
+## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)
 
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)

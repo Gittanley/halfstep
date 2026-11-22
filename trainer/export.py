@@ -144,6 +144,8 @@ def save_compressed(model, path, emb_bits=8):
     The tied embedding is the largest object in the file (66% of it), so it is stored as integer codes
     with one scale per row. Measured on the reference model, post-hoc and without retraining:
     int8 1.4595 -> 1.4596 (9.09 MB), 4 bits -> 1.4723 (7.09 MB), 3 bits -> 1.5356, 2 bits -> 4.3606.
+    Those were 16-batch samples (65k tokens); at 2.1M tokens the ratios hold and the absolute loss is
+    1.5042 against 1.5169, paired +0.0127 (bench/artifact_bpb.py).
     The knee is 4 bits; `emb_bits` defaults to 8 because a shipped model should not silently lose 0.013
     nats. The positional table also goes to int8, which measured 0.0000 nats.
     """

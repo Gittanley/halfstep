@@ -143,8 +143,10 @@ Repair attempt (`bench/repair_masters.py`): best global gain on the masters, alp
 2.2853 against 1.4595 for the codes. Per-row normalisation is worse (7.6362). There is nothing to repair
 toward - the codes are the model.
 
-Shipped artifact `model_ref_codes.npz`: **8.86 MiB** at val 1.4596, and `model_ref_codes_q4.npz`: **6.82 MiB**
-at val 1.4715. Both store the embedding with one scale per row and the positional table at int8. Earlier
+Shipped artifact `model_ref_codes.npz`: **8.86 MiB**, and `model_ref_codes_q4.npz`: **6.82 MiB**.
+The `val` column below is the 16-batch eval set (65k tokens, +-0.05 half-width); the canonical
+2.1M-token numbers are **1.5042** and **1.5169** with **BPB 0.5157** and **0.5200** - see
+"Artifact metrics in bits per byte" at the end of this file. Both store the embedding with one scale per row and the positional table at int8. Earlier
 files stored the whole embedding at fp16, which is where the old 12.68 MiB figure came from; the tied embedding
 is 8.4 MB of that and must stay fp16; that is also why the 5.86 MB whole-model ternary figure was never a
 working model.
@@ -1176,7 +1178,7 @@ holds it.
 
 | arm | params | block params | artifact |
 |---|---:|---:|---:|
-| base (shipped) | 29,639,680 | 25,182,208 | 8.86 MiB @ 1.4596 |
+| base (shipped) | 29,639,680 | 25,182,208 | 8.86 MiB @ 1.5042 (2.1M tokens) |
 | loop4 | 17,048,576 (-42.5%) | 12,591,104 | ~6.6 MiB projected |
 | **combo** (loop4 + `share_attn`) | **13,902,848 (-53.1%)** | 9,445,376 | **5.81 MiB** emb8, 3.72 MiB emb4 |
 | combo_rot (+ RMSNorm + rotation) | 14,422,528 (-51.3%) | 9,441,280 | same |

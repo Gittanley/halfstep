@@ -32,7 +32,7 @@ inside it. That single line decides the architecture.
 - **Storage:** 1B ternary = 250 MB of codes + scales, ~300 MB artifact **(est)**. That is the whole
   point of a BitNet-alike and it holds at any scale.
 - **Quality:** (lit) BitNet b1.58 trains 700M-3.9B at fp16/bf16-equivalent quality; **(measured here)**
-  ternary at 29M cost +0.0096 nats and the shipped artifact is ternary at val 1.4596. No red flag at
+  ternary at 29M cost +0.0096 nats and the shipped artifact is ternary at val 1.5042. No red flag at
   1B, and none of the 4-bit embedding style damage applies to weights.
 - **Training compute does not shrink.** BitNet's own recipe trains with fp16/bf16 matmuls and
   straight-through estimation; the ternary kernels are an *inference* story. On T4 that means fp16
