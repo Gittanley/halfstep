@@ -545,8 +545,21 @@ timed steps, median of 3 repeats:
 | base | 8 | 29,639,680 | 358.9 | 11,413 | 992 |
 | loop4 | 4 (applied twice) | 17,048,576 | **278.6** | **14,703** | **821** |
 
-So loop4 is 1.29x the throughput, -42.5% parameters and -171 MiB against a measured quality cost of
-+0.0191 nats at reference scale. The 11.3 h local loop4 epoch estimate predates this measurement; at
+Batch sweep on the same harness, loop4 with `--int --ckpt`, 3 warmup plus 20 timed steps, median of 3:
+
+| batch | ms/step | tok/s | peak MiB |
+|---:|---:|---:|---:|
+| 8 | 278.6 | 14,703 | 821 |
+| 16 | 573.5 | 14,284 | 1,416 |
+| 24 | 810.6 | 15,159 | 2,006 |
+| 32 | 1,058.0 | 15,486 | 2,599 |
+| 48 | 2,281.3 | 10,773 | 3,783 (thrashing) |
+
+So loop4 is 1.29x the throughput at batch 8, -42.5% parameters and -171 MiB, against a measured quality
+cost of +0.0191 nats at reference scale. The 1.29x is batch-8-specific: the plain 8-block model at batch
+32 reaches 16,527 tok/s (2,761 MiB), so at large batch loop4 is 6% slower while still 162 MiB smaller and
+0.0191 nats cheaper in quality. Its advantage is the per-step weight work (packing, quantising) that the
+shared blocks remove, and that cost amortises away as the batch grows. The 11.3 h local loop4 epoch estimate predates this measurement; at
 14,703 tok/s a 385M-token epoch is 7.3 h locally.
 
 ## Two-GPU data parallelism (verified on CPU, not yet on two T4s)

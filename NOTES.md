@@ -433,3 +433,6 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   358.9 ms / 11,413 tok/s / 992 MiB vs loop4 17.05M 278.6 ms / 14,703 tok/s / 821 MiB = 1.29x,
   -171 MiB, -42.5% params, quality +0.0191 nats. One epoch at this rate is 7.3 h, not 11.3 h.
   -- next: the shipping decision is a loop4 retrain; the rate argument for it just got stronger.
+- 2026-11-22 loop4 batch sweep (int+ckpt): 8 14,703 | 16 14,284 | 24 15,159 | 32 15,486 / 2,599 MiB |
+  48 thrashes 10,773. Plain 8-block at batch 32 is still the throughput best (16,527 / 2,761 MiB), so
+  loop4's 1.29x is a batch-8 effect. -- pick loop4 for per-GPU batch 8 (Kaggle default) and for VRAM.

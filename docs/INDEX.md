@@ -59,12 +59,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (435 lines, 39.4 KB)
+## NOTES.md (438 lines, 39.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
 
-## docs/MEASURED.md (1046 lines, 56.8 KB)
+## docs/MEASURED.md (1059 lines, 57.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -94,28 +94,28 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Other arms measured this segment  #:488
   Evaluation suite (`bench/eval_suite.py`)  #:497
   Depth sharing under the integer path: 1.29x faster and 171 MiB smaller  #:534
-  Two-GPU data parallelism (verified on CPU, not yet on two T4s)  #:552
-  Depth sharing at reference scale (TinyStories)  #:566
-  KV cache for generation: correct, and no speedup on this hardware  #:584
-  Attempts to make cached decoding faster: unstable, not a lever  #:609
-  Integer GEMM at the step's real shapes (CUDA transformer, stage A)  #:636
-  Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:676
-  Integer training step, wired (CUDA transformer, stage C)  #:706
-  The integer quantiser and the tied head (stage C, continued)  #:740
-  int8 head GEMM: the 20 ms becomes worth taking  #:774
-  Attention is already causal, and the integer pipe cannot help it  #:805
-  Batch 32 with gradient checkpointing: 16,527 tok/s  #:820
-  A packing bug that only gradient checkpointing exposed  #:841
-  The wide batch costs quality per token (it buys throughput per second)  #:849
-  Equal wall clock: the wide batch wins  #:869
-  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:886
-  Where the integer step's time actually goes (batch 32, checkpointing)  #:920
-  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:940
-  The forward GEMM tile is at its optimum; the shape is what costs  #:953
-  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:974
-  SwiGLU under the integer path costs throughput  #:999
-  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1015
-  Two more attempted levers, both measured null  #:1036
+  Two-GPU data parallelism (verified on CPU, not yet on two T4s)  #:565
+  Depth sharing at reference scale (TinyStories)  #:579
+  KV cache for generation: correct, and no speedup on this hardware  #:597
+  Attempts to make cached decoding faster: unstable, not a lever  #:622
+  Integer GEMM at the step's real shapes (CUDA transformer, stage A)  #:649
+  Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:689
+  Integer training step, wired (CUDA transformer, stage C)  #:719
+  The integer quantiser and the tied head (stage C, continued)  #:753
+  int8 head GEMM: the 20 ms becomes worth taking  #:787
+  Attention is already causal, and the integer pipe cannot help it  #:818
+  Batch 32 with gradient checkpointing: 16,527 tok/s  #:833
+  A packing bug that only gradient checkpointing exposed  #:854
+  The wide batch costs quality per token (it buys throughput per second)  #:862
+  Equal wall clock: the wide batch wins  #:882
+  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:899
+  Where the integer step's time actually goes (batch 32, checkpointing)  #:933
+  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:953
+  The forward GEMM tile is at its optimum; the shape is what costs  #:966
+  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:987
+  SwiGLU under the integer path costs throughput  #:1012
+  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1028
+  Two more attempted levers, both measured null  #:1049
 
 ## docs/AUDIT.md (273 lines, 14.5 KB)
   Repo audit  #:1
