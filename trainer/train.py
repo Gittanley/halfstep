@@ -21,7 +21,7 @@ import time
 
 import torch
 
-from trainer import determinism
+from trainer import determinism, gpulock
 from trainer.configs import get
 from trainer.data import Shards
 from trainer.eval import eval_loss, heldout_batches
@@ -216,6 +216,9 @@ def main(argv=None):
         determinism.enable()
 
     cuda = args.device is None and torch.cuda.is_available()
+    if cuda and os.environ.get("WORLD_SIZE", "1") == "1":
+        # one GPU job per machine; worker processes inherit the parent's lock by staying alive under it
+        gpulock.hold()
     rank, world, local = _init_dist(args.gpus, cuda, argv)
     rung = get(args.rung)
     dev = _device(args, world, local)

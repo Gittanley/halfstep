@@ -206,6 +206,11 @@ that needs the body.
   def save_compressed(model, path, emb_bits=8)  #:134  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
   def load_compressed(path, into)  #:179  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
+# trainer/gpulock.py (43 lines) -- One GPU job per machine.
+  LOCK = ...  #:13
+  _HELD = ...  #:14
+  def hold()  #:17  Take the machine's GPU lock. The handle is kept in this module so the caller need not hold it.
+
 # trainer/head_factor.py (108 lines) -- trainer/head_factor.py -- three "vocabulary pages" as a two-level softmax.
   @dataclass(frozen=True) class Pages  #:28  
     def __post_init__(self)  #:34  
@@ -424,7 +429,7 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (271 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (274 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:34  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
@@ -931,6 +936,11 @@ that needs the body.
   def test_dx_runs_near_the_forward_rate(output)  #:31  
   def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:37  
   def test_no_register_spill()  #:46  
+
+# tests/test_gpulock.py (49 lines)
+  def _release()  #:11  
+  def test_second_hold_is_refused_and_released_on_close()  #:16  
+  def test_two_trainer_processes_cannot_share_the_gpu()  #:27  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14

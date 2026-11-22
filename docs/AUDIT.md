@@ -99,8 +99,11 @@ repo root
 - **Problem:** concrete case - start `bench/method_screen` while `trainer.train` is running and both
   print a `tok/s` figure 2-3x too low, with no warning. The project's own notes record this happening
   (trap 23); the code does not.
-- **Fix:** at startup, if `torch.cuda.memory_allocated() > 500 MB` or a lock file exists, print a
-  warning and require a flag to continue. Five lines.
+- **Fix (done):** `trainer/gpulock.py` takes an exclusive OS file lock (`.gpu.lock`) before a CUDA run
+  allocates anything and holds it for the process lifetime; a second trainer exits with
+  "another GPU job holds .gpu.lock". An OS lock is used instead of a pid file so a crash releases it.
+- **Not covered:** `bench/*` still runs unguarded, and the worker processes of `--gpus 2` are guarded
+  only through their parent.
 - **If we skip it:** an invalid speed number looks exactly like a valid one.
 
 ### 7. The two bugs above have no test
@@ -248,10 +251,10 @@ Fixed in code, each verified by the test suite (199 pass, ruff clean):
 - **7** covered by the test above, which fails on the pre-fix code (0.0 row) and on the truncating
   code (fact deleted).
 
-Not fixed, still open: **6** (no guard against two GPU jobs) and **10** (the three copies of the
-transformer body, a refactor across three verified paths rather than a bug).
+Not fixed, still open: **10** (the three copies of the transformer body, a refactor across three
+verified paths rather than a bug). Finding **6** is fixed by `trainer/gpulock.py` and its test.
 
-Net effect of the fix pass: 15 of 17 findings fixed, -245 lines, 200 tests passing, ruff clean.
+Net effect of the fix pass: 16 of 17 findings fixed, -245 lines, 200 tests passing, ruff clean.
 
 ## Verdict
 

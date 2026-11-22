@@ -17,3 +17,6 @@ __pycache__/
 kaggle/out/
 kaggle/probe_out/
 _tmp/
+
+# one-GPU-job lock (created at runtime)
+.gpu.lock

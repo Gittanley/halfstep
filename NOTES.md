@@ -436,3 +436,7 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - 2026-11-22 loop4 batch sweep (int+ckpt): 8 14,703 | 16 14,284 | 24 15,159 | 32 15,486 / 2,599 MiB |
   48 thrashes 10,773. Plain 8-block at batch 32 is still the throughput best (16,527 / 2,761 MiB), so
   loop4's 1.29x is a batch-8 effect. -- pick loop4 for per-GPU batch 8 (Kaggle default) and for VRAM.
+- 2026-11-22 audit #6 fixed: trainer/gpulock.py holds an exclusive OS file lock (.gpu.lock) before a
+  CUDA run allocates; second trainer exits instead of halving both rates. OS lock, not a pid file, so a
+  crash frees it. tests/test_gpulock.py starts two real trainers and asserts exactly one trains.
+  -- next: #10 (three transformer-body copies) only when that code next changes.
