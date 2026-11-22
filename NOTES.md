@@ -495,3 +495,12 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - CORRECTION to the line above: 1.4596 / 1.4715 are 16-batch (65k token) samples. At 2.1M held-out
   tokens the shipped file is 1.5042 (ppl 4.501, BPB 0.5157) and q4 is 1.5169 (0.5200), paired
   +0.0127. Use these when a loss is quoted.
+- SCOPE EXTENDED: ultimate artifact = English general purpose, scored on intelligence benchmarks.
+  1 nat = 0.3428 BPB here (0.237621 tok/byte). Anchors: our 29.6M/385M = 0.5157 BPB;
+  Kybern 58.9M/1.55B = 0.438 BPB (2000 held-out stories); pocket-chinchilla fit alpha 0.29 beta 0.35,
+  E not identified. Projection with E=0.35 BPB: 100M/2B 0.455, 300M/7.5B 0.422, 1B/25B 0.399.
+- MoE verdict for the artifact: MoE buys intelligence/FLOP, not intelligence/byte (artifact bytes track
+  TOTAL params at 2.5 bits/param); torch MoE measured 3.6-12x cost per active FLOP, 839 tok/s at 96.8M,
+  4,045 MiB. Ship dense; MoE waits on the grouped-GEMM kernel.
+- Plan Tier 6 written (benchmark harness first, then FineWeb-Edu 300M dense with RoPE, gate = 3-point
+  scaling arm on the real corpus).
