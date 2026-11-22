@@ -1129,20 +1129,21 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tools/kaggle_drive.py (176 lines)
-  ROOT = ...  #:22
-  KAG = ...  #:23
-  CODE_FILES = ...  #:24
-  KERNEL_SLUG = ...  #:25
-  def kag(args, check=True)  #:28  
+# tools/kaggle_drive.py (211 lines)
+  ROOT = ...  #:23
+  KAG = ...  #:24
+  CODE_FILES = ...  #:25
+  KERNEL_SLUG = ...  #:26
+  def kag(args, check=True)  #:29  
   def username()  #:37  
-  def auth(_args)  #:49  
-  def stage_dataset(dest, dataset_id, title)  #:58  
-  def upload(args)  #:64  
-  def push(args)  #:97  
-  def status(_args)  #:120  
-  def fetch(args)  #:125  
-  def main()  #:134  
+  def auth(_args)  #:51  
+  def stage_dataset(dest, dataset_id, title)  #:60  
+  def _bump(path, msg)  #:73  
+  def upload(args)  #:86  
+  def push(args)  #:114  
+  def status(_args)  #:148  
+  def fetch(args)  #:153  
+  def main()  #:162  
 
 # tools/kaggle_dry.py (71 lines)
   ROOT = ...  #:15

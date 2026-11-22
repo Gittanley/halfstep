@@ -11,6 +11,7 @@ Why a script and not notebooks: `kernels push` runs the script head to bottom wi
 datasets, so a session is one command and its stdout is retrievable. The 9-hour session cap is handled
 by --save-every plus --until: each session trains a slice, saves, and the next one resumes from it.
 """
+
 import argparse
 import json
 import pathlib
@@ -21,13 +22,12 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KAG = [sys.executable, "-m", "kaggle"]
-CODE_FILES = ["trainer"]          # the training package; everything else is not needed to train
+CODE_FILES = ["trainer"]  # the training package; everything else is not needed to train
 KERNEL_SLUG = "floatops-tinystories-qat"
 
 
 def kag(args, check=True):
-    out = subprocess.run(KAG + args, capture_output=True, text=True, cwd=str(ROOT),
-                         check=False)
+    out = subprocess.run(KAG + args, capture_output=True, text=True, cwd=str(ROOT), check=False)
     if check and out.returncode != 0:
         print(out.stdout + out.stderr)
         raise SystemExit("kaggle %s failed (rc=%d)" % (args[0], out.returncode))
@@ -41,9 +41,11 @@ def username():
             name = line.split(":", 1)[1].strip()
             if name and not name.startswith("*"):
                 return name
-    raise SystemExit("no Kaggle credentials. Create a token at kaggle.com -> Account -> Settings ->\n"
-                     "Create New API Token, then put the downloaded kaggle.json at\n"
-                     "  %s\nNothing else is needed." % (pathlib.Path.home() / ".kaggle" / "kaggle.json"))
+    raise SystemExit(
+        "no Kaggle credentials. Create a token at kaggle.com -> Account -> Settings ->\n"
+        "Create New API Token, then put the downloaded kaggle.json at\n"
+        "  %s\nNothing else is needed." % (pathlib.Path.home() / ".kaggle" / "kaggle.json")
+    )
 
 
 def auth(_args):
@@ -56,9 +58,29 @@ def auth(_args):
 
 
 def stage_dataset(dest, dataset_id, title):
-    (dest / "dataset-metadata.json").write_text(json.dumps({
-        "title": title, "id": dataset_id, "licenses": [{"name": "CC0-1.0"}],
-    }, indent=2))
+    (dest / "dataset-metadata.json").write_text(
+        json.dumps(
+            {
+                "title": title,
+                "id": dataset_id,
+                "licenses": [{"name": "CC0-1.0"}],
+            },
+            indent=2,
+        )
+    )
+
+
+def _bump(path, msg):
+    """Create the dataset, or version it if it exists. A failed version used to print success and leave
+    the kernel building against a stale bundle, which cost two queued Kaggle sessions."""
+    first = kag(["datasets", "create", "-p", str(path), "--dir-mode", "zip"], check=False)
+    if first.returncode == 0:
+        return
+    r = kag(["datasets", "version", "-p", str(path), "--dir-mode", "zip", "-m", msg], check=False)
+    if r.returncode != 0:
+        tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-6:]
+        raise SystemExit("dataset version failed: " + " | ".join(tail))
+    print("version uploaded; poll: kaggle datasets status <id>", flush=True)
 
 
 def upload(args):
@@ -70,13 +92,10 @@ def upload(args):
         for name in CODE_FILES:
             src = ROOT / name
             if src.is_dir():
-                shutil.copytree(src, code / name,
-                                ignore=shutil.ignore_patterns("__pycache__", "*.dll", "*.pyc"))
+                shutil.copytree(src, code / name, ignore=shutil.ignore_patterns("__pycache__", "*.dll", "*.pyc"))
         stage_dataset(code, "%s/floatops-code" % user, "floatops code")
         print("uploading code (%d files)..." % sum(1 for _ in code.rglob("*.py")))
-        first = kag(["datasets", "create", "-p", str(code), "--dir-mode", "zip"], check=False)
-        if first.returncode != 0:
-            kag(["datasets", "version", "-p", str(code), "--dir-mode", "zip", "-m", "update"])
+        _bump(code, "update")
 
         if args.code_only:
             print("code dataset uploaded; shards untouched")
@@ -88,9 +107,7 @@ def upload(args):
             shutil.copy2(f, data / f.name)
         stage_dataset(data, "%s/tinystories-shards" % user, "tinystories shards uint16")
         print("uploading shards (%.0f MB)..." % (sum(f.stat().st_size for f in data.iterdir()) / 1e6))
-        first = kag(["datasets", "create", "-p", str(data), "--dir-mode", "zip"], check=False)
-        if first.returncode != 0:
-            kag(["datasets", "version", "-p", str(data), "--dir-mode", "zip", "-m", "update"])
+        _bump(data, "update")
     print("datasets ready")
 
 
@@ -103,13 +120,24 @@ def push(args):
         meta = json.loads((kdir / "kernel-metadata.json").read_text().replace("__USER__", user))
         meta["id"] = "%s/%s" % (user, KERNEL_SLUG)
         (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
-        cfg = {"rung": args.rung, "steps": args.steps, "qat": args.qat,
-               "log_every": args.log_every, "save_every": args.save_every,
-               "eval_every": args.eval_every, "until": args.until, "resume": args.resume,
-               "deterministic": args.deterministic, "export": args.export,
-               "int": args.int, "batch": args.batch, "act_ckpt": args.act_ckpt,
-               "gpus": args.gpus,
-               "layers": args.layers, "depth": args.depth}
+        cfg = {
+            "rung": args.rung,
+            "steps": args.steps,
+            "qat": args.qat,
+            "log_every": args.log_every,
+            "save_every": args.save_every,
+            "eval_every": args.eval_every,
+            "until": args.until,
+            "resume": args.resume,
+            "deterministic": args.deterministic,
+            "export": args.export,
+            "int": args.int,
+            "batch": args.batch,
+            "act_ckpt": args.act_ckpt,
+            "gpus": args.gpus,
+            "layers": args.layers,
+            "depth": args.depth,
+        }
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
         out = kag(["kernels", "push", "-p", str(kdir)])
@@ -151,16 +179,23 @@ def main():
     pu.add_argument("--eval-every", type=int, default=0)
     pu.add_argument("--valid-dataset", default=None, help="extra dataset id holding the valid shards")
     pu.add_argument("--resume", action="store_true", help="resume from an attached /kaggle/input/resume")
-    pu.add_argument("--export", default="fp16", choices=("fp16", "fp32", "ternary", "none"),
-                    help="weights to export for fetching (default fp16, ~60 MB instead of 355 MB)")
+    pu.add_argument(
+        "--export",
+        default="fp16",
+        choices=("fp16", "fp32", "ternary", "none"),
+        help="weights to export for fetching (default fp16, ~60 MB instead of 355 MB)",
+    )
     pu.add_argument("--int", action="store_true", help="integer GEMM/dW/int8 head (needs nvcc in session)")
     pu.add_argument("--gpus", type=int, default=1, help="processes to launch (2 on a dual-T4 box)")
     pu.add_argument("--batch", type=int, default=0, help="batch size (0 = rung default)")
     pu.add_argument("--act-ckpt", action="store_true", help="gradient checkpointing")
     pu.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung default)")
     pu.add_argument("--depth", type=int, default=0, help="block applications (0 = layers)")
-    pu.add_argument("--deterministic", action="store_true",
-                    help="keep deterministic kernels (slow on Pascal; measured to stall a 200-step run)")
+    pu.add_argument(
+        "--deterministic",
+        action="store_true",
+        help="keep deterministic kernels (slow on Pascal; measured to stall a 200-step run)",
+    )
     pu.set_defaults(fn=push)
 
     sub.add_parser("status").set_defaults(fn=status)
