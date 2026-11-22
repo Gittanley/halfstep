@@ -1293,3 +1293,25 @@ The ternary dp4a path reaches 4.6 T-MAC/s on the same shapes locally, so this na
 is ~6x slower than dp4a. Verdict: the hardware can do it, but taking it needs cutlass-grade pipelining
 (cp.async multi-stage, warp specialisation) - weeks, not a session. The 300M plan cannot assume tensor
 cores until such a kernel exists.
+
+## Artifact metrics in bits per byte (and a correction to the archived loss)
+
+`bench/artifact_bpb.py` scores a shipped artifact on held-out shards and converts the loss to bits per
+byte of the original text. The conversion needs a measured tokens/byte on the same corpus, not an
+assumed one: `data/shards_valid` holds 3,101,936 tokens cut from the 13,054,131 bytes of
+`data/tinystories/TinyStories-valid-clean.txt`, so 0.237621 tokens/byte, 4.208 bytes/token.
+
+Protocol: 512 held-out batches x 8 x 512 = 2,097,152 tokens = 8.8 MB of text, batch-level bootstrap
+half-width 0.0053 nats, paired difference against the first file.
+
+| file | MiB | params | artifact bits/param | nats/token | ppl | bits/token | **BPB** | paired vs int8 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `model_ref_codes.npz` | 8.86 | 29,639,680 | 2.507 | 1.5042 | 4.501 | 2.1701 | **0.5157** | - |
+| `model_ref_codes_q4.npz` | 6.82 | 29,639,680 | 1.931 | 1.5169 | 4.558 | 2.1885 | **0.5200** | +0.0127 (se 0.0001) |
+
+**Correction:** the archived val 1.4596 (and 1.4715 for q4) is reproducible but comes from the standard
+16-batch eval set = 65,536 tokens, whose 95% half-width is 0.05 nats. That is 10x wider than the
+6.82-MiB-vs-8.86-MiB difference it was used to justify, so it could not have resolved the 4-bit
+embedding cost; the effect is real at 32x more tokens (+0.0127 paired). Absolute loss on this held-out
+set is 1.5042, not 1.4596. The earlier conclusion does not change (the coherence test already showed
+4-bit damage), but 1.4596 should be quoted as "16-batch sample" or replaced by 1.5042.

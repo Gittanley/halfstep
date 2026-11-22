@@ -472,6 +472,13 @@ that needs the body.
   def quantise(e, k, m)  #:33  
   def main(args)  #:43  
 
+# bench/artifact_bpb.py (80 lines)
+  TEXT = ...  #:22
+  FIRST = ...  #:23
+  def tokens_per_byte(shard_dir="data/shards_valid", text=TEXT)  #:26  
+  def score(path, batches, tpb)  #:33  
+  def main(argv)  #:60  
+
 # bench/batch_sweep.py (100 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30

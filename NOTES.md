@@ -486,3 +486,9 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   so the trunk is pulled by the harder objective. Rejected; flag default-off, export drops mtp.*.
 - Tensor-core probe on a real T4: naive mma.m8n8k16 kernel verifies but gets 0.73 T-MAC/s = 1.1% of
   the 65 T-MAC/s peak, ~6x SLOWER than the dp4a path (4.6). Gate failed; needs cutlass-grade pipelining.
+- Artifact metrics in BPB (bench/artifact_bpb.py): 0.237621 tokens/byte measured on shards_valid vs
+  TinyStories-valid-clean.txt. 2,097,152-token eval: int8 emb 8.86 MiB 1.5042 nats 2.1701 bits/tok
+  BPB 0.5157 | q4 6.82 MiB 1.5169 / 2.1885 / 0.5200, paired +0.0127 (se 0.0001).
+- CORRECTION: the archived 1.4596 is a 16-batch (65k token) sample with 95% half-width 0.05, so it
+  could not resolve the 4-bit embedding cost; 2.1M tokens gives 1.5042. Quote the protocol with the
+  number from now on.
