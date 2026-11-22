@@ -429,3 +429,7 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   (3) a failed nvcc build silently dropped --int and trained in fp32 for the whole session.
   Rule: the kernel must abort on a failed int build, and print the FIRST nvcc lines, not the tail.
   -- next: the first real test of the .so build and of nccl on two T4s is a Kaggle session.
+- 2026-11-22 loop4 under the deployed path (int+ckpt, batch 8, 3 reps x 20 steps): base 29.64M
+  358.9 ms / 11,413 tok/s / 992 MiB vs loop4 17.05M 278.6 ms / 14,703 tok/s / 821 MiB = 1.29x,
+  -171 MiB, -42.5% params, quality +0.0191 nats. One epoch at this rate is 7.3 h, not 11.3 h.
+  -- next: the shipping decision is a loop4 retrain; the rate argument for it just got stronger.

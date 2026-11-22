@@ -531,7 +531,25 @@ spread 0.025), so it cannot resolve narrative arcs; POS tags are rule-based; MAU
 encoder that is not installed, so the 3-gram KL stands in for it; and in-context fact retrieval is at chance
 from N=128 for both files, which is a capability the model does not have rather than a horizon to measure.
 
-### Two-GPU data parallelism (verified on CPU, not yet on two T4s)
+### Depth sharing under the integer path: 1.29x faster and 171 MiB smaller
+
+The loop4 result so far was fp32 (2% faster steps). Under the deployed path the same weight reuse pays
+much more, because the per-step work that scales with parameters (ternary/int8 packaging, the quantiser
+calls that re-read each weight) disappears with the shared blocks while the FLOPs stay equal.
+
+`bench/batch_sweep.py --batch 8 --int --ckpt [--layers 4 --depth 8]`, reference rung, 3 warmup plus 20
+timed steps, median of 3 repeats:
+
+| arm | unique blocks | params | ms/step | tok/s | peak MiB |
+|---|---:|---:|---:|---:|---:|
+| base | 8 | 29,639,680 | 358.9 | 11,413 | 992 |
+| loop4 | 4 (applied twice) | 17,048,576 | **278.6** | **14,703** | **821** |
+
+So loop4 is 1.29x the throughput, -42.5% parameters and -171 MiB against a measured quality cost of
++0.0191 nats at reference scale. The 11.3 h local loop4 epoch estimate predates this measurement; at
+14,703 tok/s a 385M-token epoch is 7.3 h locally.
+
+## Two-GPU data parallelism (verified on CPU, not yet on two T4s)
 
 `trainer/sources.py::WorldSource` draws the global batch on rank 0, broadcasts it, and gives each rank
 its own slice, so the update count and the batch size are unchanged and only wall time halves. The

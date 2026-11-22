@@ -447,12 +447,12 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/batch_sweep.py (98 lines)
+# bench/batch_sweep.py (100 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30
   TIMEOUT = ...  #:32
-  def _model_cfg(int_path, ckpt)  #:35  
-  def one_arm(batch, int_path=False, ckpt=False)  #:43  
+  def _model_cfg(int_path, ckpt, layers=0, depth=0)  #:35  
+  def one_arm(batch, int_path=False, ckpt=False, layers=0, depth=0)  #:43  
   def main(argv=None)  #:69  
 
 # bench/capacity_screen.py (78 lines)
