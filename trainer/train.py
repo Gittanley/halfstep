@@ -168,9 +168,17 @@ def _ddp_worker(rank, world, argv):
     main(argv)
 
 
-def _init_dist(gpus, cuda):
+def _ddp_cmd(gpus, argv):
+    """Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+    main(argv) directly, so sys.argv there holds the kernel's own options and no --shards."""
+    return [sys.executable, "-m", "torch.distributed.run", "--standalone",
+            "--nproc_per_node", str(gpus), "-m", "trainer.train", *argv]
+
+
+def _init_dist(gpus, cuda, argv=None):
     """(rank, world, local) and the process group. --gpus N relaunches the whole command under
     torchrun, so nothing else in this file has to know a second GPU exists."""
+    argv = sys.argv[1:] if argv is None else list(argv)
     rank = int(os.environ.get("RANK", "0"))
     world = int(os.environ.get("WORLD_SIZE", "1"))
     local = int(os.environ.get("LOCAL_RANK", "0"))
@@ -178,10 +186,9 @@ def _init_dist(gpus, cuda):
         if sys.platform == "win32":
             # Windows torch ships without libuv, so torchrun's c10d rendezvous refuses to start
             # there ("use_libuv was requested but PyTorch was built without libuv support")
-            torch.multiprocessing.spawn(_ddp_worker, args=(gpus, sys.argv[1:]), nprocs=gpus)
+            torch.multiprocessing.spawn(_ddp_worker, args=(gpus, argv), nprocs=gpus)
             raise SystemExit(0)
-        cmd = [sys.executable, "-m", "torch.distributed.run", "--standalone",
-               "--nproc_per_node", str(gpus), "-m", "trainer.train", *sys.argv[1:]]
+        cmd = _ddp_cmd(gpus, argv)
         print("launching %d workers: %s" % (gpus, " ".join(cmd)), flush=True)
         raise SystemExit(subprocess.call(cmd))
     if world > 1:
@@ -209,7 +216,7 @@ def main(argv=None):
         determinism.enable()
 
     cuda = args.device is None and torch.cuda.is_available()
-    rank, world, local = _init_dist(args.gpus, cuda)
+    rank, world, local = _init_dist(args.gpus, cuda, argv)
     rung = get(args.rung)
     dev = _device(args, world, local)
 

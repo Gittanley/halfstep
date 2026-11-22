@@ -424,7 +424,7 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (264 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (271 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:34  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
@@ -435,9 +435,10 @@ that needs the body.
   def _parser()  #:128  Every flag in one place; main() stays under the linter's statement limit.
   _RDZV_PORT = ...  #:161
   def _ddp_worker(rank, world, argv)  #:164  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _init_dist(gpus, cuda)  #:171  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:197  
-  def main(argv=None)  #:205  
+  def _ddp_cmd(gpus, argv)  #:171  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:178  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:204  
+  def main(argv=None)  #:212  
 
 # bench/__init__.py (0 lines)
 
@@ -832,11 +833,12 @@ that needs the body.
   def test_a_corpus_shorter_than_one_shard_still_works(tmp_path)  #:105  
   def test_chunked_tokenisation_matches_whole_file(tmp_path)  #:115  
 
-# tests/test_ddp.py (57 lines)
-  WORLD = ...  #:20
-  PORT = ...  #:21
-  def _worker(rank, out)  #:24  
-  @pytest.mark.skipif(torch.cuda.device_count() > 1, reason="gloo on CPU here; a real box has nccl") def test_two_ranks_share_weights_and_split_the_batch()  #:48  
+# tests/test_ddp.py (76 lines)
+  WORLD = ...  #:21
+  PORT = ...  #:22
+  def _worker(rank, out)  #:25  
+  @pytest.mark.skipif(torch.cuda.device_count() > 1, reason="gloo on CPU here; a real box has nccl") def test_two_ranks_share_weights_and_split_the_batch()  #:49  
+  def test_relaunch_carries_the_caller_argv(monkeypatch)  #:61  
 
 # tests/test_dedup.py (90 lines)
   A = ...  #:6
