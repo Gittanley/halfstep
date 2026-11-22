@@ -457,6 +457,11 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
+# bench/aqe_emb.py (82 lines)
+  def kmeans(x, m, iters=25, seed=0)  #:20  
+  def quantise(e, k, m)  #:33  
+  def main(args)  #:43  
+
 # bench/batch_sweep.py (100 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30

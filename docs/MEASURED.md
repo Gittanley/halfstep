@@ -1081,3 +1081,24 @@ Not measured: the rate. It needs a T4. The probe verifies a 64x64x64 GEMM agains
 reference and then reports T-MAC/s for the four projections at M=16384, comparing against the 65 T-MAC/s
 T4 int8 peak. The plan depends on that number: at 45% of peak on two T4s, a 300M dense ternary model
 reaches 25 tokens/param in 36 GPU-hours; on the current dp4a path it reaches 1.4.
+
+## Additive codebook embedding: worse than scalar quantisation at equal bytes
+
+The tied embedding is 4.23 MB of the 10.98 MB shipped payload, so a codebook form (`K` codebooks of
+`M` rows plus an `[V, K]` index table) would be the largest remaining file lever. `bench/aqe_emb.py`
+measures it with zero training: residual k-means over the shipped embedding, then the same 128 held-out
+batches before and after.
+
+| form | bytes | val | delta |
+|---|---:|---:|---:|
+| shipped int8 emb | 4,194,304 | 1.4911 | - |
+| K=4 M=2048 | 4,227,072 | 2.3943 | **+0.9032** |
+| K=2 M=2048 | 2,113,536 | 3.6766 | +2.1855 |
+| K=4 M=512 | 1,081,344 | 5.4912 | +4.0001 |
+| K=2 M=1024 | 1,064,960 | 5.3185 | +3.8274 |
+| K=2 M=256 | 278,528 | 6.6236 | +5.1325 |
+
+At equal bytes the codebook is far worse: K=4/M=2048 spends the same 4.2 MB as int8 and loses 0.90
+nats, while plain 4-bit scalar with per-row scales costs 2.1 MB and loses 0.0120. The reconstruction is
+53% off at 2 MB, so this is not a tuning gap: the trained embedding has no cluster structure to exploit,
+and scalar quantisation is already near-optimal for it. Vector quantisation of this table is dead.

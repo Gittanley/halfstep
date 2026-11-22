@@ -451,3 +451,6 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - 2026-11-22 kaggle_drive._bump bug fixed: `datasets create` on an existing id exits 0 and uploads
   nothing, so create-first left a stale bundle while printing success. Version-first now, and the file
   list is checked after upload.
+- 2026-11-22 additive-codebook embedding measured dead: K=4 M=2048 = same 4.2 MB as int8 emb and
+  +0.90 nats; K=2 M=256 = 0.28 MB and +5.13. 4-bit scalar (2.1 MB) costs only +0.0120. -- next: none,
+  do not revisit vector quantisation of the table.
