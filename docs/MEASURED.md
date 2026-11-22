@@ -1352,3 +1352,31 @@ same tokenizer, BPB once tokens/byte is measured for that corpus, quantisation e
 (`bench/batch_sweep.py`), and decode latency. NOT measurable from an artifact: the fp32 masters' loss
 (they were never deployable: 7.0497), the in-run loss curve, or BPB on wt2/shake, which use different
 tokenizers (vocab 8192 but different merges, so their token ids mean different bytes).
+
+## The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)
+
+First completed Kaggle session of the reference rung (`ratormouse/floatops-tinystories-qat`, version 16):
+`--rung reference --layers 4 --depth 8 --int --act-ckpt --gpus 2 --batch 8 --steps 47000`, per-GPU batch 8
+so the global batch is 16, 47,000 updates, non-deterministic.
+
+| quantity | measured |
+|---|---|
+| wall time | 11,157.8 s = 3.10 h |
+| steps | 47,000 (complete, cosine reached lr 1.50e-04) |
+| throughput | 34,507 tok/s aggregate, 17,254 per card |
+| tokens | 0.3850B = 0.994 epochs of `shards_full` |
+| peak VRAM | 915 MiB of 14.56 GB per card |
+| params | 17,048,576 (loop4) |
+| final val (8-batch protocol) | 1.6808 at step 46,000; loss 1.6023 |
+| shipped baseline (8-block, 94,000 updates) | 1.4888 |
+
+Reading: 2.09x the best local single-GPU figure (16,527 tok/s, integer path, batch 32, checkpointing) and
+1.17x per card, which is the T4 scaling this step can actually deliver (launch-bound, 512-wide GEMMs).
+The +0.1920 nats against the shipped run is the **half-update penalty**, not a depth-sharing penalty: at
+equal tokens a 2x wider batch measured +0.188 nats (micro, wt2, 3 paired seeds), and loop4's own cost at
+equal updates is +0.0191. This run therefore proves the pipeline and sets the batch, not the quality.
+
+Pipeline facts proven by this session (first real execution of each): the Linux `intgemm.so` builds with
+`-arch=sm_75` in 7 s; nccl on two T4s trains; `WorldSource` broadcasts one global batch and slices per
+rank; a checkpoint is written every 2,000 steps and the session ran to its horizon. Peak 915 MiB against
+14.56 GB means memory is not the binding constraint at this config: global batch 16 uses 1/15 of the card.

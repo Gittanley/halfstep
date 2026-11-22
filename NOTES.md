@@ -504,3 +504,12 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   4,045 MiB. Ship dense; MoE waits on the grouped-GEMM kernel.
 - Plan Tier 6 written (benchmark harness first, then FineWeb-Edu 300M dense with RoPE, gate = 3-point
   scaling arm on the real corpus).
+- KAGGLE v16 DONE (2xT4, loop4, int path, act-ckpt): 47,000 steps, 11,157.8 s (3.10 h), 34,507 tok/s
+  aggregate = 2.09x local best int b32 (16,527) and 1.17x per card; peak VRAM 915 MiB of 14.5 GB;
+  0.3850B tokens = 0.994 epochs; final val 1.6808 at step 46,000 vs shipped 1.4888 (+0.1920 nats).
+  The +0.19 is the half-update penalty, not a loop4 penalty (micro b32 at equal tokens measured +0.188).
+  Pipeline proven end to end: Linux intgemm.so built in 7 s, nccl on two T4s, WorldSource, resumable ckpt.
+  915 MiB peak means the batch is the binding constraint of this run, not memory: global 16 is 1/15 of RAM.
+- Repetition-theory test priced, not started: reference rung, TinyStories 12M tokens/epoch, passes 1/2/4,
+  int b32 = 12.1 + 24.2 + 48.4 = 84.7 min (1 seed), 2.8 h (2 seeds). Discriminates log-linear
+  (-0.147 nats/doubling -> ep2 1.3423, ep4 1.1958) from power law beta 0.35 (1.4221 / 1.3697).
