@@ -57,6 +57,10 @@ ARMS = {
     "ef": {"_qat": "ternary_ef"},
     "mlp_share": {"share_mlp": True},
     "attn_share": {"share_attn": True},
+    # the structural finding combined: 4 distinct blocks, one attention for all 8 depths
+    "combo": {"layers": 4, "depth": 8, "share_attn": True},
+    # the same with the exact Hadamard rotation; RMSNorm is required for it to be a reparameterisation
+    "combo_rot": {"layers": 4, "depth": 8, "share_attn": True, "norm": "rms", "rot": True},
     # gate*up at 2/3 width: the parameter count stays level with the GELU FFN
     "swiglu": {"swiglu": True},
     # the deployable arithmetic: does the MLP-shape win survive ternary weights and int8 acts

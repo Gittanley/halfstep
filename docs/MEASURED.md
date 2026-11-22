@@ -1132,3 +1132,59 @@ scratch every step. Micro rung, wt2, 700 steps, 2 seeds: base 5.6085, `ternary_e
 +0.2979 (sd 0.3205, se 0.2266). Unresolved and leaning worse - the base arm's own seed spread was 0.46,
 so this says nothing except that no win is visible. Not pursued: a 5-seed run costs 11 minutes to
 resolve 0.2 nats, and the mechanism's upside is far below that.
+
+## Exact Hadamard rotation (idea K) and static activation scales (idea E)
+
+The usual claim about rotation-based quantisation ("incoherence") is approximate and applied after
+training. Here it is exact, and the reason is narrow enough to be worth writing down.
+
+- `hadamard` is orthogonal, and a rotated model computes the SAME function: float64 logits match to
+  1.4e-09 fresh and 1.3e-08 after 20 Adam steps; on the micro rung trained 600 steps on wt2, val
+  5.8539 -> 5.8539 (delta 2.98e-08).
+- Three things had to be true for that, each found by measurement, not by algebra:
+  1. The norm must have NO mean subtraction. Centring does not commute with H: for a row `x`,
+     `mean(x @ H) != mean(x) @ H`, so a rotated LayerNorm model is a different function. RMSNorm is
+     fine (variance is invariant). Measured: LayerNorm rotation moves the loss, RMSNorm rotation does not.
+  2. A per-channel gain cannot be rotated at all. `diag(g) @ H` is not `H @ diag(g')` for any `g'`,
+     so the gain is FOLDED into the weight of the linear it feeds (exact) and set to 1.
+  3. The rotation lives strictly between the embedding and the final norm. Rotating the tables makes
+     the tied head read a rotated matrix, which it cannot; the token stream is rotated on entry to the
+     blocks and un-rotated before `lnf`. Cost: two extra d x d matmuls per token, 1.5% of forward.
+
+What it buys, measured on the micro rung (RMSNorm, 600 steps, wt2):
+
+| quantity | before | rotated |
+|---|---:|---:|
+| residual absmax cv | 0.794 | 0.704 |
+| absmax max/median | 3.37 | 2.95 |
+| static int8 rel L2 error | 0.0335 | **0.0166** |
+| val under ONE static int8 scale per tensor | 5.8541 | 5.8539 |
+
+So rotation halves the error of a single per-tensor int8 activation scale, and the loss cost of that
+scale is +0.0002 nats. The value of idea E is therefore SPEED, not quality: the integer path spends
+51.6 ms of a 991 ms step (5.2%) on 98 per-row absmax launches, and a static scale removes them.
+Requirements to bank it: RMSNorm (+0.0107 nats, a null) and folded gains (free).
+
+Idea G (ternary error feedback) stays a null: +0.2979 nats, se 0.2266, two seeds.
+
+Bug found on the way: `save_compressed` wrote one copy per NAME, so a depth-shared model carried the
+aliased block weights once per depth. The combo config stored 11.34 MiB where it should store 5.81.
+Now deduped by storage pointer with a `meta_alias` table; `test_shared_block_weights_are_stored_once`
+holds it.
+
+## The combo config: 4 blocks, one shared attention
+
+| arm | params | block params | artifact |
+|---|---:|---:|---:|
+| base (shipped) | 29,639,680 | 25,182,208 | 8.86 MiB @ 1.4596 |
+| loop4 | 17,048,576 (-42.5%) | 12,591,104 | ~6.6 MiB projected |
+| **combo** (loop4 + `share_attn`) | **13,902,848 (-53.1%)** | 9,445,376 | **5.81 MiB** emb8, 3.72 MiB emb4 |
+| combo_rot (+ RMSNorm + rotation) | 14,422,528 (-51.3%) | 9,441,280 | same |
+
+The two measured ingredients are `attn_share` (null at -24.8% block params) and loop4 (+0.0191 nats at
+reference). Their combination is a projection until it is run: no reference-scale combo number exists.
+Launch (`--share-attn --layers 4 --depth 8`, and add `--rot` for the RMSNorm variant):
+
+    python -u -m trainer.train --rung reference --steps 94000 --int --act-ckpt --layers 4 --depth 8 \
+        --share-attn --shards data/shards_full --eval-shards data/shards_valid \
+        --eval-every 2000 --save-every 5000 --save model_ref_combo.pt

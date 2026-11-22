@@ -52,6 +52,10 @@ def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=N
     fields = rung.model.__dataclass_fields__
     model_over = {k: v for k, v in (overrides or {}).items() if k in fields}
     model = TinyLM(replace(rung.model, **model_over) if model_over else rung.model).to(device)
+    if getattr(model.cfg, "rot", False):
+        from trainer.rotate import rotate_model  # noqa: PLC0415  (only arms that ask for it)
+
+        rotate_model(model)
     if rank:
         factorise_embedding(model, rank)
     n_q = 0

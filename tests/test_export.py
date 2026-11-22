@@ -4,6 +4,7 @@ fp16 is the default store. The checks here are the provable part: the file decod
 written, and how far that is from the fp32 masters. Loss impact is not testable at this level.
 """
 import os
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -161,3 +162,26 @@ def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path):
     scale = w.abs().amax(dim=1, keepdim=True) / top
     expected = (w / scale).round().clamp(-top, top) * scale
     assert torch.allclose(got, expected, atol=1e-5), (got - expected).abs().max()
+
+
+def test_shared_block_weights_are_stored_once(tmp_path):
+    """A depth-shared model aliases one block weight under several names. Writing one copy per name
+    inflated the combo model's store from 5.8 MiB to 11.3 MiB while still loading correctly, so the
+    size is the assertion, not just the round trip."""
+    from trainer.configs import get
+    from trainer.export import load_compressed, save_compressed
+    from trainer.model import TinyLM
+
+    cfg = get("micro").model
+    shared = TinyLM(replace(cfg, layers=2, depth=4, share_attn=True))
+    plain = TinyLM(replace(cfg, layers=4, depth=4))
+    p_shared = str(tmp_path / "shared.npz")
+    p_plain = str(tmp_path / "plain.npz")
+    save_compressed(shared, p_shared)
+    save_compressed(plain, p_plain)
+    assert os.path.getsize(p_shared) < os.path.getsize(p_plain)
+
+    back = TinyLM(replace(cfg, layers=2, depth=4, share_attn=True))
+    load_compressed(p_shared, back)
+    assert back.blocks[1].qkv is back.blocks[0].qkv
+    assert torch.isfinite(back.blocks[1].qkv.weight).all()

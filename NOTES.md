@@ -459,3 +459,14 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   4 blocks + shared attention, ~13.9M params, ~4.6 MiB at 4-bit emb.
 - 2026-11-22 ternary error feedback (sigma-delta quantiser): micro +0.2979 se 0.2266, unresolved, not
   pursued. Code stays behind `ef=False`.
+
+## Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22
+- Rotation is EXACT but only with a mean-free norm: centring does not commute with H. RMSNorm + folded
+  gains + rotation between embed and lnf = same function to 3e-08 on a trained micro model.
+- Two wrong conventions were found by numbers, not reasoning: rot_back initialised to H instead of I,
+  and rotating emb/pos while the tied head reads the same matrix. Synthetic per-op float64 test
+  (linear / norm / attention / model) localised each in one run.
+- Payoff is speed, not quality: static int8 rel L2 0.0335 -> 0.0166, val under one static scale per
+  tensor +0.0002. Removes the 98 absmax launches = 5.2% of the 991 ms integer step.
+- combo = loop4 + share_attn: 13,902,848 params (-53.1%), artifact 5.81 MiB emb8 / 3.72 MiB emb4.
+- Bug: save_compressed duplicated aliased block weights (11.34 -> 5.81 MiB after dedupe by data_ptr).

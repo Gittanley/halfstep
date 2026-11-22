@@ -78,6 +78,12 @@ def _add_model_flags(ap):
                     help="gradient checkpointing: recompute activations, frees ~54%% VRAM")
     ap.add_argument("--swiglu", action="store_true",
                     help="gate*up FFN at 2/3 width; parameter count stays level")
+    ap.add_argument("--share-attn", action="store_true",
+                    help="one qkv+proj for all depths; measured null at -24.8%% block params")
+    ap.add_argument("--share-mlp", action="store_true",
+                    help="one FFN for all depths; measured +0.37 nats, so this is the control arm")
+    ap.add_argument("--rot", action="store_true",
+                    help="Hadamard rotation of the residual stream; forces norm=rms, which it needs")
     ap.add_argument("--amp", default="none", choices=["none", "fp16"],
                     help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
 
@@ -95,7 +101,16 @@ def _build_model(args, rung, dev):
         cfg = dataclasses.replace(cfg, checkpoint=True)
     if args.swiglu:
         cfg = dataclasses.replace(cfg, swiglu=True)
-    return TinyLM(cfg).to(dev)
+    if args.share_attn or args.share_mlp:
+        cfg = dataclasses.replace(cfg, share_attn=args.share_attn, share_mlp=args.share_mlp)
+    if args.rot:
+        cfg = dataclasses.replace(cfg, rot=True, norm="rms")
+    model = TinyLM(cfg).to(dev)
+    if cfg.rot:
+        from trainer.rotate import rotate_model  # noqa: PLC0415  (only when asked for)
+
+        rotate_model(model)
+    return model
 
 
 def _report(hist, dt, rung, dev, world=1):

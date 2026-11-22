@@ -144,8 +144,16 @@ def save_compressed(model, path, emb_bits=8):
     nats. The positional table also goes to int8, which measured 0.0000 nats.
     """
     tern = {n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
-    arrays, names, int8_names = {}, [], []
+    arrays, names, int8_names, aliases = {}, [], [], []
+    # Depth sharing aliases block weights under several names. Store each storage once and record the
+    # alias, or the file carries one full copy per depth (measured: 11.34 MiB against 6.6 MiB).
+    first = {}
     for name, p in model.state_dict().items():
+        ptr = p.data_ptr()
+        if ptr in first:
+            aliases.append(name + "|" + first[ptr])
+            continue
+        first[ptr] = name
         parent, _, _ = name.rpartition(".")
         w = p.detach().cpu().float().numpy()
         if parent in tern and w.ndim == 2:
@@ -172,6 +180,7 @@ def save_compressed(model, path, emb_bits=8):
             arrays[name] = p.detach().cpu().half().numpy()
     arrays["meta_ternary"] = np.array(names, dtype="U120")
     arrays["meta_int8"] = np.array(int8_names, dtype="U120")
+    arrays["meta_alias"] = np.array(aliases, dtype="U120")
     np.savez_compressed(path, **arrays)
     return _size(path)
 
@@ -181,9 +190,10 @@ def load_compressed(path, into):
     with np.load(path, allow_pickle=False) as z:
         tern = set(z["meta_ternary"].tolist())
         int8_names = {n.split("|")[0] for n in z["meta_int8"].tolist()} if "meta_int8" in z.files else set()
+        aliases = dict(e.split("|") for e in z["meta_alias"].tolist()) if "meta_alias" in z.files else {}
         sd = {}
         for name in z.files:
-            if name.endswith("|gamma") or name.endswith("|scale") or name.startswith("meta_"):
+            if name.endswith(("|gamma", "|scale")) or name.startswith("meta_"):
                 continue
             if name in tern:
                 sd[name] = torch.from_numpy(decode(z[name], z[name + "|gamma"]))
@@ -203,5 +213,7 @@ def load_compressed(path, into):
                                             * z[name + "|scale"])
             else:
                 sd[name] = torch.from_numpy(z[name].astype(np.float32))
+        for name, src in aliases.items():
+            sd[name] = sd[src]
     into.load_state_dict(sd)
     return into

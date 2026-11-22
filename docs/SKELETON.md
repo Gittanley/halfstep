@@ -192,7 +192,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (207 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (219 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:24
   def _layer_state(layer)  #:27  
   def _has_ternary(layer)  #:42  
@@ -204,7 +204,7 @@ that needs the body.
   def _verify_torch(path, model)  #:123  Max abs deviation per parameter against the live masters, in state-dict order.
   def _size(path)  #:130  
   def save_compressed(model, path, emb_bits=8)  #:134  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def load_compressed(path, into)  #:179  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+  def load_compressed(path, into)  #:188  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
@@ -326,34 +326,35 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:212  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:224  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (348 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (364 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:50  
-  class Block(nn.Module)  #:59  
-    def __init__(self, cfg, share_from=None)  #:60  
-    def forward(self, x)  #:97  
-    def _lin(self, x, m)  #:102  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:120  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _qkv(self, x)  #:135  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:146  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:152  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:171  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:191  
-  class TinyLM(nn.Module)  #:197  
-    def __init__(self, cfg: ModelCfg)  #:198  
-    @staticmethod def _init(m)  #:226  
-    def _embed(self, idx, offset=0)  #:230  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:235  
-    def head_weights(self)  #:244  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:252  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:259  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:268  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:280  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:287  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:300  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:312  
-  def head_nll(out, targets, cfg: ModelCfg)  #:326  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:347  
+    def __post_init__(self)  #:51  
+  class Block(nn.Module)  #:60  
+    def __init__(self, cfg, share_from=None)  #:61  
+    def forward(self, x)  #:98  
+    def _lin(self, x, m)  #:103  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:121  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _qkv(self, x)  #:136  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:147  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:153  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:172  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:192  
+  class TinyLM(nn.Module)  #:198  
+    def __init__(self, cfg: ModelCfg)  #:199  
+    @staticmethod def _init(m)  #:234  
+    def _embed(self, idx, offset=0)  #:238  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:244  
+    def _lnf(self, x)  #:253  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:260  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:268  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:275  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:284  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:296  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:303  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:316  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:328  
+  def head_nll(out, targets, cfg: ModelCfg)  #:342  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:363  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -415,6 +416,13 @@ that needs the body.
   def quantize_tensor(x, eps=1e-12)  #:44  Per-tensor absmax int8. x: anything -> (int8, float32 scale).
   def assert_dw_accum_safe(tokens)  #:53  Each dW term is bounded by 127*127, so int32 holds 133,144 token terms.
 
+# trainer/rotate.py (130 lines) -- Exact rotation of the residual stream, so every GEMM input becomes incoherent.
+  def hadamard(n, dtype=torch.float32)  #:19  Normalised Sylvester Hadamard, n a power of two: H @ H.T == I.
+  def _blk(h, reps)  #:29  Block-diagonal 'reps' copies of h.
+  @torch.no_grad() def fold_ln_gains(model)  #:39  Multiply each LayerNorm gain into the weight it feeds, then set the gain to 1.
+  @torch.no_grad() def rotate_model(model, h=None, hh=None)  #:61  Rotate the model in place into the basis x' = x @ H. Returns the matrices used.
+  @torch.no_grad() def residual_stats(model, batches, device=None)  #:101  Per-token absmax of the residual stream, and the error of one static per-tensor int8 scale.
+
 # trainer/sources.py (116 lines) -- trainer/sources.py -- batch sources, so the loop does not know where tokens live.
   def sample_batch(tokens, batch_size, seq_len, gen)  #:15  Random contiguous crops, targets shifted by one. tokens is a flat int64 tensor.
   class TensorSource  #:25  Random crops from one flat int64 token tensor.
@@ -435,21 +443,21 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (274 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (289 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:34  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:85  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1)  #:101  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:113  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:122  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _parser()  #:128  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:161
-  def _ddp_worker(rank, world, argv)  #:164  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:171  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:178  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:204  
-  def main(argv=None)  #:212  
+  def _build_model(args, rung, dev)  #:91  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1)  #:116  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:128  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:137  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _parser()  #:143  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:176
+  def _ddp_worker(rank, world, argv)  #:179  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:186  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:193  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:219  
+  def main(argv=None)  #:227  
 
 # bench/__init__.py (0 lines)
 
@@ -646,12 +654,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (176 lines)
+# bench/method_screen.py (180 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:82
-  def resolve(arm, cfg)  #:121  
-  def main()  #:128  
+  RELATIVE = ...  #:86
+  def resolve(arm, cfg)  #:125  
+  def main()  #:132  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18
@@ -674,7 +682,7 @@ that needs the body.
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
 
-# bench/qat_screen.py (150 lines)
+# bench/qat_screen.py (154 lines)
   RUNGS = ...  #:29
   ARMS = ...  #:30
   EF_ARMS = ...  #:35
@@ -682,8 +690,8 @@ that needs the body.
   EMB_LEVELS = ...  #:39
   RANK_ARMS = ...  #:40
   def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=None)  #:43  
-  def paired(base, arm)  #:88  
-  def main()  #:95  
+  def paired(base, arm)  #:92  
+  def main()  #:99  
 
 # bench/quant_error.py (83 lines)
   def ternary_with_alpha(w, alpha)  #:25  
@@ -726,6 +734,12 @@ that needs the body.
   def fresh()  #:21  
   def linears(model)  #:27  
   def main()  #:33  
+
+# bench/rot_quant.py (125 lines)
+  def train(rung, steps, seed, train_dir, device, norm)  #:29  
+  def static_scales(model, batches, device)  #:45  
+  def val_with_static_scales(model, batches, device, scales)  #:69  
+  def main(argv=None)  #:93  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -918,17 +932,18 @@ that needs the body.
     def encode(self, text, out_type=int)  #:23  
   def test_retrieval_skips_a_distance_that_would_cut_the_fact_off()  #:32  
 
-# tests/test_export.py (163 lines)
-  def trained(tmp_path, fmt="fp16")  #:18  
-  def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:30  
-  @pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"]) def test_every_format_round_trips(tmp_path, fmt)  #:45  
-  def test_ternary_store_carries_its_scale_and_decodes_exactly(tmp_path)  #:56  
-  def test_fp16_is_two_bytes_per_parameter_and_smaller_than_fp32(tmp_path)  #:70  
-  def test_an_unknown_format_is_refused(tmp_path)  #:88  
-  def test_torch_model_exports_as_half_state_dict(tmp_path)  #:95  
-  def test_torch_ternary_export_is_refused(tmp_path)  #:112  
-  def test_compressed_store_round_trips_a_torch_model(tmp_path)  #:120  
-  def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path)  #:141  
+# tests/test_export.py (187 lines)
+  def trained(tmp_path, fmt="fp16")  #:19  
+  def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:31  
+  @pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"]) def test_every_format_round_trips(tmp_path, fmt)  #:46  
+  def test_ternary_store_carries_its_scale_and_decodes_exactly(tmp_path)  #:57  
+  def test_fp16_is_two_bytes_per_parameter_and_smaller_than_fp32(tmp_path)  #:71  
+  def test_an_unknown_format_is_refused(tmp_path)  #:89  
+  def test_torch_model_exports_as_half_state_dict(tmp_path)  #:96  
+  def test_torch_ternary_export_is_refused(tmp_path)  #:113  
+  def test_compressed_store_round_trips_a_torch_model(tmp_path)  #:121  
+  def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path)  #:142  
+  def test_shared_block_weights_are_stored_once(tmp_path)  #:167  
 
 # tests/test_gemm_dp4a.py (45 lines)
   ROOT = ...  #:8
@@ -1125,6 +1140,13 @@ that needs the body.
   def test_quant_error_bound_is_half_gamma()  #:47  
   def test_per_tensor_quantisation_is_used_for_gradients()  #:51  
   def test_dw_accumulator_bound_is_the_int32_limit()  #:61  
+
+# tests/test_rotate.py (93 lines)
+  def _tiny(rot=True, norm="rms")  #:19  
+  def test_hadamard_is_orthogonal()  #:23  
+  def test_folding_the_norm_gain_does_not_change_the_model()  #:31  
+  def test_rotation_is_the_same_function_fresh_and_after_training()  #:50  
+  def test_rotation_needs_the_flag_and_a_mean_free_norm()  #:76  
 
 # tests/test_share.py (48 lines)
   def _n(m)  #:17  

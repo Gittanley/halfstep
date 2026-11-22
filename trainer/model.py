@@ -46,6 +46,7 @@ class ModelCfg:
     int_gemm: bool = False  # block projections through the dp4a kernels instead of fp32 cuBLAS
     int_dw: bool = False  # weight gradients integer too (per-tensor int8 scales)
     int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
+    rot: bool = False  # Hadamard rotation of the residual stream; needs norm="rms" to be exact
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -205,6 +206,13 @@ class TinyLM(nn.Module):
             src = self.blocks[0] if ((cfg.share_mlp or cfg.share_attn) and len(self.blocks)) else None
             self.blocks.append(Block(cfg, src))
         self.depth = cfg.depth or cfg.layers
+        if cfg.rot:
+            # The rotation lives strictly between the embedding and the final norm: the tables and the
+            # tied head stay in the original basis, which is the only way the head matrix stays tied.
+            # Both are identity until trainer.rotate.rotate_model installs H and H^T, so the flag alone
+            # never changes the function the model computes.
+            self.rot_in = nn.Parameter(torch.eye(cfg.d), requires_grad=False)
+            self.rot_back = nn.Parameter(torch.eye(cfg.d), requires_grad=False)
         self.lnf = (nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm)(cfg.d)
         if cfg.n_pages:
             self.off_size = cfg.vocab // cfg.n_pages
@@ -230,7 +238,8 @@ class TinyLM(nn.Module):
     def _embed(self, idx, offset=0):
         """Token plus learned position, for training (offset 0) and generation (offset = past length)."""
         pos = torch.arange(offset, offset + idx.shape[1], device=idx.device)
-        return self.emb(idx) + self.pos(pos)[None]
+        x = self.emb(idx) + self.pos(pos)[None]
+        return x @ self.rot_in if self.cfg.rot else x
 
     def body(self, idx):
         self._aux = None  # one forward, one aux term: a stale value would double-count the router loss
@@ -239,6 +248,13 @@ class TinyLM(nn.Module):
         # layers, so this is the only knob that moves params-per-quality at fixed FLOPs.
         for i in range(self.depth):
             x = self.blocks[i % self.cfg.layers](x)
+        return self._lnf(x)
+
+    def _lnf(self, x):
+        """Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+        the original one, so the tied head needs no second copy of the embedding."""
+        if self.cfg.rot:
+            x = x @ self.rot_back
         return self.lnf(x)
 
     def head_weights(self):
@@ -251,7 +267,7 @@ class TinyLM(nn.Module):
 
     def _flat(self, x):
         """lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it."""
-        h = self.lnf(x)
+        h = self._lnf(x)
         if self.cfg.n_pages:
             raise NotImplementedError("cached generation supports the flat head only")
         return h
