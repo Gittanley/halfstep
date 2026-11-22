@@ -1006,6 +1006,8 @@ N=8192 (per-thread share is 8 float4s there): 19,203,690 bad codes, no error.
 - **`torch.compile(mode="reduce-overhead")` on the integer path: no gain.** 969.6 ms / 16,898 tok/s
   eager against 975.6 / 16,793 compiled at 2,762 / 2,844 MiB. Inductor graph-breaks at every ctypes
   GEMM call, so the fusable tail (gelu 45 ms, layernorm 33, adds 16) is never captured. Warmup 14 s.
+- **CUDA graphs have nothing to recover.** Sum of all kernel time at batch 32 int+ckpt is 944.0 ms
+  against a 970 ms wall step, so launch gaps are 2.7%. Capture cannot pay that back.
 - **Partial gradient checkpointing: does not fit.** Checkpointing every k-th block instead of every
   block needs ~480 MiB per additional live block at batch 32: stride 2 peaks at 4,689 MiB and stride 3
   at 5,170 MiB, both above the 4,096 MiB card, and both thrash (1,483.9 and 1,562.4 ms/step). Stride 1

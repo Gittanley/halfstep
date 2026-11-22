@@ -418,3 +418,4 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - 2026-11-22 quantiser kernel port: quantisers were scalar 1-float/1-byte, 129 ms of 991. float4 -> 108 ms, step 997 -> 981 ms (+1.4%). Bit-exact, dispatch on N%4 with scalar fallback. -- next: none here
 - 2026-11-22 torch.compile on the int path is null (969.6 vs 975.6 ms): inductor graph-breaks at the ctypes GEMMs so the elementwise tail is never fused.
 - 2026-11-22 partial checkpointing (stride 2/3) peaks 4,689/5,170 MiB and thrashes: ~480 MiB per live block at batch 32, so stride 1 is forced. -- dead lever on this card
+- 2026-11-22 launch gaps are 26 ms of a 970 ms step (kernel time 944.0) -> CUDA graph capture has 2.7% at most, dead lever.
