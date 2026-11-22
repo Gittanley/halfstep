@@ -1,0 +1,17 @@
+{
+  "id": "__USER__/floatops-tc-probe",
+  "title": "floatops tc probe",
+  "code_file": "tc_probe.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "__USER__/floatops-code"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

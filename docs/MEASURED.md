@@ -1057,3 +1057,27 @@ N=8192 (per-thread share is 8 float4s there): 19,203,690 bad codes, no error.
   block needs ~480 MiB per additional live block at batch 32: stride 2 peaks at 4,689 MiB and stride 3
   at 5,170 MiB, both above the 4,096 MiB card, and both thrash (1,483.9 and 1,562.4 ms/step). Stride 1
   is forced at this batch, so the recompute is not available as a speed lever on this GPU.
+
+## The tensor-core question (T4 only, gated by one probe)
+
+The 1650 SUPER has no tensor cores, so `mma.sync` compiles here and can never run here: the local
+filesystem can prove the instruction was emitted, nothing more. `bench/tc_gemm.cu` is therefore a
+self-checking probe. CUDA 13's wmma API has no `s8` fragment (`namespace nvcuda::wmma::experimental::precision`
+has no member `s8`), so the kernel is hand-written around
+
+    mma.sync.aligned.m8n8k16.row.col.s32.s8.s8.s32 {d0,d1}, {a0}, {b0}, {c0,c1};
+
+one warp per 16x16 output tile, 4 warps per block over a 64x64 block tile, both operands staged
+transposed (4 consecutive k contiguous) so each fragment word is one 4-byte load.
+
+Local evidence, which is all that can be had locally:
+
+| check | result |
+|---|---|
+| `nvcc -arch=sm_75` | compiles, 63 registers, 4096 B smem, 0 spills |
+| `cuobjdump -sass` | 8 x `IMMA.8816.S8.S8` in the kernel |
+
+Not measured: the rate. It needs a T4. The probe verifies a 64x64x64 GEMM against a host int32
+reference and then reports T-MAC/s for the four projections at M=16384, comparing against the 65 T-MAC/s
+T4 int8 peak. The plan depends on that number: at 45% of peak on two T4s, a 300M dense ternary model
+reaches 25 tokens/param in 36 GPU-hours; on the current dp4a path it reaches 1.4.

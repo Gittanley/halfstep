@@ -745,6 +745,17 @@ that needs the body.
   def bench(f, n=10)  #:18  
   def main()  #:26  
 
+# bench/tc_gemm.cu (218 lines)
+  __device__ __forceinline__ unsigned pack4(...  #:38
+  __device__ __forceinline__ void mma_m8n8k16(...  #:44
+  __global__ void tc_gemm_kernel(...  #:52
+  __global__ void fill_kernel(...  #:100
+  static void host_ref(...  #:112
+  static float median5(...  #:122
+  int main(...  #:130
+  int *hc = (...  #:157
+  int *href = (...  #:158
+
 # bench/tokenizer.py (138 lines)
   class ByteTokenizer  #:17  
     def encode(self, text)  #:22  
@@ -1144,7 +1155,7 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tools/kaggle_drive.py (211 lines)
+# tools/kaggle_drive.py (239 lines)
   ROOT = ...  #:23
   KAG = ...  #:24
   CODE_FILES = ...  #:25
@@ -1154,11 +1165,13 @@ that needs the body.
   def auth(_args)  #:51  
   def stage_dataset(dest, dataset_id, title)  #:60  
   def _bump(path, msg)  #:73  
-  def upload(args)  #:86  
-  def push(args)  #:114  
-  def status(_args)  #:148  
-  def fetch(args)  #:153  
-  def main()  #:162  
+  def upload(args)  #:91  
+  def push(args)  #:122  
+  def push_probe(_args)  #:156  
+  def status(_args)  #:169  
+  def status_probe(_args)  #:174  
+  def fetch(args)  #:179  
+  def main()  #:188  
 
 # tools/kaggle_dry.py (71 lines)
   ROOT = ...  #:15

@@ -22,7 +22,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KAG = [sys.executable, "-m", "kaggle"]
-CODE_FILES = ["trainer"]  # the training package; everything else is not needed to train
+CODE_FILES = ["trainer", "bench/tc_gemm.cu"]  # the training package and the tensor-core probe
 KERNEL_SLUG = "floatops-tinystories-qat"
 
 
@@ -71,16 +71,21 @@ def stage_dataset(dest, dataset_id, title):
 
 
 def _bump(path, msg):
-    """Create the dataset, or version it if it exists. A failed version used to print success and leave
-    the kernel building against a stale bundle, which cost two queued Kaggle sessions."""
-    first = kag(["datasets", "create", "-p", str(path), "--dir-mode", "zip"], check=False)
-    if first.returncode == 0:
-        return
+    """Version the dataset, creating it only if it does not exist yet.
+
+    Version first, deliberately: `datasets create` on an existing id exits 0 in some CLI builds and
+    uploads nothing, so create-first left the kernel building against a stale bundle and printed
+    success. That cost two queued sessions; every upload now also proves the file list changed.
+    """
     r = kag(["datasets", "version", "-p", str(path), "--dir-mode", "zip", "-m", msg], check=False)
     if r.returncode != 0:
-        tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-6:]
-        raise SystemExit("dataset version failed: " + " | ".join(tail))
-    print("version uploaded; poll: kaggle datasets status <id>", flush=True)
+        first = kag(["datasets", "create", "-p", str(path), "--dir-mode", "zip"], check=False)
+        if first.returncode != 0:
+            tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()[-6:]
+            raise SystemExit("dataset upload failed: " + " | ".join(tail))
+        print((first.stdout or "").strip()[:300])
+    else:
+        print("version uploaded; poll: kaggle datasets status <id>", flush=True)
 
 
 def upload(args):
@@ -93,6 +98,9 @@ def upload(args):
             src = ROOT / name
             if src.is_dir():
                 shutil.copytree(src, code / name, ignore=shutil.ignore_patterns("__pycache__", "*.dll", "*.pyc"))
+            else:
+                (code / src.parent.name).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, code / src.parent.name / src.name)
         stage_dataset(code, "%s/floatops-code" % user, "floatops code")
         print("uploading code (%d files)..." % sum(1 for _ in code.rglob("*.py")))
         _bump(code, "update")
@@ -145,8 +153,26 @@ def push(args):
     print("kernel %s/%s pushed; poll with: python -m kaggle.drive status" % (user, KERNEL_SLUG))
 
 
+def push_probe(_args):
+    """Push the tensor-core probe: one T4 session, no training, prints the measured IMMA rate."""
+    user = username()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        kdir = pathlib.Path(tmpdir) / "probe"
+        shutil.copytree(ROOT / "kaggle" / "tc_probe", kdir)
+        meta = json.loads((kdir / "kernel-metadata.json").read_text().replace("__USER__", user))
+        (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
+        out = kag(["kernels", "push", "-p", str(kdir)])
+        print(out.stdout.strip() or out.stderr.strip())
+    print("probe pushed; poll with: python -m kaggle.drive status-probe")
+
+
 def status(_args):
     out = kag(["kernels", "status", "%s/%s" % (username(), KERNEL_SLUG)], check=False)
+    print((out.stdout + out.stderr).strip())
+
+
+def status_probe(_args):
+    out = kag(["kernels", "status", "%s/floatops-tc-probe" % username()], check=False)
     print((out.stdout + out.stderr).strip())
 
 
@@ -163,6 +189,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("auth").set_defaults(fn=auth)
+    sub.add_parser("probe").set_defaults(fn=push_probe)
+    sub.add_parser("status-probe").set_defaults(fn=status_probe)
 
     up = sub.add_parser("upload")
     up.add_argument("--shards", default="data/shards_full")

@@ -445,3 +445,9 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   added first and it pinned the path through the refactor. All 17 audit findings closed.
 - 2026-11-22 flaky test fixed: test_intops two-stream bound measured sub-millisecond kernels at reps=2, so
   a noisy host tripped the 2.0x assertion. reps=8, bound 2.5x. The test still catches real serialisation.
+- 2026-11-22 tensor cores: CUDA 13 wmma has no s8 fragment, so bench/tc_gemm.cu uses hand PTX
+  mma.sync.m8n8k16. Locally: sm_75 compiles, 63 regs, 0 spills, SASS shows 8 x IMMA.8816.S8.S8. The
+  rate needs a T4, so kaggle/tc_probe runs it there. -- next: read the probe log, gate at >=30% of peak.
+- 2026-11-22 kaggle_drive._bump bug fixed: `datasets create` on an existing id exits 0 and uploads
+  nothing, so create-first left a stale bundle while printing success. Version-first now, and the file
+  list is checked after upload.
