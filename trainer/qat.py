@@ -71,6 +71,25 @@ def ternary_ste(w):
     return qd.detach() + (w - w.detach())
 
 
+def ternary_ef(w, err):
+    """Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
+
+    BitNet's recipe quantises `w`, discards the residual, and re-quantises the same master next step,
+    so the part of the master the grid cannot express is never summed. Feeding that residual forward
+    makes the grid's TIME AVERAGE track the master at zero extra bytes and zero extra FLOPs: the codes
+    flip at a rate proportional to how far the master sits between two grid points. Divergence is a
+    known failure mode of error feedback (Stich, Cordonnier & Jaggi 2018) so the residual is clipped to
+    one grid step, which keeps it bounded without changing which side of the threshold the weight is on.
+
+    Returns (dequantised grid weights, next residual). Both are detached; the caller builds the
+    straight-through path itself.
+    """
+    v = w.detach() + err
+    gamma = v.abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
+    qd = torch.clamp(torch.round(v / gamma), -1.0, 1.0) * gamma
+    return qd, (v - qd).clamp(-gamma, gamma)
+
+
 class QATEmbedding(nn.Module):
     """nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
 
@@ -126,15 +145,36 @@ class QATLinear(nn.Module):
     the swap still updates the master weights, and state_dict names stay usable.
     """
 
-    def __init__(self, lin, levels=3):
+    def __init__(self, lin, levels=3, ef=False):
         super().__init__()
+        if ef and levels != 3:
+            raise ValueError("error feedback is defined for the ternary grid only, got levels=%d"
+                             % levels)
         self.levels = levels
+        self.ef = ef
         self.weight = lin.weight
         self.bias = lin.bias
         self.in_features, self.out_features = lin.in_features, lin.out_features
+        self.err = None
+        self._qd = None
+        self._qd_ver = None
+
+    def quantised(self):
+        """The weights this layer uses. With `ef` the residual carries between steps."""
+        w = self.weight
+        if not self.ef:
+            return quantize_ste(w, self.levels)
+        # Key the cache on the master's version so a gradient-checkpoint recompute reuses the same
+        # grid, and the residual advances once per optimiser step rather than once per forward.
+        if self._qd is None or self._qd_ver != w._version:
+            if self.err is None or self.err.shape != w.shape or self.err.device != w.device:
+                self.err = torch.zeros_like(w.detach())
+            qd, self.err = ternary_ef(w, self.err)
+            self._qd, self._qd_ver = qd, w._version
+        return self._qd + (w - w.detach())
 
     def forward(self, x):
-        return F.linear(x, quantize_ste(self.weight, self.levels), self.bias)
+        return F.linear(x, self.quantised(), self.bias)
 
 
 class ActQuant:
@@ -162,12 +202,12 @@ class ActQuant:
 class QATActLinear(QATLinear):
     """Ternary weight, int8 activation, both straight-through."""
 
-    def __init__(self, lin, act="token", levels=3):
-        super().__init__(lin, levels)
+    def __init__(self, lin, act="token", levels=3, ef=False):
+        super().__init__(lin, levels, ef)
         self.act = ActQuant(act)
 
     def forward(self, x):
-        return F.linear(self.act(x), quantize_ste(self.weight, self.levels), self.bias)
+        return F.linear(self.act(x), self.quantised(), self.bias)
 
 
 def factorise_embedding(model, rank):
@@ -180,7 +220,7 @@ def factorise_embedding(model, rank):
     return False
 
 
-def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None):
+def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False):
     """Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
 
     `embed=True` also ternarises the token embedding (nn.Embedding named `emb`), which a tied model uses
@@ -191,8 +231,8 @@ def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None):
     for module in model.modules():
         for name, child in list(module.named_children()):
             if isinstance(child, nn.Linear):
-                setattr(module, name, QATLinear(child, levels) if acts is None
-                        else QATActLinear(child, acts, levels))
+                setattr(module, name, QATLinear(child, levels, ef) if acts is None
+                        else QATActLinear(child, acts, levels, ef))
                 n += 1
             elif embed and name == "emb" and isinstance(child, nn.Embedding):
                 setattr(module, name, QATEmbedding(child, emb_levels or levels))

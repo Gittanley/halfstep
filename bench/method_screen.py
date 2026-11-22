@@ -53,6 +53,10 @@ ARMS = {
     "loop3": {"layers": 3, "depth": 6},
     "loop2": {"layers": 2, "depth": 6},
     "loop4": {"layers": 4, "depth": 8},
+    # ternary weights with the quantisation residual carried between steps (trainer/qat.py:ternary_ef)
+    "ef": {"_qat": "ternary_ef"},
+    "mlp_share": {"share_mlp": True},
+    "attn_share": {"share_attn": True},
     # gate*up at 2/3 width: the parameter count stays level with the GELU FFN
     "swiglu": {"swiglu": True},
     # the deployable arithmetic: does the MLP-shape win survive ternary weights and int8 acts

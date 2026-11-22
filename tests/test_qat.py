@@ -137,3 +137,49 @@ def test_quantize_ste_at_three_levels_is_the_shipped_ternary_rule():
     q, gamma = quantize_ternary(w.numpy())
     assert torch.allclose(quantize_ste(w, 3), torch.tensor(q * gamma[:, None], dtype=torch.float32),
                           atol=1e-6)
+
+
+def test_error_feedback_makes_the_grid_track_the_master_over_time():
+    """The mechanism, not the loss: a master between two grid points must be reached on average.
+
+    Plain ternary returns the same grid value every step, so its error is fixed. Error feedback moves
+    the codes on the steps where the accumulated residual crosses a threshold, so the time-average of
+    the used weights approaches the master.
+    """
+    from trainer.qat import ternary_ef
+
+    torch.manual_seed(0)
+    w = nn.Parameter(torch.tensor([[0.9, 0.3, 0.3, 0.3]]).repeat(8, 1))
+    plain = quantize_ste(w, 3).detach()
+    plain_err = (plain - w.detach()).abs().sum()
+
+    err = torch.zeros_like(w.detach())
+    acc = torch.zeros_like(w.detach())
+    for _ in range(200):
+        qd, err = ternary_ef(w, err)
+        acc += qd
+    ef_err = (acc / 200 - w.detach()).abs().sum()
+    assert err.abs().max() <= 1e-6 + w.detach().abs().mean().item()
+    assert ef_err < 0.5 * plain_err, "error feedback did not move the time-average (%.4f vs %.4f)" % (
+        ef_err, plain_err)
+
+
+def test_error_feedback_advances_once_per_weight_version():
+    """A gradient-checkpoint recompute runs the forward twice on the same master.
+
+    Advancing the residual on each forward would double-count the quantisation error and make a
+    checkpointed run a different model from an unchecked one.
+    """
+    from trainer.qat import QATLinear
+
+    torch.manual_seed(0)
+    lin = QATLinear(nn.Linear(16, 8, bias=False), ef=True)
+    x = torch.randn(4, 16)
+    lin(x)
+    first = lin.err.clone()
+    lin(x)
+    assert torch.equal(lin.err, first), "the residual advanced on a repeated forward"
+    with torch.no_grad():
+        lin.weight.add_(1e-3)  # what an optimiser step does
+    lin(x)
+    assert not torch.equal(lin.err, first), "the residual froze across a weight update"

@@ -28,9 +28,11 @@ from trainer.qat import apply_qat, code_change_rate, code_snapshot, factorise_em
 
 RUNGS = {"micro": MICRO, "small": SMALL, "reference": REFERENCE}
 ARMS = {"fp32": None, "ternary": "weights", "ternary+int8": "token",
-        "ternary+int8+emb": "token+emb",
+        "ternary+int8+emb": "token+emb", "ternary_ef": "token",
         "emb_int8": "token", "emb_rank": "token",
         "q2": "token", "q4": "token", "q8": "token"}
+# arms that carry the ternary quantisation residual into the next step (trainer/qat.py::ternary_ef)
+EF_ARMS = {"ternary_ef"}
 # weight levels per arm: 2 = one bit, 3 and 4 = two bits, 8 = three bits
 LEVELS = {"q2": 2, "q4": 4, "q8": 8}
 # embedding arms: levels for a quantised table, rank for a factorised one
@@ -55,7 +57,7 @@ def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=N
     n_q = 0
     if quantised:
         n_q = apply_qat(model, None if acts == "weights" else acts, embed=emb_levels is not None,
-                        levels=LEVELS.get(arm, 3), emb_levels=emb_levels)
+                        levels=LEVELS.get(arm, 3), emb_levels=emb_levels, ef=arm in EF_ARMS)
     cfg = rung.train
     trim = {**cfg.__dict__, "total_steps": steps,
             **{k: v for k, v in (overrides or {}).items() if k not in fields}}

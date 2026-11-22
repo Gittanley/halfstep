@@ -454,3 +454,8 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - 2026-11-22 additive-codebook embedding measured dead: K=4 M=2048 = same 4.2 MB as int8 emb and
   +0.90 nats; K=2 M=256 = 0.28 MB and +5.13. 4-bit scalar (2.1 MB) costs only +0.0120. -- next: none,
   do not revisit vector quantisation of the table.
+- 2026-11-22 depth capacity sits in the FFN: share_mlp -49.5% params +0.3668 nats, share_attn -24.8%
+  params -0.0732 (null). Opposite of whole-block sharing (+0.0191 at -42.5%). -- next: combined arm
+  4 blocks + shared attention, ~13.9M params, ~4.6 MiB at 4-bit emb.
+- 2026-11-22 ternary error feedback (sigma-delta quantiser): micro +0.2979 se 0.2266, unresolved, not
+  pursued. Code stays behind `ef=False`.

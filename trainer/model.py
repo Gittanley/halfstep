@@ -32,6 +32,8 @@ class ModelCfg:
     heads: int = 8
     ffn: int = 2048
     tied: bool = True
+    share_mlp: bool = False  # every block reads one shared FFN; attention and norms stay distinct
+    share_attn: bool = False  # every block reads one shared attention; the FFNs stay distinct
     n_pages: int = 0  # 0 = flat head; 64 = two-level with 128 offsets
     checkpoint: bool = False  # recompute block activations in backward: less VRAM, more compute
     norm: str = "layer"  # layer | rms; RMSNorm drops the mean subtraction and its bias
@@ -55,16 +57,24 @@ class ModelCfg:
 
 
 class Block(nn.Module):
-    def __init__(self, cfg):
+    def __init__(self, cfg, share_from=None):
         super().__init__()
         d, hd = cfg.d, cfg.d // cfg.heads
         self.heads, self.hd = cfg.heads, hd
         self.checkpoint = cfg.checkpoint
         norm = nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm
         self.ln1, self.ln2 = norm(d), norm(d)
-        self.qkv = nn.Linear(d, 3 * d, bias=False)
-        self.proj = nn.Linear(d, d, bias=False)
-        if cfg.n_experts > 1:
+        if cfg.share_attn and share_from is not None:
+            self.qkv, self.proj = share_from.qkv, share_from.proj
+        else:
+            self.qkv = nn.Linear(d, 3 * d, bias=False)
+            self.proj = nn.Linear(d, d, bias=False)
+        if share_from is not None and cfg.share_mlp:
+            # One FFN for every depth: 2/3 of a block's parameters with the attention left distinct.
+            self.w1, self.w2 = share_from.w1, share_from.w2
+            if cfg.swiglu:
+                self.wg = share_from.wg
+        elif cfg.n_experts > 1:
             self.moe = MoEFFN(d, cfg.ffn, cfg.n_experts, cfg.top_k)
         elif cfg.swiglu:
             h = cfg.ffn * 2 // 3 // 32 * 32
@@ -80,7 +90,9 @@ class Block(nn.Module):
         self.qk_norm = cfg.qk_norm
         self._aux = None  # router load-balance term, reset by every forward
         if cfg.qk_norm:
-            self.qn, self.kn = nn.RMSNorm(hd), nn.RMSNorm(hd)
+            shared = cfg.share_attn and share_from is not None and hasattr(share_from, "qn")
+            self.qn, self.kn = (share_from.qn, share_from.kn) if shared else (
+                nn.RMSNorm(hd), nn.RMSNorm(hd))
 
     def forward(self, x):
         if self.checkpoint and self.training:
@@ -188,7 +200,10 @@ class TinyLM(nn.Module):
         self.cfg = cfg
         self.emb = nn.Embedding(cfg.vocab, cfg.d)
         self.pos = nn.Embedding(cfg.ctx, cfg.d)
-        self.blocks = nn.ModuleList(Block(cfg) for _ in range(cfg.layers))
+        self.blocks = nn.ModuleList()
+        for _ in range(cfg.layers):
+            src = self.blocks[0] if ((cfg.share_mlp or cfg.share_attn) and len(self.blocks)) else None
+            self.blocks.append(Block(cfg, src))
         self.depth = cfg.depth or cfg.layers
         self.lnf = (nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm)(cfg.d)
         if cfg.n_pages:

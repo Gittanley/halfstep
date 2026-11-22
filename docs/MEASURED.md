@@ -1102,3 +1102,33 @@ At equal bytes the codebook is far worse: K=4/M=2048 spends the same 4.2 MB as i
 nats, while plain 4-bit scalar with per-row scales costs 2.1 MB and loses 0.0120. The reconstruction is
 53% off at 2 MB, so this is not a tuning gap: the trained embedding has no cluster structure to exploit,
 and scalar quantisation is already near-optimal for it. Vector quantisation of this table is dead.
+
+## Where the depth capacity lives: the FFN, not the attention
+
+Depth sharing was measured on the whole block at once, so it could not say which half of the block was
+carrying the capacity. Two new arms split it, both at micro rung on wt2 for 700 steps, 5 paired seeds,
+base 5.4765 / 5.4823 (the two runs' bases differ by 0.006, which is the ~0.2-nat gate's noise floor):
+
+| arm | what is shared | params (reference) | paired vs base |
+|---|---|---:|---:|
+| `share_mlp` | one FFN for all 8 depths, attention distinct | 14,959,616 (**-49.5%**) | **+0.3668** (sd 0.1693, se 0.0757) |
+| `share_attn` | one qkv+proj for all 8 depths, FFNs distinct | 22,299,648 (**-24.8%**) | **-0.0732** (sd 0.1951, se 0.0873) |
+
+So the FFN is where depth capacity lives and distinct attention layers are nearly redundant: sharing 25%
+of the parameters in the attention costs nothing resolvable, while sharing 50% in the FFN costs 0.37
+nats. This is the opposite of what the uniform depth-sharing result implied (whole-block sharing at
+reference scale: -42.5% params for +0.0191). The file consequence is smaller than depth sharing, because
+the tied embedding is now the largest single component: with `share_attn` the block codes fall
+6.30 -> 4.46 MB and the file goes 8.86 -> ~7.4 MiB, or ~5.3 MiB with the 4-bit embedding.
+
+The natural next arm is the combination (4 distinct blocks, attention shared on top of that), which the
+parameter counts say lands near 13.9M (-53%) and ~4.6 MiB at 4-bit embedding. Not yet run.
+
+## Ternary error feedback: a null at the only resolution that was affordable
+
+`trainer/qat.py::ternary_ef` carries the ternary grid's residual into the next quantisation (a 1-bit
+sigma-delta modulator), so the grid's time average tracks the master instead of re-quantising it from
+scratch every step. Micro rung, wt2, 700 steps, 2 seeds: base 5.6085, `ternary_ef` 5.9065, paired
++0.2979 (sd 0.3205, se 0.2266). Unresolved and leaning worse - the base arm's own seed spread was 0.46,
+so this says nothing except that no win is visible. Not pursued: a 5-seed run costs 11 minutes to
+resolve 0.2 nats, and the mechanism's upside is far below that.

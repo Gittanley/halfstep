@@ -59,12 +59,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (456 lines, 41.3 KB)
+## NOTES.md (461 lines, 41.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
 
-## docs/MEASURED.md (1104 lines, 59.9 KB)
+## docs/MEASURED.md (1134 lines, 62.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -118,6 +118,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Two more attempted levers, both measured null  #:1049
   The tensor-core question (T4 only, gated by one probe)  #:1061
   Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1085
+  Where the depth capacity lives: the FFN, not the attention  #:1106
+  Ternary error feedback: a null at the only resolution that was affordable  #:1127
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

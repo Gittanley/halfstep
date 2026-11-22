@@ -326,34 +326,34 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:212  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:224  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (333 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (348 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:48  
-  class Block(nn.Module)  #:57  
-    def __init__(self, cfg)  #:58  
-    def forward(self, x)  #:85  
-    def _lin(self, x, m)  #:90  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:108  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _qkv(self, x)  #:123  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:134  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:140  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:159  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:179  
-  class TinyLM(nn.Module)  #:185  
-    def __init__(self, cfg: ModelCfg)  #:186  
-    @staticmethod def _init(m)  #:211  
-    def _embed(self, idx, offset=0)  #:215  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:220  
-    def head_weights(self)  #:229  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:237  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:244  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:253  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:265  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:272  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:285  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:297  
-  def head_nll(out, targets, cfg: ModelCfg)  #:311  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:332  
+    def __post_init__(self)  #:50  
+  class Block(nn.Module)  #:59  
+    def __init__(self, cfg, share_from=None)  #:60  
+    def forward(self, x)  #:97  
+    def _lin(self, x, m)  #:102  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:120  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _qkv(self, x)  #:135  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:146  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:152  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:171  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:191  
+  class TinyLM(nn.Module)  #:197  
+    def __init__(self, cfg: ModelCfg)  #:198  
+    @staticmethod def _init(m)  #:226  
+    def _embed(self, idx, offset=0)  #:230  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:235  
+    def head_weights(self)  #:244  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:252  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:259  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:268  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:280  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:287  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:300  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:312  
+  def head_nll(out, targets, cfg: ModelCfg)  #:326  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:347  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -377,30 +377,32 @@ that needs the body.
   def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:115  
   def unpack_lut_word(byte_value: int) -> np.ndarray  #:120  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
-# trainer/qat.py (218 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
+# trainer/qat.py (258 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:23  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
   def ternary_ste(w)  #:56  gamma * round(w / gamma) on the forward pass, identity on the backward pass.
-  class QATEmbedding(nn.Module)  #:74  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
-    def __init__(self, emb, levels=3)  #:81  
-    def quantised(self)  #:91  
-    def forward(self, idx)  #:94  
-  class FactorEmbedding(nn.Module)  #:99  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
-    def __init__(self, emb, rank)  #:107  
-    def quantised(self)  #:115  
-    def forward(self, idx)  #:118  
-  class QATLinear(nn.Module)  #:122  nn.Linear whose weight is ternarised each forward pass.
-    def __init__(self, lin, levels=3)  #:129  
-    def forward(self, x)  #:136  
-  class ActQuant  #:140  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
-    def __init__(self, granularity="token")  #:148  
-    def __call__(self, x)  #:153  
-  class QATActLinear(QATLinear)  #:162  Ternary weight, int8 activation, both straight-through.
-    def __init__(self, lin, act="token", levels=3)  #:165  
-    def forward(self, x)  #:169  
-  def factorise_embedding(model, rank)  #:173  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
-  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None)  #:183  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
-  def code_snapshot(model)  #:203  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
-  def code_change_rate(before, after)  #:210  Fraction of ternary entries whose code differs between two snapshots.
+  def ternary_ef(w, err)  #:74  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
+  class QATEmbedding(nn.Module)  #:93  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
+    def __init__(self, emb, levels=3)  #:100  
+    def quantised(self)  #:110  
+    def forward(self, idx)  #:113  
+  class FactorEmbedding(nn.Module)  #:118  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
+    def __init__(self, emb, rank)  #:126  
+    def quantised(self)  #:134  
+    def forward(self, idx)  #:137  
+  class QATLinear(nn.Module)  #:141  nn.Linear whose weight is ternarised each forward pass.
+    def __init__(self, lin, levels=3, ef=False)  #:148  
+    def quantised(self)  #:162  The weights this layer uses. With `ef` the residual carries between steps.
+    def forward(self, x)  #:176  
+  class ActQuant  #:180  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
+    def __init__(self, granularity="token")  #:188  
+    def __call__(self, x)  #:193  
+  class QATActLinear(QATLinear)  #:202  Ternary weight, int8 activation, both straight-through.
+    def __init__(self, lin, act="token", levels=3, ef=False)  #:205  
+    def forward(self, x)  #:209  
+  def factorise_embedding(model, rank)  #:213  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
+  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False)  #:223  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
+  def code_snapshot(model)  #:243  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
+  def code_change_rate(before, after)  #:250  Fraction of ternary entries whose code differs between two snapshots.
 
 # trainer/quant.py (59 lines) -- trainer/quant.py -- int8 activations + guards that stop silent overflow.
   ACT_MAX = ...  #:4
@@ -644,12 +646,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (172 lines)
+# bench/method_screen.py (176 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:78
-  def resolve(arm, cfg)  #:117  
-  def main()  #:124  
+  RELATIVE = ...  #:82
+  def resolve(arm, cfg)  #:121  
+  def main()  #:128  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18
@@ -672,15 +674,16 @@ that needs the body.
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
 
-# bench/qat_screen.py (148 lines)
+# bench/qat_screen.py (150 lines)
   RUNGS = ...  #:29
   ARMS = ...  #:30
-  LEVELS = ...  #:35
-  EMB_LEVELS = ...  #:37
-  RANK_ARMS = ...  #:38
-  def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=None)  #:41  
-  def paired(base, arm)  #:86  
-  def main()  #:93  
+  EF_ARMS = ...  #:35
+  LEVELS = ...  #:37
+  EMB_LEVELS = ...  #:39
+  RANK_ARMS = ...  #:40
+  def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=None)  #:43  
+  def paired(base, arm)  #:88  
+  def main()  #:95  
 
 # bench/quant_error.py (83 lines)
   def ternary_with_alpha(w, alpha)  #:25  
@@ -1100,7 +1103,7 @@ that needs the body.
   def test_dx_codes_are_the_transpose_of_the_same_quantisation()  #:64  
   def test_pack_codes_pads_with_zero_value()  #:77  
 
-# tests/test_qat.py (139 lines)
+# tests/test_qat.py (185 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:14  
   def test_backward_is_the_identity()  #:34  
   def test_ste_returns_a_finite_ternary_valued_tensor()  #:41  
@@ -1111,6 +1114,8 @@ that needs the body.
   def test_embed_arm_quantises_the_tied_head_exactly()  #:100  
   def test_quantize_ste_error_falls_monotonically_with_levels()  #:119  
   def test_quantize_ste_at_three_levels_is_the_shipped_ternary_rule()  #:134  
+  def test_error_feedback_makes_the_grid_track_the_master_over_time()  #:142  
+  def test_error_feedback_advances_once_per_weight_version()  #:167  
 
 # tests/test_quant.py (65 lines)
   def test_activation_absmax_overflow_is_clamped_not_wrapped()  #:16  
@@ -1120,6 +1125,11 @@ that needs the body.
   def test_quant_error_bound_is_half_gamma()  #:47  
   def test_per_tensor_quantisation_is_used_for_gradients()  #:51  
   def test_dw_accumulator_bound_is_the_int32_limit()  #:61  
+
+# tests/test_share.py (48 lines)
+  def _n(m)  #:17  
+  def test_share_mlp_keeps_attention_distinct_and_share_attn_keeps_the_ffn_distinct()  #:21  
+  def test_shared_parameters_get_gradients_from_every_depth()  #:39  
 
 # tests/test_skeleton.py (11 lines)
   def test_generated_orientation_files_are_current()  #:10  
