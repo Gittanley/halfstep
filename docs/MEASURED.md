@@ -979,3 +979,34 @@ Same sign as the fp32 screens, less than half the size, and not resolved at thre
 mechanical: three int linears per block instead of two means three activation-quantiser calls and
 three GEMM launches, and this path is launch-bound at the micro rung. **SwiGLU is a quality lever,
 not a free one, once the integer path is on.** That trade needs a reference-rung arm to settle.
+
+## The quantiser kernels were scalar; vectorising them is worth 1.4% of the step
+
+The three quantiser kernels in `trainer/csrc/intgemm.cu` read and write one float / one signed char
+per instruction and walk each row twice. They cost 129 ms of a 991 ms step at batch 32 (13%), which is
+far more than their bytes allow, so `bench/qvec.cu` compared them against a `float4` form that keeps
+the row in registers and stores four codes per `int` word.
+
+| shape | scalar | float4 | speedup | bit-exact |
+|---|---:|---:|---:|---|
+| M=16384 N=2048 | 1.411 ms / 190 GB/s | 0.988 / 272 | 1.43x | yes |
+| M=16384 N=512 | 0.410 / 164 | 0.315 / 213 | 1.30x | yes |
+| M=4096 N=8192 | 1.982 / 135 | 1.001 / 268 | 1.98x | yes |
+
+Ported into the DLL behind an `N % 4 == 0` dispatch, scalar path kept as the fallback. Measured step
+(reference rung, batch 32, int path + checkpointing, 3 reps, best two): **981.0 and 986.3 ms,
+16,702 / 16,611 tok/s** against 996.8 / 998.4 ms and 16,436 / 16,410 before. Profiled quantiser time
+129.3 -> 108.1 ms (`qacts_rows4` 51.7, `qfixed4` 31.7, `qmax_rows4` 24.7).
+
+A first version capped the register array at `float4 v[4]` and silently produced wrong codes at
+N=8192 (per-thread share is 8 float4s there): 19,203,690 bad codes, no error.
+
+## Two more attempted levers, both measured null
+
+- **`torch.compile(mode="reduce-overhead")` on the integer path: no gain.** 969.6 ms / 16,898 tok/s
+  eager against 975.6 / 16,793 compiled at 2,762 / 2,844 MiB. Inductor graph-breaks at every ctypes
+  GEMM call, so the fusable tail (gelu 45 ms, layernorm 33, adds 16) is never captured. Warmup 14 s.
+- **Partial gradient checkpointing: does not fit.** Checkpointing every k-th block instead of every
+  block needs ~480 MiB per additional live block at batch 32: stride 2 peaks at 4,689 MiB and stride 3
+  at 5,170 MiB, both above the 4,096 MiB card, and both thrash (1,483.9 and 1,562.4 ms/step). Stride 1
+  is forced at this batch, so the recompute is not available as a speed lever on this GPU.

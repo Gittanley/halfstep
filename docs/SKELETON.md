@@ -123,15 +123,24 @@ that needs the body.
   __global__ void adamw_kernel(...  #:183
   __global__ void ce_kernel(...  #:198
 
-# trainer/csrc/intgemm.cu (361 lines)
+# trainer/csrc/intgemm.cu (476 lines)
   int get(...  #:36
   int copy_in(...  #:42
   int copy_out(...  #:46
-  __global__ void qmax_rows_kernel(...  #:119
-  __global__ void qfixed_kernel(...  #:142
-  int iv = __float2int_rn(...  #:151
-  __global__ void qacts_rows_kernel(...  #:176
-  int iv = __float2int_rn(...  #:206
+  __global__ void qmax_rows_scalar(...  #:122
+  __global__ void qmax_rows4_kernel(...  #:145
+  __global__ void qfixed_scalar(...  #:180
+  int iv = __float2int_rn(...  #:189
+  __global__ void qfixed4_kernel(...  #:195
+  int *qw = reinterpret_cast<int *>(...  #:203
+  int c0 = __float2int_rn(...  #:207
+  int c2 = __float2int_rn(...  #:208
+  __global__ void qacts_rows_scalar(...  #:236
+  int iv = __float2int_rn(...  #:266
+  __global__ void qacts_rows4_kernel(...  #:272
+  int *qw = reinterpret_cast<int *>(...  #:313
+  int c0 = __float2int_rn(...  #:317
+  int c2 = __float2int_rn(...  #:318
 
 # trainer/csrc/inttrain.cu (445 lines)
   static int alloc_dev(...  #:62
@@ -663,6 +672,15 @@ that needs the body.
   def int_n_rows(w, bits)  #:63  
   def shipped(path="model_ref_codes.npz")  #:70  
   def main()  #:78  
+
+# bench/qvec.cu (167 lines)
+  __global__ void qacts_rows_kernel(...  #:17
+  int iv = __float2int_rn(...  #:46
+  __global__ void qacts_rows4_kernel(...  #:53
+  int *qw = reinterpret_cast<int *>(...  #:94
+  int c0 = __float2int_rn(...  #:98
+  int c2 = __float2int_rn(...  #:99
+  int main(...  #:109
 
 # bench/recipe_ab.py (66 lines)
   STEPS = ...  #:18

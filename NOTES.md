@@ -415,3 +415,6 @@ NN lever -- swiglu under the int path: micro wt2 700 steps 3 seeds int_ref 5.630
 5.6013 = -0.0295 (sd 0.037, se 0.021, 1.4 sigma) and throughput 31.9-38.0k -> 30.3-32.8k tok/s.
 Three int linears instead of two = extra launch + quantiser call; this path is launch-bound.
 Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, so not screened.
+- 2026-11-22 quantiser kernel port: quantisers were scalar 1-float/1-byte, 129 ms of 991. float4 -> 108 ms, step 997 -> 981 ms (+1.4%). Bit-exact, dispatch on N%4 with scalar fallback. -- next: none here
+- 2026-11-22 torch.compile on the int path is null (969.6 vs 975.6 ms): inductor graph-breaks at the ctypes GEMMs so the elementwise tail is never fused.
+- 2026-11-22 partial checkpointing (stride 2/3) peaks 4,689/5,170 MiB and thrashes: ~480 MiB per live block at batch 32, so stride 1 is forced. -- dead lever on this card

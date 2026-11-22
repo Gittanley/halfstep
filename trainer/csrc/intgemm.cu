@@ -116,7 +116,10 @@ EXPORT int intgemm_dx(const signed char *h_do, const unsigned char *h_codes_t,
 // factored out. Two launches: max first, then quantise with the SAME scale. Mixing a per-row code
 // with a per-tensor scale (the first version of this) reweights rows by up to the ratio of their
 // maxima: measured +0.5 nats on the real model.
-__global__ void qmax_rows_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+// Scalar forms are kept as the fallback for N % 4 != 0. The vectorised forms are bit-exact against
+// them (benched in bench/qvec.cu) and 1.3-2x faster, which matters because these run ~12-16 times
+// per step: 129 ms of a 991 ms step at batch 32.
+__global__ void qmax_rows_scalar(const float * __restrict__ x, const float * __restrict__ gamma,
                                  float * __restrict__ s_max, int M, int N)
 {
     __shared__ float warp_max[32];
@@ -139,7 +142,42 @@ __global__ void qmax_rows_kernel(const float * __restrict__ x, const float * __r
     }
 }
 
-__global__ void qfixed_kernel(const float * __restrict__ x, const float * __restrict__ d_scale,
+__global__ void qmax_rows4_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+                                  float * __restrict__ s_max, int M, int N)
+{
+    __shared__ float warp_max[32];
+    const int row = blockIdx.x;
+    const int n4 = N >> 2;
+    const float4 *xr = reinterpret_cast<const float4 *>(x + (size_t)row * N);
+    const float4 *gr = reinterpret_cast<const float4 *>(gamma);
+    const int per = (n4 + blockDim.x - 1) / blockDim.x;
+    float mx = 0.f;
+    for (int j = 0; j < per && j < 8; j++) {
+        const int i = threadIdx.x + j * blockDim.x;
+        if (i < n4) {
+            float4 v = xr[i];
+            if (gr) {
+                const float4 g = gr[i];
+                v.x *= g.x; v.y *= g.y; v.z *= g.z; v.w *= g.w;
+            }
+            mx = fmaxf(mx, fmaxf(fmaxf(fabsf(v.x), fabsf(v.y)), fmaxf(fabsf(v.z), fabsf(v.w))));
+        }
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1)
+        mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, off));
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    if (lane == 0) warp_max[warp] = mx;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float m = 0.f;
+        const int nw = (blockDim.x + 31) >> 5;
+        for (int w = 0; w < nw; w++) m = fmaxf(m, warp_max[w]);
+        atomicMax((int *)s_max, __float_as_int(m > 0.f ? m / 127.f : 1.f));
+    }
+}
+
+__global__ void qfixed_scalar(const float * __restrict__ x, const float * __restrict__ d_scale,
                               signed char * __restrict__ q, float * __restrict__ s, int M, int N)
 {
     const float scale = *d_scale;
@@ -154,10 +192,31 @@ __global__ void qfixed_kernel(const float * __restrict__ x, const float * __rest
     }
 }
 
+__global__ void qfixed4_kernel(const float * __restrict__ x, const float * __restrict__ d_scale,
+                               signed char * __restrict__ q, float * __restrict__ s, int M, int N)
+{
+    const float scale = *d_scale;
+    const float inv = scale > 0.f ? 1.f / scale : 0.f;
+    const int row = blockIdx.x;
+    const int n4 = N >> 2;
+    const float4 *xr = reinterpret_cast<const float4 *>(x + (size_t)row * N);
+    int *qw = reinterpret_cast<int *>(q + (size_t)row * N);
+    if (threadIdx.x == 0) s[row] = scale;
+    for (int i = threadIdx.x; i < n4; i += blockDim.x) {
+        const float4 v = xr[i];
+        int c0 = __float2int_rn(v.x * inv), c1 = __float2int_rn(v.y * inv);
+        int c2 = __float2int_rn(v.z * inv), c3 = __float2int_rn(v.w * inv);
+        c0 = max(-127, min(127, c0)); c1 = max(-127, min(127, c1));
+        c2 = max(-127, min(127, c2)); c3 = max(-127, min(127, c3));
+        qw[i] = (c0 & 0xff) | ((c1 & 0xff) << 8) | ((c2 & 0xff) << 16) | ((c3 & 0xff) << 24);
+    }
+}
+
 EXPORT int intqmax_dev(const float *d_x, const float *d_gamma, float *d_s_max, int M, int N)
 {
     if (M <= 0 || N <= 0 || !d_x || !d_s_max) return 1;
-    qmax_rows_kernel<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
+    if ((N & 3) == 0) qmax_rows4_kernel<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
+    else              qmax_rows_scalar<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
     return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
 
@@ -165,7 +224,8 @@ EXPORT int intqfixed_dev(const float *d_x, const float *d_scale, signed char *d_
                          int M, int N)
 {
     if (M <= 0 || N <= 0 || !d_x || !d_q || !d_scale) return 1;
-    qfixed_kernel<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
+    if ((N & 3) == 0) qfixed4_kernel<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
+    else              qfixed_scalar<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
     return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
 
@@ -173,7 +233,7 @@ EXPORT int intqfixed_dev(const float *d_x, const float *d_scale, signed char *d_
 // This is the translation layer the integer GEMM needs at every boundary. Doing it with torch
 // elementwise ops cost 183 ms of a 376 ms step (profiled: 963 + 4x480 elementwise launches plus
 // 13 ms of reductions); this replaces all of it with one launch.
-__global__ void qacts_rows_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+__global__ void qacts_rows_scalar(const float * __restrict__ x, const float * __restrict__ gamma,
                                   signed char * __restrict__ q, float * __restrict__ s,
                                   float * __restrict__ s_max, int M, int N)
 {
@@ -209,11 +269,66 @@ __global__ void qacts_rows_kernel(const float * __restrict__ x, const float * __
     }
 }
 
+__global__ void qacts_rows4_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+                                   signed char * __restrict__ q, float * __restrict__ s,
+                                   float * __restrict__ s_max, int M, int N)
+{
+    __shared__ float warp_max[32];
+    const int row = blockIdx.x;
+    const int n4 = N >> 2;
+    const float4 *xr = reinterpret_cast<const float4 *>(x + (size_t)row * N);
+    const float4 *gr = reinterpret_cast<const float4 *>(gamma);
+    const int per = (n4 + blockDim.x - 1) / blockDim.x;
+    float4 v[8];
+    float mx = 0.f;
+    for (int j = 0; j < per && j < 8; j++) {
+        const int i = threadIdx.x + j * blockDim.x;
+        if (i < n4) {
+            v[j] = xr[i];
+            if (gr) {
+                const float4 g = gr[i];
+                v[j].x *= g.x; v[j].y *= g.y; v[j].z *= g.z; v[j].w *= g.w;
+            }
+            mx = fmaxf(mx, fmaxf(fmaxf(fabsf(v[j].x), fabsf(v[j].y)),
+                                 fmaxf(fabsf(v[j].z), fabsf(v[j].w))));
+        }
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1)
+        mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, off));
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    if (lane == 0) warp_max[warp] = mx;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float m = 0.f;
+        const int nw = (blockDim.x + 31) >> 5;
+        for (int w = 0; w < nw; w++) m = fmaxf(m, warp_max[w]);
+        const float scale = m > 0.f ? m / 127.f : 1.f;
+        s[row] = scale;
+        if (s_max) atomicMax((int *)s_max, __float_as_int(scale));
+        warp_max[0] = scale > 0.f ? 1.f / scale : 0.f;
+    }
+    __syncthreads();
+    const float inv = warp_max[0];
+    int *qw = reinterpret_cast<int *>(q + (size_t)row * N);
+    for (int j = 0; j < per && j < 8; j++) {
+        const int i = threadIdx.x + j * blockDim.x;
+        if (i < n4) {
+            int c0 = __float2int_rn(v[j].x * inv), c1 = __float2int_rn(v[j].y * inv);
+            int c2 = __float2int_rn(v[j].z * inv), c3 = __float2int_rn(v[j].w * inv);
+            c0 = max(-127, min(127, c0)); c1 = max(-127, min(127, c1));
+            c2 = max(-127, min(127, c2)); c3 = max(-127, min(127, c3));
+            qw[i] = (c0 & 0xff) | ((c1 & 0xff) << 8) | ((c2 & 0xff) << 16) | ((c3 & 0xff) << 24);
+        }
+    }
+}
+
 EXPORT int intqacts_dev(const float *d_x, const float *d_gamma, signed char *d_q, float *d_s,
                         float *d_s_max, int M, int N)
 {
     if (M <= 0 || N <= 0 || !d_x || !d_q || !d_s) return 1;
-    qacts_rows_kernel<<<M, 256>>>(d_x, d_gamma, d_q, d_s, d_s_max, M, N);
+    if ((N & 3) == 0) qacts_rows4_kernel<<<M, 256>>>(d_x, d_gamma, d_q, d_s, d_s_max, M, N);
+    else              qacts_rows_scalar<<<M, 256>>>(d_x, d_gamma, d_q, d_s, d_s_max, M, N);
     return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
 
