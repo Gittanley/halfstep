@@ -217,8 +217,84 @@ Ship dense for the ultimate artifact. Keep MoE as T6.4, gated on the kernel.
 Grouped-GEMM kernel (prerequisite for any MoE): needed only when the 300M dense artifact exists and the
 question becomes "same score, less inference compute".
 
+## Tier 7: repetition and the 2-epoch decision (priced 2026-11-23, NOT started)
+
+Why this exists: the whole single-epoch ceiling rests on two TinyStories points, 12.0M tokens at 2.2220
+(reference rung, `bench/method_screen.py`) and 385.25M at 1.4888 (the shipped 94,000-step run). They are
+5.00 doublings and 0.7332 nats apart, i.e. 0.1465 nats per doubling. Two readings fit those two numbers
+equally well and they disagree by far more than the harness gate:
+
+| reading | ep1 (measured) | ep2 | ep3 | ep4 |
+|---|---:|---:|---:|---:|
+| power law beta 0.35 | 1.4888 | 1.4221 | 1.3899 | 1.3697 |
+| power law beta 0.50 | 1.4888 | 1.4428 | 1.4224 | 1.4102 |
+| log-linear in doublings (user's theory) | 1.4888 | 1.3423 | 1.2566 | 1.1958 |
+
+The user's theory (2026-11-23): if the first epoch pays, later epochs stay effective. That is exactly the
+log-linear row. It cannot hold forever - it crosses the fitted floor (1.18-1.44) near epoch 4-5 - but the
+epoch 1-4 range is where the two readings differ most, and log-linear there would move the artifact from
+0.5157 BPB toward 0.46 without any architecture change.
+
+### T7.1 Item A: local repetition probe, 85 min, cheapest signal
+
+Reference rung, TinyStories subset of 12M tokens per pass (2,930 steps at batch 8 x 512 = 0.031 epochs of
+`shards_full`, so the corpus is fixed and only the pass count changes), integer path with checkpointing,
+one arm per pass count, each with its own full cosine over its own step count so the schedule shape is
+matched:
+
+| arm | steps | tokens | cost at 16,527 tok/s |
+|---|---:|---:|---:|
+| 1 pass | 2,930 | 12M | 12.1 min |
+| 2 passes | 5,860 | 24M | 24.2 min |
+| 4 passes | 11,720 | 48M | 48.4 min |
+| total, 1 seed | | 84M | **84.7 min** |
+| total, 2 seeds | | 168M | 2.8 h |
+
+Gate: a one-seed reference arm differs by ~0.02 nats (loop4 measured +0.0191 with one seed), while the
+readings differ by 0.08 at pass 2 and 0.17 at pass 4, so one seed decides it. Two seeds only if the
+pass-2 delta lands within 0.03 of either prediction.
+
+Outcome mapping: delta(pass 2) near -0.147 and delta(pass 4) near -0.147 again -> log-linear, run T7.2.
+delta(pass 2) near -0.05 to -0.07 -> power law, the single-epoch ceiling stands and 0.46 BPB needs a bigger
+model, not more passes. A pass-2 delta near zero means the shipped run was already saturated and every
+longer schedule in this plan is wasted.
+
+### T7.2 Item B: fresh 2-epoch Kaggle run, 6.2 h, the shipping candidate
+
+Global batch 16 (per-GPU 8, the configuration v16 measured at 34,507 tok/s) for 94,000 steps: 0.77B tokens,
+1.99 epochs, and **94,000 updates, the same update count as the shipped run**, so the wide-batch penalty
+that confounds v16 is absent here. One cosine over the whole 94,000 steps.
+
+Command (not launched):
+`python -m tools.kaggle_drive push --rung reference --steps 94000 --qat none --int --act-ckpt --gpus 2 --batch 8 --layers 4 --depth 8 --eval-every 2000 --save-every 2000 --log-every 50 --export none`
+
+Interpretation: 1.34 -> log-linear confirmed at shipping scale and the artifact lands near 0.46 BPB at
+17.0M params, about 6.6 MiB (4.5 MiB with a 4-bit embedding). 1.42 -> power law, still a genuine gain over
+1.4888 for 42.5% fewer block params. 1.49 or worse -> the curve has flattened; loop4 then ships only if
+the equal-update comparison says its own cost is still +0.02.
+
+Gate before spending the 6.2 h: T7.1 must come back log-linear, or the user must say the 6.2 h is worth
+running regardless. Kaggle quota 30 GPU h/week, 3.2 h used at the time of writing.
+
+### T7.3 Item C: resume the v16 checkpoint, 3.1 h, least informative
+
+`--resume ck.pt` with `--steps 94000` reloads step 47,000 and continues at `lr_at(47000, 94000) = 8.5e-04`,
+which restarts the cosine mid-way instead of continuing the anneal that ended at 1.50e-04. That makes it a
+second anneal, not a matched repetition test: it can improve the artifact but cannot answer the theory.
+
+Only worth it when the Kaggle session budget is short and a better artifact is wanted without a theory
+answer. It also requires uploading a 195 MB checkpoint as a dataset input.
+
+### T7.4 Ordering and standing rules
+
+A then B. C only if A is log-linear and B cannot be scheduled within the weekly quota. None of the three
+starts without the user's word, each has its cost quoted in minutes before launch, and each runs alone on
+its machine (A on the local GPU, B and C on Kaggle, so A and B may overlap without breaking the one-GPU-job
+rule).
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
-makes an existing number (the ternary gap) undefendable. Tiers 2 (rest) and 3 are candidates, not
-commitments, and each is launched only after its cost and gate are stated.
+makes an existing number (the ternary gap) undefendable. Tiers 2 (rest), 3 and 7 are candidates, not
+commitments, and each is launched only after its cost and gate are stated. Tier 7 is decided first,
+because its answer either retires the single-epoch ceiling (T6.1) or confirms it.
