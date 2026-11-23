@@ -415,34 +415,34 @@ that needs the body.
   def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:151  
   def unpack_lut_word(byte_value: int) -> np.ndarray  #:156  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
-# trainer/qat.py (305 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
+# trainer/qat.py (313 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:23  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
   def ternary_ste(w)  #:56  gamma * round(w / gamma) on the forward pass, identity on the backward pass.
-  def ternary_boundary(w, a=0.5, s=0.25)  #:74  Ternary forward, boundary-aware straight-through gradient.
-  def ternary_ef(w, err)  #:97  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
-  def absmax_ste(w, bits=4)  #:116  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
-  class QATEmbedding(nn.Module)  #:130  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
-    def __init__(self, emb, levels=3, bits=None)  #:137  
-    def quantised(self)  #:148  
-    def forward(self, idx)  #:153  
-  class FactorEmbedding(nn.Module)  #:158  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
-    def __init__(self, emb, rank)  #:166  
-    def quantised(self)  #:174  
-    def forward(self, idx)  #:177  
-  class QATLinear(nn.Module)  #:181  nn.Linear whose weight is ternarised each forward pass.
-    def __init__(self, lin, levels=3, ef=False, boundary=None)  #:188  
-    def quantised(self)  #:206  The weights this layer uses. With `ef` the residual carries between steps.
-    def forward(self, x)  #:222  
-  class ActQuant  #:226  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
-    def __init__(self, granularity="token")  #:234  
-    def __call__(self, x)  #:239  
-  class QATActLinear(QATLinear)  #:248  Ternary weight, int8 activation, both straight-through.
-    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None)  #:251  
-    def forward(self, x)  #:255  
-  def factorise_embedding(model, rank)  #:259  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
-  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None, boundary=None)  #:269  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
-  def code_snapshot(model)  #:290  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
-  def code_change_rate(before, after)  #:297  Fraction of ternary entries whose code differs between two snapshots.
+  def ternary_boundary(w, a=0.5, s=0.25, shape="gauss")  #:74  Ternary forward, boundary-aware straight-through gradient.
+  def ternary_ef(w, err)  #:105  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
+  def absmax_ste(w, bits=4)  #:124  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
+  class QATEmbedding(nn.Module)  #:138  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
+    def __init__(self, emb, levels=3, bits=None)  #:145  
+    def quantised(self)  #:156  
+    def forward(self, idx)  #:161  
+  class FactorEmbedding(nn.Module)  #:166  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
+    def __init__(self, emb, rank)  #:174  
+    def quantised(self)  #:182  
+    def forward(self, idx)  #:185  
+  class QATLinear(nn.Module)  #:189  nn.Linear whose weight is ternarised each forward pass.
+    def __init__(self, lin, levels=3, ef=False, boundary=None)  #:196  
+    def quantised(self)  #:214  The weights this layer uses. With `ef` the residual carries between steps.
+    def forward(self, x)  #:230  
+  class ActQuant  #:234  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
+    def __init__(self, granularity="token")  #:242  
+    def __call__(self, x)  #:247  
+  class QATActLinear(QATLinear)  #:256  Ternary weight, int8 activation, both straight-through.
+    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None)  #:259  
+    def forward(self, x)  #:263  
+  def factorise_embedding(model, rank)  #:267  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
+  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None, boundary=None)  #:277  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
+  def code_snapshot(model)  #:298  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
+  def code_change_rate(before, after)  #:305  Fraction of ternary entries whose code differs between two snapshots.
 
 # trainer/quant.py (59 lines) -- trainer/quant.py -- int8 activations + guards that stop silent overflow.
   ACT_MAX = ...  #:4
@@ -1055,7 +1055,7 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (125 lines)
+# bench/rule_screen.py (132 lines)
   RUNGS = ...  #:27
   RULES = ...  #:28
   def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None)  #:31  

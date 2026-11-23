@@ -1409,6 +1409,48 @@ budget it twice.
 T15.6 (14 min) -> T15.3 (population, 2 h) -> T15.1/T15.7 (30 min) -> nothing from T15.2/15.4/15.5/15.8
 unless a new measurement reopens them.
 
+## Tier 16: the five proposed paradigms, ranked by cost per ceiling
+
+Written 2026-11-23, after T15.6 measured. Ranking rule: how many nats per hour of work, where every claim
+below is bounded by a number already on file. "Ceiling" means the best case if the idea works perfectly.
+
+| rank | paradigm | cost | ceiling | verdict |
+|---|---|---|---|---|
+| 1 | **warm-to-hard ternary annealing** (untested, and the only one of the five not already measured in some form) | 20 min build + 8 min GPU | the ternary gap is +0.019 (H8) to -0.09 (MI); annealing attacks the gap itself, not the optimiser | DO THIS FIRST |
+| 2 | **LLM-guided evolutionary program search over multi-line policies** (= T15.3a/b already specified) | ~2 h build + 2 h GPU | T14.3's one searched scalar bought -0.088; a stateful policy can express hysteresis, flip budgets, rank-1 corrections | SECOND, harness reusable for 3 |
+| 3 | **unrolled bilevel meta-optimization** (backprop validation loss through K QAT steps) | 1-2 days build; each candidate needs K-step unrolls, memory 4-6x | highest theoretical ceiling of the five, but it optimises ~20 params against ONE validation batch: overfit risk is the known failure mode (a synthetic target once scored 0.999 while the update was 61% wrong) | THIRD, only with a held-out meta-validation split |
+| 4 | **matrix spectral / polar orthogonalisation** | 1 h build + 10 min GPU (Muon exists) | already rejected once: Muon -0.1877 nats but 23% slower steps, a tie per second. Spreading flips across singular vectors is a real idea but needs a flip-spread diagnostic first | FOURTH, diagnostic before arm |
+| 5 | **rate-distortion / optimal transport thresholds** | 4-8 h build | low: three closed forms for the ternary scale and three for embedding damage all failed, and the diagonal Fisher bound ranks but does not price. An RD solver needs a distortion measure that predicts nats; ours does not | LAST |
+
+### T16.1 Warm-to-hard annealing (rank 1)
+
+`w_eff = (1 - alpha(t)) * clamp(w/gamma, -1, 1) + alpha(t) * code`, alpha ramp 0 -> 1 over the first
+15-20% of steps. Four arms: alpha ramp over 10% / 20% / linear-to-midpoint, against hard ternary from step 0,
+3 paired seeds, 700 steps micro: **~10 min GPU, ~20 min build**. Gate <= -0.05 nats paired.
+Why it is credible where the optimiser arms were not: every measured ternary cost (H8 +0.019, the int-path
+train gap) is a *commitment* cost, and this is the only paradigm on the list that changes when the
+commitment happens.
+
+### T16.2 Fusing the combination's overhead: DONE, and the answer is compile
+
+Measured, not planned: the overhead is +8.9% per step (not the 17% an arm-level average suggested), an
+exp-free bump saves 0.55 ms of it, and `torch.compile(mode="reduce-overhead")` on the step takes 99.65 ->
+**80.73 ms** (1.22x the same eager step), making the combined rule **1.58x** wall clock to the control's
+target loss. Compile is for speed claims only; a compiled trajectory differs from eager by up to 2.3e-02 per
+step, so any nats number stays eager.
+
+### T16.3 Already dead among the proposed current strategies (do not rebuild)
+
+- **MTP-2 auxiliary head**: measured and rejected, +2.0499 nats (sd 0.3074) at lambda 0.3, +0.6792 at 0.1,
+  throughput 42.5k -> 27.8k. `ModelCfg.mtp` stays off.
+- **Ternary hysteresis / Schmitt deadzone**: this is error feedback with a wider deadzone; error feedback
+  measured +0.2979 (se 0.2266), a null. A deadzone can only remove flips error feedback was already free
+  to make.
+- **Live PySR meta-controller on lr / ste_boundary_a**: the lr axis has lost twice (lr2x +0.4098, lr_half
+  -0.0524) and the boundary amplitude is already swept (0.5 beats 1.0). A controller would be modulating
+  two knobs whose optima are flat or known; parked behind T15.1b.
+- **Offline PySR + evolutionary loop**: that is T15.3, ranked 2 here.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently

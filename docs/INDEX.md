@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (693 lines, 73.4 KB)
+## NOTES.md (694 lines, 73.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2678 lines, 156.0 KB)
+## docs/MEASURED.md (2705 lines, 157.6 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -177,11 +177,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The step dumped as numpy math (2026-11-23)  #:2479
   Replacing a function instead of rewriting it (2026-11-23)  #:2518
   The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2534
-  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2556
-  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2582
-  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2606
-  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2633
-  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2657
+  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2556
+  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2583
+  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2609
+  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2633
+  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2660
+  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2684
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -217,6 +218,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1431 lines, 94.1 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1473 lines, 97.9 KB)
   (history; outline omitted - grep the file if you need it)
 
