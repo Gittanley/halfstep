@@ -616,6 +616,99 @@ for another reason, and only if that run is scheduled anyway.
 4. T10.5's sparsity micro arm rides along with any micro screen already running; T10.4 rides along with the
    next retrain that happens for another reason.
 
+## Tier 11: maximum compression versus lost nats (priced 2026-11-23, NOT started)
+
+Tier 10 asks what is free. This tier asks the question that actually decides a file size: **given a quality
+budget, which combination of knobs is cheapest per byte, and what does the frontier look like?** The
+objective is one sentence: minimise nats subject to artifact bytes <= B, and report the frontier so B can be
+chosen rather than guessed. Every number below is either measured on this repo or labelled projected.
+
+### T11.1 The measured price of a byte, sorted
+
+Each row is a knob with its measured nats cost and the bytes it removes, both against the shipped 7.45 MiB /
+1.5042 nats. `nats/MB` is the quantity a greedy allocation sorts on. Sources: `docs/MEASURED.md`, the
+allocation-curve section and the artifact-metrics table.
+
+| knob | bytes removed | nats cost | nats/MB | status |
+|---|---:|---:|---:|---|
+| embedding 8 -> 4 bits, 30% kept (shipped) | 1.40 MB | +0.0009 | 0.00064 | measured |
+| embedding 8 -> 4 bits, 10% kept | 1.80 MB | +0.0023 | 0.00128 | measured |
+| embedding uniform 4 bits | 2.04 MB | +0.0127 | 0.00623 | measured |
+| position table 8 -> 4 bits | 0.06 MB | +0.001173 | 0.0196 | measured (mathlab, real weights) |
+| low embedding rows 4 -> 3 bits | 0.35 MB | +0.0064 | 0.0183 | measured (mathlab, real weights) |
+| embedding 4 -> 3 bits everywhere | 1.03 MB | +0.0386 | 0.0375 | measured (mathlab, real weights) |
+| loop4 / combo block sharing | 1.62 MB | +0.0191 | 0.0118 | measured (reference, 12M tokens) |
+| RoPE instead of the position table | 0.24 MB | <= +0.001 | ~0.004 | projected, gate set |
+| 3:4 structured sparsity | 1.10 MB | unknown | unknown | unpriced, needs a QAT constraint |
+| vocab 8192 -> 4096 | ~0.6-0.8 MB at 4 bits | unknown | unknown | unpriced, needs shards |
+| ternary -> 4 or 8 levels | **negative** | +0.34 / +0.36 | dominated | measured, closed |
+| any lossless repacking (T10.0) | 0.055 MB total | 0 | - | measured, closed |
+
+Two facts this table forces:
+
+1. **The mask curve is convex and already saturating.** Going from 30% kept to 10% kept buys 0.40 MB for
+   0.0014 nats (0.0035/MB); going from 30% kept to uniform 4 bits buys 0.64 MB for 0.0118 (0.018/MB). So the
+   first MB out of the embedding costs 0.0035 and the last one 0.018, a 5x rise. Any file below 6.8 MiB is
+   paying steeply for embedding bytes, which is exactly why T10.1 (QAT at the shipped width) is worth more
+   than every post-hoc knob combined: it removes the 0.0127 instead of trading against it.
+2. **Below ~6.3 MiB, architecture is cheaper than quantisation.** 3-bit embedding costs 0.018-0.038/MB, while
+   loop4's 1.62 MB costs 0.0118/MB. That ordering is the whole reason the next big move is a retrain and not
+   a tighter table.
+
+### T11.2 The frontier, as it stands
+
+Measured points, in bytes order. `projected` means assembled from measured pieces but not itself measured;
+the plan does not ship a projected row without an arm.
+
+| artifact | MiB | nats | delta vs shipped | kind |
+|---|---:|---:|---:|---|
+| int8 embedding (uniform) | 8.86 | 1.5042 | 0 | measured |
+| 30% kept (shipped) | 7.45 | 1.5050 | +0.0008 | measured |
+| 10% kept | 7.14 | 1.5061 | +0.0018 | measured |
+| uniform 4 bits | 6.82 | 1.5169 | +0.0127 | measured |
+| 3 bits everywhere | 6.35 | 1.5430 | +0.0386 | cost measured on real weights, size projected |
+| 2-bit low rows | 6.75 | 1.5350 | +0.0310 | same |
+| combo (13,902,848 params, emb8) | 5.83 | +0.0191 expected | +0.0191 | size measured, quality measured at 12M tokens |
+| combo + 4-bit-trained embedding | ~3.8 | +0.0191 + eps | ~+0.02 | projected, one retrain |
+
+### T11.3 The best lossy combination, and how it is chosen
+
+Procedure, in this order, because the knobs are not independent:
+
+1. **Run the one knob that removes cost instead of adding it.** T10.1 (`--qat-emb4`) takes the uniform 4-bit
+   table from +0.0127 to approximately zero, which also deletes the mask. Nothing else in the table is
+   negative, so this dominates every post-hoc combination at 6.82 MiB and below.
+2. **Then sort the remaining knobs by nats/MB** and take them in order until the byte target is met: RoPE
+   (~0.004/MB) before combo (0.0118/MB) before any 3-bit embedding (0.018+/MB). Sparsity and vocab insert
+   themselves where their arms land.
+3. **Confirm the chosen combination with ONE arm, not one arm per knob.** The table's costs are additive only
+   in the small-perturbation regime where they were measured; two interactions are already known and are not
+   additive: QAT at 4 bits *removes* post-hoc cost rather than adding to it, and loop4's penalty at reference
+   scale (+0.0191 at 12M tokens) may move with the token budget, which is why T8.3/F3 exists.
+
+Candidate combinations, each with the run it needs and its gate:
+
+| combo | artifact | expected nats | run | gate |
+|---|---:|---:|---|---|
+| C1 = T10.1 alone | 6.82 MiB | ~0 | reference, 94k steps, 2 seeds | <= 0.0002 |
+| C2 = C1 + RoPE + pos4 | ~6.5 MiB | <= +0.0015 | same run (RoPE in it, pos4 post-hoc) | <= 0.002 |
+| C3 = C2 + combo blocks | ~3.8 MiB | <= +0.025 | one retrain, 13.9M params, emb4 QAT | <= +0.005 over C2 |
+| C4 = C3 + vocab 4096 | ~3.0-3.2 MiB | unknown | shard rebuild + the same retrain | <= +0.005 over C3 |
+
+Decision rule, recorded so the answer is not re-argued per run: **pick the smallest file whose measured total is
+within 0.005 nats of the shipped 1.5042.** That tolerates one label of quality loss at 0.3428 BPB/nat
+(= 0.0017 BPB) and is 25x the 512-batch protocol's s.e., so it cannot be satisfied by noise.
+
+### T11.4 What kills this tier
+
+- If C1 measures worse than +0.005, the 4-bit embedding is not free even when trained, the mask returns, and
+  the file stays at 7.45 MiB: T10.2/T10.3 are then the only routes below 6 MiB and they are trades.
+- If C3's combination lands more than 0.005 worse than the sum of its measured parts, additivity is dead for
+  this table and every future combination needs its own arm: the plan reverts to one knob per run, which is
+  what it did before this tier existed.
+- Any combo that needs a shard rebuild (C4) is decided after C3 reports, never in parallel, because C3's
+  number sets the quality budget C4 is spending against.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
@@ -625,4 +718,7 @@ because its answer either retires the single-epoch ceiling (T6.1) or confirms it
 artifact, and its predicted effect is inside the screen's noise, so it runs only after the combo/loop4
 retrain decision. Tier 10 is the compression tier: packing is closed by measurement (every lossless layout
 is within 1.2% of the code entropy), so its items are retrains that remove numbers or make them cheap, and
-T10.1's flag is built and waiting on a GPU run.
+T10.1's flag is built and waiting on a GPU run. Tier 11 turns those prices into the bytes-versus-nats
+frontier: pick the smallest file whose measured total is within 0.005 nats of 1.5042, sort knobs by
+nats/MB (RoPE before block sharing before any 3-bit embedding), and confirm a chosen combination with
+one arm rather than one arm per knob.
