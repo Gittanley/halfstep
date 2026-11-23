@@ -450,30 +450,38 @@ Risk: the int8 head path already exists and was a quality null (-0.02..+0.08 nat
 this moves memory and speed only. If the chunked dp4a head measures slower than flat, the item is closed
 with that reading, not retried with a different chunk size.
 
-### T9.3 The arithmetic surface: what is checked and what is not, measured 2026-11-23
+### T9.3 The arithmetic surface: measured, closing 2026-11-23
 
-Thirteen rules are checked in `bench/mathlab.py` (float32; int8 acts; 2/3/4/6/8-bit weights; ternary;
-2-6-bit activations; static softmax shift; chunked CE; norm-gain fold; power-of-two act scale; int8 q/k/v
-attention; FAVOR+; bf16/fp16 residual; group scales on ternary masters). The remainder, split by whether
-arithmetic can settle it at all:
+Twenty rules are now priced in `bench/mathlab.py` (14 tests). The first thirteen: float32; int8 acts;
+2/3/4/6/8-bit weights; ternary; 2-6-bit activations; static softmax shift; chunked CE; norm-gain fold;
+power-of-two act scale; int8 q/k/v attention; FAVOR+; bf16/fp16 residual; group scales on ternary masters.
+The seven that were open are now measured:
 
-Arithmetic, still unchecked, ordered by whether a decision could ride on the result:
+| question | measured | decision |
+|---|---|---|
+| per-channel vs per-token activation scales | 8-bit -0.00015, 4-bit -0.001 (token -0.0018), 3-bit +0.001 | no win, per-token absmax stays |
+| asymmetric ternary {-a, 0, +b} | -0.0058 vs symmetric -0.0085 at the same 2 bits + one fp16/row | +0.0028 nats, below the reference gate (~0.01), retrain-only, declined |
+| bf16 / fp16 logits before CE | +4.8e-05 / +2.4e-06 | free but moot: chunked CE never materialises the logit tensor |
+| Hadamard rotation plus quantisation | flat matrix 0.1409 vs 0.1370; one channel x20 0.1096 vs 0.2087 | outlier mechanism confirmed; rotation is not a general lever |
+| error feedback / stochastic rounding | 0.0967 vs 0.0967 at 4 bits; SR 0.1629 | EF needs repeated rounding in training, not one pass; SR worse per draw |
+| fp8 e4m3 weights, fp8 3-bit acts | -0.0199 / +0.0010 | a format, not a compression; unusable on cc 7.5 anyway |
+| int16 / int12 residual, per-token exponent | -0.0045 / +0.0035 | free: the residual stream need not be fp32 |
+| tanh GELU, exp as (1+z/8)^8 | -5.7e-08 / +0.0088 | tanh GELU free in loss, same cost on this GPU; polynomial exp is a function change with no device saving |
 
-1. Per-channel vs per-token activation scales. Kernels use per-token absmax; a per-channel vector may cut
-   the int8 activation error. Cross-step reuse of a scale was already shown unsafe (`bench/scale_drift.py`),
-   so this is a per-batch statistic.
-2. Asymmetric ternary {-a, 0, +b}, and per-row vs per-block gamma. Costs one more fp16 per row. Post-hoc
-   only: the shipped gamma is a trained parameter, so applying it means retraining.
-3. bf16/fp16 logits and cross entropy: shrinks the head's output buffer. Error unmeasured.
-4. Hadamard rotation plus quantisation in the testbed. Rotation is exact and cuts the static-int8 relative
-   L2 error from 0.0335 to 0.0166 on real weights, but the per-row absmax passes it would delete cost
-   0.00 ms, so it is a speed lever that is already free.
-5. Error feedback / residual carry on quantisation, and stochastic vs round-to-nearest. Arithmetic at a
-   fixed point; the real answer needs training, so the testbed alone settles nothing.
-6. fp8 e4m3/e5m2 emulation, int16 residual with a per-token exponent, per-layer bit allocation across
-   blocks. All priceable, none blocking.
-7. Softmax/exp and GELU approximations. Error is measurable, but the device exp is one MUFU op, so no
-   decision rides on it.
+Stack consequence, stated plainly: **no line of the shipped stack changes.** The rounds closed six ideas,
+opened three capacity options and declined one retrain.
+
+Open, unbuilt, capacity only:
+
+1. int8 q/k/v attention: 2.1e-05 nats, and attention is 25% of a 512-context step. No dp4a attention kernel
+   exists; this is the only arithmetic result that points at step time. Price the kernel before writing it.
+2. int16/int12 residual with a per-token exponent: free in loss; the device MLP could stop carrying fp32
+   between blocks.
+3. bf16 activation buffer: free in loss (2.8e-05), and already redundant with chunked CE for the head.
+
+Closed: per-channel activation scales, group scales on ternary masters, error feedback, rotation as a
+quality lever, FAVOR+ / linear attention (error 2.07 at the model's |q|^2 ~ 77), power-of-two act scale
+(0.00 ms), norm-gain fold (0.26% of a token).
 
 Not settlable by pure math, so "every variant" has no meaning here: whether a changed rule still reaches
 1.5 nats (training dynamics), throughput (the hardware), and coherence (generated text).
