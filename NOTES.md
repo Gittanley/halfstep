@@ -679,3 +679,4 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   Also closes "predict bit allocation from row stats": the mask must be a measured sweep.
   -- next action: T11.5 fit-the-deployed-scales is still the only cheap post-hoc lever; everything else is
   compute or tokens.
+- mathdump: `bench/mathdump.py` traces one real step with make_fx under SDPBackend.MATH and emits verified numpy (`_tmp/mathdump/forward_math.py` 317 nodes, `backward_math.py` 661 nodes, 75 aten targets). Agreement: logits 2.2e-04/scale 1.5, loss 5e-06, every grad 2.0e-05 abs / 2.8e-04 rel. Census: 1.019 G-MAC, the tied head's three matmuls are 39%.

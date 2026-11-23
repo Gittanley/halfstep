@@ -2475,3 +2475,30 @@ Why none of them work: the embedding is tied, so a row is also an input vector t
 The damage is dominated by that eight-block path, not by the single logit column the row also owns, and
 that path has no closed form. The mask must stay a measured sweep, and it is already on its frontier
 (0.0025 nats/MiB at 30%, 5x the block marginal). Rank axis closed.
+
+## The step dumped as numpy math (2026-11-23)
+
+`bench/mathdump.py` runs one real training step under `make_fx(..., tracing_mode="real")` and writes the
+whole thing out as executable numpy: `_tmp/mathdump/forward_math.py` (317 nodes) and
+`_tmp/mathdump/backward_math.py` (661 nodes). Both are verified against torch before they are written.
+
+    python -m bench.mathdump                # micro rung, emit + verify
+    python -m bench.mathdump --rung small
+
+The fused attention node is opaque, so the trace runs under `SDPBackend.MATH`; that is what lowers it to
+bmm + softmax + where, which is the arithmetic we want to read. 75 distinct aten targets appear.
+
+| check | measured |
+|---|---|
+| forward logits, numpy vs torch | max abs 2.20e-04 on a scale of 1.5 |
+| step loss | 8.96898603 vs 8.96898174 (5e-06) |
+| every gradient, 36 tensors | max abs 2.03e-05, worst relative 2.85e-04 |
+
+The emitted files are SSA over parameters `P["_param_constant*"]`, so a rewrite can be applied and the
+same `step()` re-run to prove it. `tests/test_mathdump.py` pins the agreement on a 1-layer model.
+
+What the census says, micro rung, one 2x32 step: 1.019 G-MAC over 75 matmul nodes. The top three are the
+tied head, 134.2 M-MAC each (logits 64x256 @ 256x8192, its input gradient, its parameter gradient) = 39%
+of the whole step. The FFN and projection matmuls are 16.8 M-MAC each. So the head is the single largest
+arithmetic block, and `trainer/head_factor.py` already measures a two-level (page + offset) head at 42.7x
+fewer MACs on training NLL; it is a training-only saving with its quality at scale still unmeasured.

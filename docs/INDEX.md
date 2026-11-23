@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (681 lines, 69.5 KB)
+## NOTES.md (682 lines, 69.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2477 lines, 143.9 KB)
+## docs/MEASURED.md (2504 lines, 145.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -174,6 +174,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2387
   Symbolic search on a measured target (T11.6, 2026-11-23)  #:2415
   Three closed forms for embedding damage, all wrong (2026-11-23)  #:2449
+  The step dumped as numpy math (2026-11-23)  #:2479
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
