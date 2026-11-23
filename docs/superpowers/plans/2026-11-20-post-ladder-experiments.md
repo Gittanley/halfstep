@@ -1008,7 +1008,7 @@ is the only version of the claim that says "depth at test time is cheaper than p
 equal-token control proves nothing because it spent twice the compute to do it. If equal-token wins but
 equal-compute loses, the item is closed as compute-heavy rather than capacity-cheap.
 
-### T13.8 Ordering and kill conditions
+### T13.11 Ordering and kill conditions
 
 Order: T13.1 (2 h) -> T13.10 build+arms (5 h GPU, no ship risk) -> T13.7a probe then T13.7 if the probe
 holds -> T13.9 once a fixed-buffer decode loop exists -> T13.2 (weeks of quota) -> T13.3 (one round) ->
