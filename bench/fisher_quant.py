@@ -10,7 +10,8 @@ and because `q` depends on `s` the fixed point is iterated three times from the 
 ranks rows by their loss energy, which prices a mixed-precision table (8 bits on the rows that matter,
 4 on the rest) instead of the uniform allocation the byte menu already reported as being at the corner.
 
-Arms (everything except the embedding comes from `model_ref_codes.npz`):
+Arms (everything except the embedding comes from the uniform int8 build,
+`model_ref_codes_int8.npz`; the adopted mixed table is `model_ref_codes.npz`):
 
   ship      - the shipped int8 embedding, loaded through load_compressed (reproduces 1.5042)
   i8_check  - int8 rebuilt from the ck2.pt masters, which must be bit-identical to `ship`
@@ -37,7 +38,7 @@ from trainer.export import load_compressed, save_compressed
 from trainer.model import TinyLM
 
 CKPT = "ck2.pt"
-SHIP = "model_ref_codes.npz"
+SHIP = "model_ref_codes_int8.npz"  # the uniform int8 build, i.e. the baseline these arms are measured against
 TOKENIZER = "data/tokenizer/ts8k.model"
 HUMAN = "data/tinystories/TinyStories-valid-clean.txt"
 BATCH, SEQ = 8, 512

@@ -635,22 +635,22 @@ that needs the body.
   def text_metrics(model, sp, texts, human, device, label)  #:277  
   def main(argv=None)  #:289  
 
-# bench/fisher_quant.py (231 lines)
-  CKPT = ...  #:39
-  SHIP = ...  #:40
-  TOKENIZER = ...  #:41
-  HUMAN = ...  #:42
-  TOP8 = ...  #:44
-  def load_masters(model, path=CKPT)  #:47  
-  def master_emb()  #:54  
-  def quant_rows(w, bits, H=None)  #:59  
-  def row_energy(w, H)  #:74  
-  def arm_mib(bit_per_element)  #:78  
-  def fisher(model, batches, dev, n_tok)  #:83  
-  @torch.no_grad() def score(model, batches, dev, prompts, sp, n_gen)  #:97  
-  def build_arms(mw, H, i8, tops, rank="fisher")  #:114  
-  def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:133  
-  def main()  #:179  
+# bench/fisher_quant.py (232 lines)
+  CKPT = ...  #:40
+  SHIP = ...  #:41
+  TOKENIZER = ...  #:42
+  HUMAN = ...  #:43
+  TOP8 = ...  #:45
+  def load_masters(model, path=CKPT)  #:48  
+  def master_emb()  #:55  
+  def quant_rows(w, bits, H=None)  #:60  
+  def row_energy(w, H)  #:75  
+  def arm_mib(bit_per_element)  #:79  
+  def fisher(model, batches, dev, n_tok)  #:84  
+  @torch.no_grad() def score(model, batches, dev, prompts, sp, n_gen)  #:98  
+  def build_arms(mw, H, i8, tops, rank="fisher")  #:115  
+  def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:134  
+  def main()  #:180  
 
 # bench/fwd_shape.cu (83 lines)
   static double median_ms(...  #:20
