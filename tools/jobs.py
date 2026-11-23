@@ -49,6 +49,7 @@ class Job:
     stages: list[list[str]]
     tokens_per_seed: float = 0.0
     rate: float = 0.0
+    arms: int = 1  # one process can train several arms; the cost is per arm
     gate: str = ""
     next_pass: str = ""
     next_fail: str = ""
@@ -59,7 +60,7 @@ class Job:
     block: Callable[[dict[str, Any]], tuple[str, bool]] | None = None
 
     def minutes(self, seeds: int) -> float:
-        return 0.3 + self.tokens_per_seed * seeds / max(self.rate, 1.0) / 60.0
+        return 0.3 + self.tokens_per_seed * seeds * self.arms / max(self.rate, 1.0) / 60.0
 
     def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]:
         out = []
@@ -129,6 +130,7 @@ JOBS: dict[str, Job] = {
         ],
         tokens_per_seed=8.2e6,
         rate=18400.0,
+        arms=4,
         gate="promote the combination at <= -0.05 nats paired vs adam, and it must beat both single arms; "
         "a tie with grad alone retires the boundary surrogate at scale",
         next_pass="train the shipping candidate with the winning combination and confirm the artifact scores "
@@ -159,6 +161,7 @@ JOBS: dict[str, Job] = {
                 "logs/rule_horizon.json",
             ]
         ],
+        arms=2,
         tokens_per_seed=6.3e6,
         rate=40000.0,
         gate="read the printed `paired val diff` for grad vs adam; promote at <= -0.05 nats (3 seeds, "
@@ -190,6 +193,7 @@ JOBS: dict[str, Job] = {
                 "logs/rule_reference.json",
             ]
         ],
+        arms=2,
         tokens_per_seed=8.2e6,
         rate=18400.0,
         gate="promote at <= -0.05 nats paired (the reference rung's gate is ~0.05); anything smaller is "
