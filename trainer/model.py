@@ -49,6 +49,7 @@ class ModelCfg:
     rot: bool = False  # Hadamard rotation of the residual stream; needs norm="rms" to be exact
     mtp: float = 0.0  # weight of an extra block's t+2 loss; 0 disables it (training only, never exported)
     chunked_ce: int = 0  # vocabulary chunk size for a logit-free loss; 0 keeps the flat logits
+    chunked_ce8: bool = False  # run each chunk's head matmuls on the int8 dp4a kernels (T9.2)
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -315,7 +316,11 @@ class TinyLM(nn.Module):
         The MoE load-balance term is added here, and only here, so a routed model cannot be trained
         while silently skipping the router's own gradient.
         """
-        if self.cfg.chunked_ce:
+        if self.cfg.chunked_ce and self.cfg.chunked_ce8:
+            from trainer.loss import chunked_ce8_loss  # noqa: PLC0415
+
+            nll = chunked_ce8_loss(out, targets, self.head_weights(), self.cfg)
+        elif self.cfg.chunked_ce:
             from trainer.loss import chunked_ce_loss  # noqa: PLC0415  (keeps the import graph small)
 
             nll = chunked_ce_loss(out, targets, self.head_weights(), self.cfg)

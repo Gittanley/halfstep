@@ -610,3 +610,8 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - bench/pack_price.py: base-243 / BITCOS / 3:4 all priced on the shipped codes -- the file already deflates to 1.603 b/w against a 1.5847 b/w entropy bound, so every repacking idea is a sub-1% null -- next: do not build a packer; QAT-side sparsity is the only lever that moves block bytes and it costs a retrain.
 - trainer/q158.py: pack_bitcos/unpack_bitcos exist and `save_compressed(bitcos=...)` is off by default; measured exact round trip but only -0.6% of block bytes -- next: leave off; revisit only if block bytes ever dominate a much larger model's artifact.
 - lesson: my own bench decoded 2-bit codes with a LUT that mapped code 0 to zero instead of -1, inventing a 42% BITCOS win -- decode with the shipping decoder, compress per array as stored, never a concatenated stream.
+
+## T9.2 int8 chunked head: measured, not a speed win
+- `--batch 8` reference rung: flat int8 head 266.2 ms / 15,385 tok/s / 1,946 MiB | chunked fp32 334.0 / 12,264 / 1,522 | chunked int8 298.1 / 13,740 / 1,534. The dp4a chunk recovered 36 of 68 ms; still 12% over flat. Closed as capacity-only; residual cost is two `exp` passes over 8,192 logits plus 16 launches, not matmuls.
+- Bug met: `torch.randn(..., generator=g)` with a CPU generator on device="cuda" raises `Expected a 'cuda' device type for generator but found 'cpu'` -> build the generator with `device="cuda"`.
+- ruff ARG004 on an autograd Function whose weight arg exists only to return its gradient: rename to `_w`; `apply()` is positional so nothing else changes.

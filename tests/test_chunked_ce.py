@@ -1,5 +1,6 @@
 """Chunked cross entropy must be the same function, and the same gradient, as the flat one."""
 
+import pytest
 import torch
 import torch.nn.functional as F
 
@@ -46,3 +47,23 @@ def test_the_logit_tensor_is_never_saved_for_backward():
         chunked_ce(x, w, t, 256).backward()
     assert (n, v) not in seen, seen
     assert max(sh[1] if len(sh) > 1 else 0 for sh in seen) <= 256, seen
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="the int8 head needs the dp4a kernels")
+def test_the_int8_chunked_head_matches_cross_entropy_and_its_gradient():
+    """T9.2: same loss and gradient as F.cross_entropy, within the int8 code's own resolution."""
+    from trainer.loss import chunked_ce8
+
+    n, d, v = 512, 64, 256
+    g = torch.Generator(device="cuda").manual_seed(0)
+    x = torch.randn(n, d, generator=g, device="cuda")
+    w = torch.randn(v, d, generator=g, device="cuda") * 0.05
+    t = torch.randint(0, v, (n,), generator=g, device="cuda")
+    x1, w1 = x.clone().requires_grad_(), w.clone().requires_grad_()
+    ref = F.cross_entropy(x1 @ w1.T, t)
+    ref.backward()
+    x2, w2 = x.clone().requires_grad_(), w.clone().requires_grad_()
+    got = chunked_ce8(x2, w2, t, 64)
+    got.backward()
+    assert torch.allclose(got.detach(), ref.detach(), rtol=2e-2), (got.item(), ref.item())
+    assert torch.allclose(x2.grad, x1.grad, rtol=5e-2, atol=5e-4)
+    assert torch.allclose(w2.grad, w1.grad, rtol=5e-2, atol=5e-4)

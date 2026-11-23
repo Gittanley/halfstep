@@ -79,3 +79,91 @@ def chunked_ce_loss(out, targets, w, cfg):
     if cfg.n_pages:
         raise NotImplementedError("chunked cross entropy supports the flat head only")
     return chunked_ce(out.reshape(-1, out.shape[-1]), w, targets.reshape(-1), cfg.chunked_ce or CHUNK)
+
+
+class _ChunkedCE8(torch.autograd.Function):
+    """The same loss with each chunk's logits produced by the int8 dp4a kernel.
+
+    Measured reason this exists (T9.2): the fp32 chunked loss is a capacity lever that costs 18.6% of the
+    step on the integer path (344.5 ms against 290.6 ms flat), because it recomputes the head matmul in
+    fp32 twice while the flat path's head is one cheap dp4a GEMM. Using the same kernel per chunk should
+    recover that: the head weights are already int8 in the shipped artifact, so the codes are the model.
+
+    The gradient of the dequantised weight is exactly `p.T @ x` (chain rule through gamma * codes), so it
+    is returned as the gradient of the fp32 master and the STE comes for free.
+    """
+
+    @staticmethod
+    def forward(ctx, x, _w, packed, target, chunk):
+        from trainer.inttorch import _check, _ptr, defs_for_torch, quantize_acts_t  # noqa: PLC0415
+
+        codes, gamma = packed
+        n, v = x.shape[0], codes.shape[0]
+        d = defs_for_torch()
+        q, sx = quantize_acts_t(x)
+        deq = codes.to(torch.float32).norm(dim=1) * gamma
+        shift = x.norm(dim=1) * deq.max()
+        acc = torch.zeros(n, device=x.device, dtype=torch.float32)
+        true = torch.zeros(n, device=x.device, dtype=torch.float32)
+        for lo in range(0, v, chunk):
+            hi = min(lo + chunk, v)
+            nu = hi - lo
+            logits = torch.empty(n, nu, device=x.device, dtype=torch.float32)
+            _check(d.intgemm_forward8_dev(_ptr(q), _ptr(codes[lo:hi]), _ptr(sx), _ptr(gamma[lo:hi]),
+                                          n, nu, x.shape[1], _ptr(logits)), "intgemm_forward8_dev")
+            acc += (logits - shift[:, None]).exp().sum(dim=1)
+            sel = (target >= lo) & (target < hi)
+            if sel.any():
+                pick = (target - lo).clamp(0, nu - 1)
+                true = true + torch.where(sel, logits.gather(1, pick[:, None])[:, 0], 0.0)
+        lse = shift + acc.log()
+        ctx.save_for_backward(x, codes, gamma, target, lse)
+        ctx.chunk = chunk
+        return (lse - true).mean()
+
+    @staticmethod
+    def backward(ctx, grad):
+        from trainer.inttorch import _check, _ptr, defs_for_torch, quantize_acts_t  # noqa: PLC0415
+
+        x, codes, gamma, target, lse = ctx.saved_tensors
+        n, v = x.shape[0], codes.shape[0]
+        d = defs_for_torch()
+        q, sx = quantize_acts_t(x)
+        scale = grad / n
+        gx = torch.zeros_like(x)
+        gw = torch.zeros(v, x.shape[1], device=x.device, dtype=torch.float32)
+        for lo in range(0, v, ctx.chunk):
+            hi = min(lo + ctx.chunk, v)
+            nu = hi - lo
+            logits = torch.empty(n, nu, device=x.device, dtype=torch.float32)
+            _check(d.intgemm_forward8_dev(_ptr(q), _ptr(codes[lo:hi]), _ptr(sx), _ptr(gamma[lo:hi]),
+                                          n, nu, x.shape[1], _ptr(logits)), "intgemm_forward8_dev")
+            p = (logits - lse[:, None]).exp()
+            sel = (target >= lo) & (target < hi)
+            if sel.any():
+                p[torch.arange(n, device=x.device)[sel], (target - lo)[sel]] -= 1.0
+            p = p * scale
+            gw[lo:hi] = p.T @ x
+            doq, so = quantize_acts_t(p.contiguous(), gamma[lo:hi])
+            dxc = torch.empty(n, x.shape[1], device=x.device, dtype=torch.float32)
+            _check(d.intgemm_dx8_dev(_ptr(doq), _ptr(codes[lo:hi].t().contiguous()), _ptr(so),
+                                     n, x.shape[1], nu, _ptr(dxc)), "intgemm_dx8_dev")
+            gx += dxc
+        return gx, gw, None, None, None
+
+
+def chunked_ce8(x, w, target, chunk=CHUNK):
+    """`chunked_ce` with the head matmuls on the int8 dp4a kernels. CUDA only; falls back otherwise."""
+    from trainer.inttorch import int8_t  # noqa: PLC0415
+
+    if not x.is_cuda:
+        return chunked_ce(x, w, target, chunk)
+    return _ChunkedCE8.apply(x, w, int8_t(w), target, int(chunk))
+
+
+def chunked_ce8_loss(out, targets, w, cfg):
+    """Adapter with the same contract as `model.head_nll`, for the flat head only."""
+    if cfg.n_pages:
+        raise NotImplementedError("chunked cross entropy supports the flat head only")
+    return chunked_ce8(out.reshape(-1, out.shape[-1]), w, targets.reshape(-1),
+                       cfg.chunked_ce or CHUNK)

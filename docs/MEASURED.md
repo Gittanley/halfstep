@@ -2117,3 +2117,24 @@ code 0 to zero instead of -1. It therefore reported 66.9% zeros and BITCOS at 0.
 42% win. The fix is to decode with the shipping decoder (`trainer/q158.py::unpack_codes`) and to
 compress per tensor in the file's own layout; a concatenated stream flatters every layout by sharing
 one deflate window across 32 tensors (it reported 0.113 B/param for the same data).
+
+## dp4a inside the chunked head (T9.2, 2026-11-23)
+
+The chunked cross entropy is a capacity lever that cost 18.6% of the step on the integer path, because the
+head there is one cheap dp4a GEMM while the chunked loss redid the same matmul in fp32 twice. Running the
+existing int8 head kernel per vocabulary chunk in both directions was expected to recover it.
+
+`python -u -m bench.batch_sweep --batch 8`, reference rung, three separate processes:
+
+| head | ms/step | tok/s | peak |
+|---|---:|---:|---:|
+| flat int8 dp4a | 266.2 | 15,385 | 1,946 MiB |
+| chunked, fp32 logits | 334.0 | 12,264 | 1,522 MiB |
+| chunked, int8 dp4a | **298.1** | 13,740 | 1,534 MiB |
+
+It recovered 36 of the 68 ms and still sits 12% above the flat baseline, so **chunked CE is not a speed
+lever on any path; it buys 412 MiB for 12% of the step**. The residual cost is not arithmetic: it is two
+`exp` passes over 8,192 logits plus 16 kernel launches per step. Beating flat needs a fused
+epilogue-and-CE kernel, the same body of work as the fused attention step.
+
+Implementation and test are in the plan entry T9.2; `bench/batch_sweep.py --chunk8` reproduces the row.

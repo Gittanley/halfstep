@@ -32,19 +32,19 @@ WARM, TIMED, REPS = 3, 20, 3
 TIMEOUT = 240
 
 
-def _model_cfg(int_path, ckpt, layers=0, depth=0, chunk=0):
+def _model_cfg(int_path, ckpt, layers=0, depth=0, chunk=0, chunk8=False):
     rung = get("reference")
     extra = {"int_gemm": int_path, "int_dw": int_path, "int_head": int_path, "checkpoint": ckpt,
-             "chunked_ce": chunk}
+             "chunked_ce": chunk, "chunked_ce8": chunk8}
     if layers:
         extra.update(layers=layers, depth=depth or layers)
     return dataclasses.replace(rung.model, **extra) if extra else rung.model
 
 
-def one_arm(batch, int_path=False, ckpt=False, layers=0, depth=0, chunk=0):
+def one_arm(batch, int_path=False, ckpt=False, layers=0, depth=0, chunk=0, chunk8=False):
     dev = torch.device("cuda")
     torch.manual_seed(0)
-    model = TinyLM(_model_cfg(int_path, ckpt, layers, depth, chunk)).to(dev)
+    model = TinyLM(_model_cfg(int_path, ckpt, layers, depth, chunk, chunk8)).to(dev)
     apply_qat(model, "token")
     cfg = TrainCfg(batch_size=batch, seq_len=SEQ, lr=1e-3, warmup=10, total_steps=1000, device=str(dev))
     opt = make_optimizer(model, cfg)
@@ -75,9 +75,10 @@ def main(argv=None):
     ap.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung depth)")
     ap.add_argument("--depth", type=int, default=0, help="block applications (0 = layers)")
     ap.add_argument("--chunk", type=int, default=0, help="chunked cross entropy (vocab chunk, 0 = flat logits)")
+    ap.add_argument("--chunk8", action="store_true", help="chunked cross entropy on the int8 dp4a head (T9.2)")
     args = ap.parse_args(argv)
     if args.batch:
-        one_arm(args.batch, args.int, args.ckpt, args.layers, args.depth, args.chunk)
+        one_arm(args.batch, args.int, args.ckpt, args.layers, args.depth, args.chunk, args.chunk8)
         return
 
     print("%6s %10s %12s %12s" % ("batch", "ms/step", "tok/s", "peak MiB"), flush=True)

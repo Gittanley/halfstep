@@ -436,7 +436,29 @@ bytes axis has no cheap lever left above the ternary floor.
 Ordering: after the combo/loop4 reference retrain decision, not before. That retrain changes what ships by
 53% of the parameters; this changes it by a rounding error on the loss.
 
-### T9.2 dp4a inside the chunked head, ~1 h
+### T9.2 dp4a inside the chunked head - RUN, closed as a capacity lever (2026-11-23)
+
+MEASURED, `python -u -m bench.batch_sweep --batch 8` at the reference rung (three separate processes):
+
+| head | ms/step | tok/s | peak |
+|---|---:|---:|---:|
+| flat int8 dp4a | 266.2 | 15,385 | 1,946 MiB |
+| chunked, fp32 logits | 334.0 | 12,264 | 1,522 MiB |
+| **chunked, int8 dp4a (`--chunk8`)** | **298.1** | **13,740** | **1,534 MiB** |
+
+So the fix recovered 36 of the 68 ms the fp32 chunked loss cost, and the item does NOT pass its criterion:
+298.1 ms is still 12% above the 266.2 ms flat baseline measured in the same session. It is nevertheless the
+fastest chunked variant (fp32 chunked 334.0) and within 12 MiB of its peak, so where the 424 MiB matters it
+is the variant to use. Reading recorded as speed-not-won, capacity-kept; no chunk-size retries.
+
+Implementation: `trainer/loss.py::_ChunkedCE8` (one dp4a GEMM per vocabulary chunk in both directions, the
+dequantised-weight gradient `p.T @ x` returned for the fp32 master so the STE is unchanged),
+`chunked_ce8`/`chunked_ce8_loss`, `ModelCfg.chunked_ce8`, `bench/batch_sweep.py --chunk8`. Test
+`tests/test_chunked_ce.py::test_the_int8_chunked_head_matches_cross_entropy_and_its_gradient` (CUDA only,
+loss within 2% of `F.cross_entropy`). Remaining cost is the `exp` over 8,192 logits twice plus 16 launches,
+not the matmuls: a fused kernel would be needed to beat flat, which is the same body of work as the fused
+attention step.
+
 
 `chunked_ce` measured -424 MiB (-21%) of VRAM on both paths but +18.6% step time on the integer path
 (290.6 -> 344.5 ms at batch 8, `docs/MEASURED.md`), because the head there is cheap dp4a and the chunked
