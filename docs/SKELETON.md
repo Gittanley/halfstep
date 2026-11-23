@@ -981,11 +981,11 @@ that needs the body.
   MEASURED = ...  #:52
   @pytest.mark.skipif(not MEASURED.exists(), reason="8k BPE artifact not present") def test_trained_bpe_reproduces_the_recorded_tokens_per_byte()  #:56  
 
-# tests/test_chunked_ce.py (55 lines)
-  def _setup(n=64, d=32, v=512, seed=0)  #:10  
-  def test_loss_matches_flat_cross_entropy_for_every_chunk_that_does_not_divide_the_vocab()  #:18  
-  def test_gradients_match_autograd_of_the_flat_loss()  #:26  
-  @pytest.mark.skipif(not torch.cuda.is_available(), reason="peak memory is a CUDA allocator fact") def test_peak_memory_is_set_by_the_chunk_not_by_the_vocabulary()  #:37  
+# tests/test_chunked_ce.py (48 lines)
+  def _setup(n=64, d=32, v=512, seed=0)  #:9  
+  def test_loss_matches_flat_cross_entropy_for_every_chunk_that_does_not_divide_the_vocab()  #:17  
+  def test_gradients_match_autograd_of_the_flat_loss()  #:25  
+  def test_the_logit_tensor_is_never_saved_for_backward()  #:35  
 
 # tests/test_codec.py (68 lines)
   HERE = ...  #:8

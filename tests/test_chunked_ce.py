@@ -1,6 +1,5 @@
 """Chunked cross entropy must be the same function, and the same gradient, as the flat one."""
 
-import pytest
 import torch
 import torch.nn.functional as F
 
@@ -33,23 +32,17 @@ def test_gradients_match_autograd_of_the_flat_loss():
     assert torch.allclose(w1.grad, w2.grad, atol=1e-10)
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="peak memory is a CUDA allocator fact")
-def test_peak_memory_is_set_by_the_chunk_not_by_the_vocabulary():
-    n, d, v = 1024, 512, 32768
+def test_the_logit_tensor_is_never_saved_for_backward():
+    """The memory claim is a property of the graph, not of an allocator reading that moves with whatever
+    ran before it: no (tokens, vocab) tensor may be retained."""
+    n, d, v = 32, 16, 4096
     g = torch.Generator().manual_seed(0)
-    x = torch.randn(n, d, generator=g).cuda() * 0.5
-    w = torch.randn(v, d, generator=g).cuda() * 0.1
-    t = torch.randint(0, v, (n,), generator=g).cuda()
-    x = x.clone().requires_grad_()
-    w = w.clone().requires_grad_()
-    torch.cuda.reset_peak_memory_stats()
-    F.cross_entropy(x @ w.T, t).backward()
-    flat = torch.cuda.max_memory_allocated()
-    x = x.detach().clone().requires_grad_()
-    w = w.detach().clone().requires_grad_()
-    torch.cuda.reset_peak_memory_stats()
-    chunked_ce(x, w, t, 256).backward()
-    part = torch.cuda.max_memory_allocated()
-    # the flat path needs the 134 MB logit tensor plus its softmax; the chunked one peaks near 40 MB
-    assert part < flat / 3, (part / 2**20, flat / 2**20)
-    torch.cuda.empty_cache()
+    x = torch.randn(n, d, generator=g).requires_grad_()
+    w = torch.randn(v, d, generator=g).requires_grad_()
+    t = torch.randint(0, v, (n,), generator=g)
+    seen = []
+    pack = lambda th: (seen.append(tuple(th.shape)), th)[1]  # noqa: E731
+    with torch.autograd.graph.saved_tensors_hooks(pack, lambda th: th):
+        chunked_ce(x, w, t, 256).backward()
+    assert (n, v) not in seen, seen
+    assert max(sh[1] if len(sh) > 1 else 0 for sh in seen) <= 256, seen
