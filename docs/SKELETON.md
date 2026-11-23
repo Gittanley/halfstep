@@ -192,7 +192,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (264 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (280 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:25
   def _layer_state(layer)  #:28  
   def _has_ternary(layer)  #:43  
@@ -204,8 +204,8 @@ that needs the body.
   def _verify_torch(path, model)  #:128  Max abs deviation per parameter against the live masters, in state-dict order.
   def _size(path)  #:134  
   def _int_table(name, w, bits, arrays, int8_names, scale=None)  #:138  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
-  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None)  #:163  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def load_compressed(path, into)  #:225  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False)  #:163  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
+  def load_compressed(path, into)  #:239  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
@@ -385,7 +385,7 @@ that needs the body.
     @torch.no_grad() def step(self, closure=None)  #:77  
     def state_bytes(self)  #:102  Bytes of optimizer state actually held, against fp32 Adam's 8 per parameter.
 
-# trainer/q158.py (131 lines) -- trainer/q158.py -- ternary (BitNet b1.58) 2-bit codec.
+# trainer/q158.py (159 lines) -- trainer/q158.py -- ternary (BitNet b1.58) 2-bit codec.
   CODES_PER_BYTE = ...  #:15
   TERNARY_SCALE_EPS = ...  #:16
   DECODE = ...  #:18
@@ -398,8 +398,10 @@ that needs the body.
   def pack_ternary(w: np.ndarray)  #:95  (rows, cols) float -> (codes uint8 (rows, ceil(cols/4)), gamma float32 (rows,)).
   def pack_ternary_dx(w: np.ndarray)  #:101  Codes for dX = dOut @ W, i.e. the SAME ternary matrix packed transposed.
   def unpack_codes(packed: np.ndarray) -> np.ndarray  #:114  (rows, nbytes) uint8 -> (rows, nbytes*4) int8 of {-1,0,+1}.
-  def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:123  
-  def unpack_lut_word(byte_value: int) -> np.ndarray  #:128  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
+  def pack_bitcos(codes: np.ndarray) -> np.ndarray  #:123  2-bit codes -> one uint8 blob: (rows, nbytes) header, zero mask, sign bits.
+  def unpack_bitcos(blob: np.ndarray) -> np.ndarray  #:138  Inverse of pack_bitcos; returns the same 2-bit code bytes it was given.
+  def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:151  
+  def unpack_lut_word(byte_value: int) -> np.ndarray  #:156  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
 # trainer/qat.py (258 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:23  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
@@ -851,6 +853,12 @@ that needs the body.
   def one(rung, shard_dir, steps, seed, tail=50, device="cuda", eval_batches=None)  #:34  
   def summarise(rows, tail)  #:52  
   def main(argv=None)  #:62  
+
+# bench/pack_price.py (81 lines)
+  ART = ...  #:19
+  def codes_of(path=ART)  #:22  
+  def base243(q)  #:28  
+  def main()  #:38  
 
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
@@ -1392,7 +1400,7 @@ that needs the body.
   def test_eight_bit_moments_track_fp32_adam_on_curvature_spanning_fourteen_decades()  #:25  
   def test_the_state_is_two_bytes_per_parameter_against_eights()  #:30  
 
-# tests/test_pack.py (100 lines)
+# tests/test_pack.py (130 lines)
   ROOT = ...  #:14
   CUH = ...  #:15
   def test_lut_matches_scalar_unpack_for_all_256_bytes()  #:18  
@@ -1405,6 +1413,8 @@ that needs the body.
   def test_quantising_twice_is_the_second_time_a_no_op()  #:73  
   def test_dx_codes_are_the_transpose_of_the_same_quantisation()  #:81  
   def test_pack_codes_pads_with_zero_value()  #:95  
+  def test_bitcos_round_trip_is_exact()  #:103  
+  def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
 
 # tests/test_qat.py (185 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:14  

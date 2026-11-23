@@ -98,3 +98,33 @@ def test_pack_codes_pads_with_zero_value():
     codes = pack_codes(np.array([[1, -1, 0]], dtype=np.int8))
     assert codes.shape == (1, 1)
     assert (unpack_codes(codes) == np.array([[1, -1, 0, 0]], dtype=np.int8)).all()
+
+
+def test_bitcos_round_trip_is_exact():
+    """The zero-mask layout must return the same code bytes, including the padding lane."""
+    import numpy as np
+
+    from trainer.q158 import pack_bitcos, pack_codes, unpack_bitcos
+    rng = np.random.default_rng(11)
+    q = rng.integers(-1, 2, (7, 13)).astype(np.int8)
+    q[0] = 0                       # an all-zero row
+    q[1] = 1                       # an all-one row
+    codes = pack_codes(q)
+    assert np.array_equal(unpack_bitcos(pack_bitcos(codes)), codes)
+
+
+def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows():
+    """Why it is not shipped: the layout is larger raw and only ties after deflate."""
+    import zlib
+
+    import numpy as np
+
+    from trainer.q158 import pack_bitcos, pack_codes
+    rng = np.random.default_rng(5)
+    q = np.where(rng.random((512, 512)) < 0.34, 0, rng.choice([-1, 1], (512, 512))).astype(np.int8)
+    codes = pack_codes(q)
+    bc = pack_bitcos(codes)
+    assert bc.size < codes.size                      # 1 bit mask + signs is smaller than 2 bits
+    raw_gain = 1 - bc.size / codes.size
+    comp_gain = 1 - len(zlib.compress(bc.tobytes(), 6)) / len(zlib.compress(codes.tobytes(), 6))
+    assert raw_gain > 0.15 and abs(comp_gain) < 0.1   # after deflate the two layouts are within 10%

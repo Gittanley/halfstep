@@ -20,7 +20,7 @@ import numpy as np
 import torch
 
 from trainer import intops
-from trainer.q158 import DECODE, pack_ternary
+from trainer.q158 import DECODE, pack_bitcos, pack_ternary, unpack_bitcos
 
 FORMATS = ("fp16", "fp32", "ternary")
 
@@ -160,7 +160,7 @@ def _int_table(name, w, bits, arrays, int8_names, scale=None):
     int8_names.append("%s|%d" % (name, bits))
 
 
-def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None):
+def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False):
     """The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
 
     A plain state dict of the masters does NOT describe this model. Training ran every Linear through
@@ -171,6 +171,10 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None):
     int8 1.4595 -> 1.4596 (9.09 MB), 4 bits -> 1.4723 (7.09 MB), 3 bits -> 1.5356, 2 bits -> 4.3606.
     Those were 16-batch samples (65k tokens); at 2.1M tokens the ratios hold and the absolute loss is
     1.5042 against 1.5169, paired +0.0127 (bench/artifact_bpb.py).
+    `bitcos=True` stores ternary blocks as a zero mask plus sign bits instead of 2-bit codes.
+    Measured lossless, but worth -0.6% of the block bytes (30 KB of the file) because the block
+    bytes already deflate to within 1.2% of the code entropy, so it is off by default.
+    bench/pack_price.py is the price of every packing scheme on these codes.
     The knee is 4 bits; `emb_bits` defaults to 8 because a shipped model should not silently lose 0.013
     nats. The positional table also goes to int8, which measured 0.0000 nats.
     `emb_hi` is an array of embedding row indices to keep at 8 bits while the rest go to `emb_bits`:
@@ -180,7 +184,7 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None):
     from held-out batches and stored in the file rather than being derivable from the weights.
     """
     tern = {n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
-    arrays, names, int8_names, aliases = {}, [], [], []
+    arrays, names, int8_names, aliases, bitcos_names = {}, [], [], [], []
     hi_rows = None
     # Depth sharing aliases block weights under several names. Store each storage once and record the
     # alias, or the file carries one full copy per depth (measured: 11.34 MiB against 6.6 MiB).
@@ -197,9 +201,11 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None):
         w = p.detach().cpu().float().numpy()
         if parent in tern and w.ndim == 2:
             codes, gamma = pack_ternary(w)
-            arrays[name] = codes
+            arrays[name] = pack_bitcos(codes) if bitcos else codes
             arrays[name + "|gamma"] = gamma
             names.append(name)
+            if bitcos:
+                bitcos_names.append(name)
         elif name.endswith(("emb.weight", "pos.weight")):
             if name.endswith("emb.weight") and emb_hi is not None:
                 hi = np.zeros(w.shape[0], dtype=bool)
@@ -209,13 +215,21 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None):
                 _int_table(name + ".hi", w[hi], 8, arrays, int8_names)
                 hi_rows = np.flatnonzero(hi).astype(np.int32)
             else:
-                _int_table(name, w, 8 if name.endswith("pos.weight") else emb_bits, arrays, int8_names,
-                           emb_scale if name.endswith("emb.weight") else None)
+                _int_table(
+                    name,
+                    w,
+                    8 if name.endswith("pos.weight") else emb_bits,
+                    arrays,
+                    int8_names,
+                    emb_scale if name.endswith("emb.weight") else None,
+                )
         else:
             arrays[name] = p.detach().cpu().half().numpy()
     if hi_rows is not None:
         arrays["meta_emb_hi"] = hi_rows
     arrays["meta_ternary"] = np.array(names, dtype="U120")
+    if bitcos_names:
+        arrays["meta_bitcos"] = np.array(bitcos_names, dtype="U120")
     arrays["meta_int8"] = np.array(int8_names, dtype="U120")
     arrays["meta_alias"] = np.array(aliases, dtype="U120")
     np.savez_compressed(path, **arrays)
@@ -226,6 +240,7 @@ def load_compressed(path, into):
     """Fills `into` (an unquantised torch model of the same config) from a save_compressed file."""
     with np.load(path, allow_pickle=False) as z:
         tern = set(z["meta_ternary"].tolist())
+        bitcos = set(z["meta_bitcos"].tolist()) if "meta_bitcos" in z.files else set()
         int8_names = {n.split("|")[0] for n in z["meta_int8"].tolist()} if "meta_int8" in z.files else set()
         aliases = dict(e.split("|") for e in z["meta_alias"].tolist()) if "meta_alias" in z.files else {}
         sd = {}
@@ -233,7 +248,8 @@ def load_compressed(path, into):
             if name.endswith(("|gamma", "|scale")) or name.startswith("meta_"):
                 continue
             if name in tern:
-                sd[name] = torch.from_numpy(decode(z[name], z[name + "|gamma"]))
+                codes = unpack_bitcos(z[name]) if name in bitcos else z[name]
+                sd[name] = torch.from_numpy(decode(codes, z[name + "|gamma"]))
             elif name in int8_names:
                 bits = int(dict((n.split("|")[0], n.split("|")[1]) for n in z["meta_int8"].tolist())[name])
                 raw = z[name]

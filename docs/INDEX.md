@@ -59,7 +59,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (609 lines, 60.6 KB)
+## NOTES.md (612 lines, 61.4 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -68,7 +68,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-23 late: precision sweeps in the testbed  #:561
   2026-11-23 later: the seven ranked arithmetic questions, answered  #:571
 
-## docs/MEASURED.md (2089 lines, 120.4 KB)
+## docs/MEASURED.md (2119 lines, 122.4 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -159,6 +159,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The 8-bit optimizer state, now built  #:2053
   combo retrain: dry run and export verified  #:2064
   Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2072
+  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2091
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

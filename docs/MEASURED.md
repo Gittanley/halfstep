@@ -2087,3 +2087,33 @@ model whose fp32 state would not fit -- at 29.6M the shipped training run alread
 
 Caveat written into `make_optimizer`: Adam8's state does not round-trip through `load_ckpt`, so this is
 a screening arm until a checkpointed opt8 run needs resume.
+
+## Every ternary packing scheme, priced on the shipped codes (2026-11-23)
+
+`bench/pack_price.py` unpacks the 32 ternary tensors of `model_ref_codes.npz` (25,165,824 weights,
+34.2% zeros, 33.1% positive, 32.7% negative) and prices each candidate layout RAW and after zlib, per
+tensor, because `savez_compressed` deflates every array separately:
+
+| layout | raw B/param | zlib B/param | raw b/w | zlib b/w |
+|---|---:|---:|---:|---:|
+| 2-bit, 4 codes/byte (shipped) | 0.2500 | **0.2004** | 2.000 | 1.6031 |
+| base-243, 5 trits/byte | 0.2000 | 0.1988 | 1.600 | 1.5901 |
+| BITCOS, zero mask + signs | 0.2072 | 0.1992 | 1.658 | 1.5937 |
+| order-0 entropy of the codes | 0.1981 | - | 1.5847 | - |
+| 3:4 structured sparsity | 0.1562 | - | 1.2500 | - |
+
+The codes are three-valued with p = (1/3, 1/3, 1/3), so H0 = log2(3) = 1.5847 b/w and the ceiling for
+any lossless re-encoding is 1.15% below what deflate already reaches. base-243 and BITCOS both land
+inside 1% of each other and of the bound, so **no packing scheme is worth a format change**: the best
+of them saves 0.8% of the block bytes, 40 KB of a 7.8 MB file.
+
+Verified two ways rather than argued: `save_compressed(bitcos=True)` then `load_compressed` on the real
+artifact gives max |dlogit| **0.0** over 1,024 tokens, and the default path re-exports the shipped file
+to the byte (7,812,863 B both times). `bitcos` stays available and off by default; `tests/test_pack.py`
+pins the round trip and the "smaller raw, tied after deflate" property.
+
+A measuring bug worth recording: the first version of this bench carried its own decode LUT and mapped
+code 0 to zero instead of -1. It therefore reported 66.9% zeros and BITCOS at 0.116 B/param -- a fake
+42% win. The fix is to decode with the shipping decoder (`trainer/q158.py::unpack_codes`) and to
+compress per tensor in the file's own layout; a concatenated stream flatters every layout by sharing
+one deflate window across 32 tensors (it reported 0.113 B/param for the same data).
