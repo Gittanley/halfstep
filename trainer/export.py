@@ -135,7 +135,24 @@ def _size(path):
     return os.path.getsize(path)
 
 
-def save_compressed(model, path, emb_bits=8):
+def _int_table(name, w, bits, arrays, int8_names):
+    """Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte."""
+    top = 2 ** (bits - 1) - 1
+    scale = np.abs(w).max(axis=1, keepdims=True) / top
+    scale[scale == 0] = 1.0
+    codes = np.round(w / scale).clip(-top, top).astype(np.int8)
+    if bits <= 4:
+        # two 4-bit codes per byte; position within the pair is the low nibble
+        flat = codes.astype(np.int16).clip(-top, top) + top
+        pair = flat.reshape(-1, 2)
+        codes = ((pair[:, 0] | (pair[:, 1] << 4)) & 0xFF).astype(np.uint8).reshape(-1, 1)
+        codes = codes.reshape(-1)
+    arrays[name] = codes
+    arrays[name + "|scale"] = scale.astype(np.float32)
+    int8_names.append("%s|%d" % (name, bits))
+
+
+def save_compressed(model, path, emb_bits=8, emb_hi=None):
     """The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
 
     A plain state dict of the masters does NOT describe this model. Training ran every Linear through
@@ -148,9 +165,15 @@ def save_compressed(model, path, emb_bits=8):
     1.5042 against 1.5169, paired +0.0127 (bench/artifact_bpb.py).
     The knee is 4 bits; `emb_bits` defaults to 8 because a shipped model should not silently lose 0.013
     nats. The positional table also goes to int8, which measured 0.0000 nats.
+    `emb_hi` is an array of embedding row indices to keep at 8 bits while the rest go to `emb_bits`:
+    ranking rows by diagonal-Fisher energy and keeping the top 15% at int8 measured 7.16 MiB against
+    8.86 for uniform int8 at +0.0019 nats, with distinct-3 unchanged (bench/fisher_quant.py). Ranking by
+    row norm instead of Fisher does NOT work (+0.0120, back to 4-bit quality), so the mask is computed
+    from held-out batches and stored in the file rather than being derivable from the weights.
     """
     tern = {n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
     arrays, names, int8_names, aliases = {}, [], [], []
+    hi_rows = None
     # Depth sharing aliases block weights under several names. Store each storage once and record the
     # alias, or the file carries one full copy per depth (measured: 11.34 MiB against 6.6 MiB).
     first = {}
@@ -170,22 +193,18 @@ def save_compressed(model, path, emb_bits=8):
             arrays[name + "|gamma"] = gamma
             names.append(name)
         elif name.endswith(("emb.weight", "pos.weight")):
-            bits = 8 if name.endswith("pos.weight") else emb_bits
-            top = 2 ** (bits - 1) - 1
-            scale = np.abs(w).max(axis=1, keepdims=True) / top
-            scale[scale == 0] = 1.0
-            codes = np.round(w / scale).clip(-top, top).astype(np.int8)
-            if bits <= 4:
-                # two 4-bit codes per byte; position within the pair is the low nibble
-                flat = codes.astype(np.int16).clip(-top, top) + top
-                pair = flat.reshape(-1, 2)
-                codes = ((pair[:, 0] | (pair[:, 1] << 4)) & 0xFF).astype(np.uint8).reshape(-1, 1)
-                codes = codes.reshape(-1)
-            arrays[name] = codes
-            arrays[name + "|scale"] = scale.astype(np.float32)
-            int8_names.append("%s|%d" % (name, bits))
+            if name.endswith("emb.weight") and emb_hi is not None:
+                hi = np.zeros(w.shape[0], dtype=bool)
+                hi[np.asarray(emb_hi, dtype=np.int64)] = True
+                _int_table(name, w[~hi], emb_bits, arrays, int8_names)
+                _int_table(name + ".hi", w[hi], 8, arrays, int8_names)
+                hi_rows = np.flatnonzero(hi).astype(np.int32)
+            else:
+                _int_table(name, w, 8 if name.endswith("pos.weight") else emb_bits, arrays, int8_names)
         else:
             arrays[name] = p.detach().cpu().half().numpy()
+    if hi_rows is not None:
+        arrays["meta_emb_hi"] = hi_rows
     arrays["meta_ternary"] = np.array(names, dtype="U120")
     arrays["meta_int8"] = np.array(int8_names, dtype="U120")
     arrays["meta_alias"] = np.array(aliases, dtype="U120")
@@ -219,6 +238,16 @@ def load_compressed(path, into):
                 sd[name] = torch.from_numpy(codes.reshape(z[name + "|scale"].shape[0], -1) * z[name + "|scale"])
             else:
                 sd[name] = torch.from_numpy(z[name].astype(np.float32))
+        if "meta_emb_hi" in z.files:
+            hi_idx = torch.from_numpy(z["meta_emb_hi"].astype(np.int64))
+            ref = into.state_dict()["emb.weight"]
+            full = torch.zeros(ref.shape, dtype=ref.dtype)  # built on the CPU: the rest of the state dict is
+            lo = torch.ones(full.shape[0], dtype=torch.bool)
+            lo[hi_idx] = False
+            full[hi_idx] = sd["emb.weight.hi"]
+            full[lo] = sd["emb.weight"]
+            sd["emb.weight"] = full
+            del sd["emb.weight.hi"]
         for name, src in aliases.items():
             sd[name] = sd[src]
     into.load_state_dict(sd)

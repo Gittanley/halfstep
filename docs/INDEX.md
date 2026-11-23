@@ -59,13 +59,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (528 lines, 52.0 KB)
+## NOTES.md (530 lines, 52.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1716 lines, 97.3 KB)
+## docs/MEASURED.md (1761 lines, 100.6 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -130,16 +130,17 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1264
   Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1281
   Artifact metrics in bits per byte (and a correction to the archived loss)  #:1299
-  Full artifact metrics (`bench/artifact_metrics.py`)  #:1321
-  The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1356
-  The whole stack as one equation, and where it says to spend the next GPU hour  #:1384
-  The loss as an attackable law: three terms pinned by three different measurements  #:1434
-  Derivable algorithm math, and the one case where derivation loses to training  #:1480
-  The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions  #:1514
-  Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever  #:1587
-  The ramp test, and the whole batch axis at one token budget  #:1621
-  Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1658
-  The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1689
+  Full artifact metrics (`bench/artifact_metrics.py`)  #:1322
+  The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1357
+  The whole stack as one equation, and where it says to spend the next GPU hour  #:1385
+  The loss as an attackable law: three terms pinned by three different measurements  #:1435
+  Derivable algorithm math, and the one case where derivation loses to training  #:1481
+  The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions  #:1515
+  Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever  #:1588
+  The ramp test, and the whole batch axis at one token budget  #:1622
+  Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1659
+  The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1690
+  The embedding table, mixed by a derivation rather than by a uniform bit count  #:1719
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

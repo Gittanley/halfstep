@@ -164,6 +164,37 @@ def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path):
     assert torch.allclose(got, expected, atol=1e-5), (got - expected).abs().max()
 
 
+def test_mixed_precision_embedding_keeps_the_chosen_rows_at_eight_bits(tmp_path):
+    """`emb_hi` splits the tied table: the rows Fisher energy ranks highest stay int8, the rest go to
+    4 bits. Measured on the reference artifact this is 1.72 MiB for +0.0019 nats, so a bug that quietly
+    promoted or demoted the wrong rows would show up in the loss and nowhere else; the decode is what
+    this test can pin down."""
+    from trainer.configs import get
+    from trainer.export import load_compressed, save_compressed
+    from trainer.model import TinyLM
+
+    cfg = get("micro").model
+    model = TinyLM(cfg)
+    hi = np.arange(0, cfg.vocab, 3)
+    path = str(tmp_path / "mix.npz")
+    size = save_compressed(model, path, emb_bits=4, emb_hi=hi)
+    assert size < save_compressed(model, str(tmp_path / "u8.npz"), emb_bits=8)
+
+    back = TinyLM(cfg)
+    load_compressed(path, back)
+    w, got = model.emb.weight.detach(), back.emb.weight.detach()
+
+    def per_row(bits):
+        top = float(2 ** (bits - 1) - 1)
+        scale = w.abs().amax(dim=1, keepdim=True) / top
+        return (w / scale).round().clamp(-top, top) * scale
+
+    mask = torch.zeros(cfg.vocab, dtype=torch.bool)
+    mask[torch.from_numpy(hi)] = True
+    assert torch.allclose(got[mask], per_row(8)[mask], atol=1e-5), (got[mask] - per_row(8)[mask]).abs().max()
+    assert torch.allclose(got[~mask], per_row(4)[~mask], atol=1e-5), (got[~mask] - per_row(4)[~mask]).abs().max()
+
+
 def test_shared_block_weights_are_stored_once(tmp_path):
     """A depth-shared model aliases one block weight under several names. Writing one copy per name
     inflated the combo model's store from 5.8 MiB to 11.3 MiB while still loading correctly, so the

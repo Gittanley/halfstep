@@ -1310,6 +1310,7 @@ half-width 0.0053 nats, paired difference against the first file.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `model_ref_codes.npz` | 8.86 | 29,639,680 | 2.507 | 1.5042 | 4.501 | 2.1701 | **0.5157** | - |
 | `model_ref_codes_q4.npz` | 6.82 | 29,639,680 | 1.931 | 1.5169 | 4.558 | 2.1885 | **0.5200** | +0.0127 (se 0.0001) |
+| `model_ref_codes_mix15.npz` | 7.14 | 29,639,680 | 2.020 | 1.5061 | 4.509 | 2.1728 | **0.5163** | +0.0019 (se 0.0000) |
 
 **Correction:** the archived val 1.4596 (and 1.4715 for q4) is reproducible but comes from the standard
 16-batch eval set = 65,536 tokens, whose 95% half-width is 0.05 nats. That is 10x wider than the
@@ -1714,3 +1715,47 @@ Consequences, all of which follow directly and none of which need another run:
 
 Command: `python -u -m bench.repeat_probe --steps-per-pass 5859 --passes 1 --seeds 1` (24M fresh) against
 `--steps-per-pass 2929 --passes 1 2 --seeds 1` (the 12M pair).
+
+## The embedding table, mixed by a derivation rather than by a uniform bit count
+
+`bench/fisher_quant.py`. The tied embedding is about 4.0 MiB of the 8.86-MiB artifact, and the byte menu
+was at a corner only because every row got the same width. With `H_ii` the diagonal Fisher of the deployed
+model, two things follow, and both were then measured at 2,097,152 held-out tokens (batch 8 x 512,
+Fisher from 8 batches, paired per-batch deltas):
+
+    dL ~= 0.5 * sum_i H_ii (s*q_i - w_i)**2   =>   s* = sum H_ii w_i q_i / sum H_ii q_i**2
+
+- the scale: `s*` iterated three times from the absmax start recovers part of the 4-bit loss at identical
+  bytes, +0.0106 against +0.0127, and most of the coherence damage, distinct-3 0.956 against 0.877;
+- the budget: rows ranked by `sum_i H_ii w_i**2` get 8 bits at the top and 4 bits at the bottom.
+
+| arm | val | paired vs ship | distinct-3 | worst-5 | emb | artifact |
+|---|---:|---:|---:|---:|---:|---:|
+| ship (int8, absmax) | 1.5042 | 0 | 0.979 | 1.0 | 4.00 MiB | 8.86 MiB |
+| q4 absmax | 1.5169 | +0.0127 (se 0.0001) | 0.877 | 2.0 | 2.00 | 6.86 |
+| q4 Fisher scale | 1.5148 | +0.0106 | 0.956 | 1.2 | 2.00 | 6.86 |
+| mixed 10% / 8 bits | 1.5066 | +0.0024 | 0.952 | 1.8 | 2.20 | 7.06 |
+| **mixed 15% / 8 bits** | **1.5061** | **+0.0019** | **0.979** | **1.0** | 2.30 | **7.14** |
+| mixed 20% / 8 bits | 1.5057 | +0.0014 | 0.979 | 1.0 | 2.40 | 7.26 |
+| mixed 15%, ranked by row norm | 1.5162 | +0.0120 | 0.877 | 2.0 | 2.30 | 7.16 |
+
+Two findings worth keeping:
+
+- **The ranking has to be Fisher, not weight magnitude.** Ranking by `|w|**2` gains nothing over plain
+  4-bit (+0.0120) and shows the same coherence damage, so this is not a heuristic that can be recomputed
+  from the checkpoint at export time. The mask is computed from held-out batches and stored in the file as
+  `meta_emb_hi` (1,228 row indices, about 2.5 KB), which keeps the artifact self-contained.
+- **The mixed table is close to free in quality terms.** At 15% the loss cost is +0.0019 nats and the
+  generated-text metrics are identical to the shipped int8 file (distinct-3 0.979, worst 5-gram 1.0),
+  for 1.72 MiB less. The written file reproduces the arm's loss exactly, so the second quantisation pass
+  an artifact build performs costs nothing measurable.
+
+`save_compressed(model, path, emb_bits=4, emb_hi=rows)` writes it; `load_compressed` scatters the two
+tables back into one row-ordered tensor. `tests/test_export.py::test_mixed_precision_embedding_keeps_the_chosen_rows_at_eight_bits`
+pins the decode, since a promoted/demoted row bug is invisible in the file size.
+
+This is the first time a closed-form derivation bought bytes on this artifact. The earlier derivations
+(the closed-form ternary scale, Hadamard rotation, Lagrange bit allocation) bought none, because they
+either ignored that QAT makes the scale part of the trained function or priced an effect the harness could
+not resolve. The one thing that made this one work is that the objective was stated as a loss change
+(`dL` in terms of `H`), not as a weight-error change, and the same `H` then priced the byte budget.
