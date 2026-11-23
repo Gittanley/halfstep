@@ -57,8 +57,12 @@ def master_emb():
     return sd["emb.weight"].float().numpy()
 
 
-def quant_rows(w, bits, H=None):
-    """Per-row integer quantisation; H (same shape) makes the scale Fisher-optimal instead of absmax."""
+def quant_scaled(w, bits, H=None):
+    """Per-row integer quantisation, returning the scale as well as the codes.
+
+    `H` makes the scale Fisher-optimal instead of absmax: the fixed point of
+    `s = sum H w q / sum H q**2`, iterated three times from the absmax start, because `q` depends on `s`.
+    """
     top = 2 ** (bits - 1) - 1
     s = np.abs(w).max(axis=1, keepdims=True) / top
     s[s == 0] = 1.0
@@ -69,7 +73,21 @@ def quant_rows(w, bits, H=None):
             num = (H * w * q).sum(axis=1, keepdims=True)
             s = np.where(den > 0, num / np.maximum(den, 1e-30), s)
     q = np.clip(np.round(w / s), -top, top)
+    return s.astype(np.float32), q.astype(np.int8)
+
+
+def quant_rows(w, bits, H=None):
+    s, q = quant_scaled(w, bits, H)
     return (s * q).astype(np.float32)
+
+
+def predicted_nats(w, arm, H):
+    """The count of the quadratic model: 0.5 * sum_ij H_ii (arm - w)**2.
+
+    NOT quantitative here: against measured paired deltas the ratio runs 0.3 to 11 across the sweep, so
+    this number ranks candidates but cannot choose a bit allocation (docs/MEASURED.md has the table).
+    """
+    return float(0.5 * (H * (arm - w) ** 2).sum())
 
 
 def row_energy(w, H):
@@ -112,38 +130,71 @@ def score(model, batches, dev, prompts, sp, n_gen):
     return per, d3, worst
 
 
-def build_arms(mw, H, i8, tops, rank="fisher"):
-    """The candidate tables plus the bit width of every element, so both loss and bytes are exact.
+def row_arm(w, bits_row, H=None, fisher_lo=False):
+    """Quantise each row at its own bit width, returning the table and the per-row scale.
+
+    `fisher_lo` uses the Fisher-optimal scale for the rows below 8 bits, which is what the loss cares
+    about; absmax stays for the 8-bit rows, where the error is 0.06% and nothing measurable is left.
+    """
+    out = np.empty_like(w)
+    scales = np.empty((w.shape[0], 1), dtype=np.float32)
+    for b in np.unique(bits_row):
+        rows = bits_row == b
+        use_h = H[rows] if (fisher_lo and b < 8 and H is not None) else None
+        s, q = quant_scaled(w[rows], int(b), use_h)
+        out[rows] = s * q
+        scales[rows] = s
+    return out, scales
+
+
+def build_arms(mw, H, tops, rank="fisher", fs=False):
+    """Candidate tables, their per-element bit widths, and their per-row scales.
 
     `rank="norm"` orders rows by |w|^2 instead of Fisher energy: export has a checkpoint but no held-out
-    batches, so a ranking that only needs the weights is the one that can actually ship.
+    batches, so a ranking that only needs the weights is the one that could be recomputed at export.
     """
     order = np.argsort(row_energy(mw, H) if rank == "fisher" else row_energy(mw, np.ones_like(mw)))[::-1]
-    q8, q4 = quant_rows(mw, 8), quant_rows(mw, 4)
-    arms = {"ship": None, "i8_check": i8, "q4": q4, "q4_fisher": quant_rows(mw, 4, H)}
-    vecs = {k: np.full(mw.shape, 8 if k in ("ship", "i8_check") else 4) for k in arms}
+    arms, vecs, scales = {"ship": None}, {"ship": np.full(mw.shape, 8)}, {"ship": None}
+
+    def add(name, bits_row, fisher_lo):
+        arm, sc = row_arm(mw, bits_row, H, fisher_lo)
+        arms[name] = arm
+        vecs[name] = np.broadcast_to(bits_row[:, None], mw.shape)
+        scales[name] = sc
+
+    add("i8_check", np.full(len(mw), 8), False)
+    add("q4", np.full(len(mw), 4), False)
+    add("q4_fisher", np.full(len(mw), 4), True)
     for top in tops:
         keep = np.zeros(len(mw), dtype=bool)
         keep[order[: int(top * len(mw))]] = True
-        name = "mix84_%02d%s" % (round(top * 100), "" if rank == "fisher" else "_" + rank)
-        arms[name] = np.where(keep[:, None], q8, q4)
-        vecs[name] = np.broadcast_to(np.where(keep, 8, 4)[:, None], mw.shape)
-    return arms, vecs
+        bits_row = np.where(keep, 8, 4)
+        tag = "mix84_%02d%s" % (round(top * 100), "" if rank == "fisher" else "_" + rank)
+        add(tag, bits_row, False)
+        if fs:
+            add(tag + "_fs", bits_row, True)
+    return arms, vecs, scales
 
 
 def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args):
-    arms, vecs = build_arms(mw, H, i8, args.tops, args.rank)
+    arms, vecs, scales = build_arms(mw, H, args.tops, args.rank, args.fs)
     if args.write:
         load_masters(model)
         keep8 = np.zeros(len(mw), dtype=bool)
         energy = row_energy(mw, H)
         keep8[np.argsort(energy)[::-1][: int(args.write_top * len(mw))]] = True
-        n = save_compressed(model, args.write, emb_bits=4, emb_hi=np.flatnonzero(keep8))
-        print("wrote %s: %.2f MiB, %d rows at 8 bits, %d at 4"
-              % (args.write, n / 2**20, keep8.sum(), (~keep8).sum()), flush=True)
+        target = "mix84_%02d" % round(args.write_top * 100) + ("_fs" if args.fs else "")
+        n = save_compressed(model, args.write, emb_bits=4, emb_hi=np.flatnonzero(keep8),
+                            emb_scale=scales[target])
+        print("wrote %s: %.2f MiB, %d rows at 8 bits, %d at 4%s"
+              % (args.write, n / 2**20, keep8.sum(), (~keep8).sum(), ", Fisher scales" if args.fs else ""),
+              flush=True)
         load_compressed(SHIP, model)  # the arms compare against the shipped rows, not the bare masters
     if args.only:
-        arms = {k: v for k, v in arms.items() if k == "ship" or k in args.only}
+        keep = {"ship"}
+        for wanted in args.only:
+            keep.update(k for k in arms if k == wanted or k.startswith(wanted))
+        arms = {k: v for k, v in arms.items() if k in keep}
     results, per_batch = {}, {}
     for name, w in arms.items():
         if w is not None:
@@ -151,7 +202,7 @@ def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args):
         per, d3, worst = score(model, batches, dev, prompts, sp, args.n_gen)
         val = statistics.fmean(per)
         results[name], per_batch[name] = val, per
-        line = "  %-10s val %.4f  distinct-3 %.3f  worst-5 %.1f  emb %.2f MiB" % (
+        line = "  %-14s val %.4f  distinct-3 %.3f  worst-5 %.1f  emb %.2f MiB" % (
             name,
             val,
             d3,
@@ -160,7 +211,9 @@ def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args):
         )
         if name != "ship":
             diff = np.array([b - a for a, b in zip(per_batch["ship"], per, strict=True)])
-            line += "   paired vs ship %+.4f +-%.4f (se)" % (diff.mean(), diff.std(ddof=1) / np.sqrt(len(diff)))
+            # the reference for a prediction is the table that actually runs, not the bare masters
+            line += "   paired %+.4f +-%.4f  predicted %+.4f" % (
+                diff.mean(), diff.std(ddof=1) / np.sqrt(len(diff)), predicted_nats(i8, w, H))
         print(line, flush=True)
 
     base_mib = arm_mib(vecs["ship"])
@@ -171,7 +224,7 @@ def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args):
             continue
         saved = base_mib - arm_mib(vecs[name])
         print(
-            "  %-10s saves %5.2f MiB for %+.4f nats  (%.2f MiB artifact)"
+            "  %-14s saves %5.2f MiB for %+.4f nats  (%.2f MiB artifact)"
             % (name, saved, val - results["ship"], 8.86 - saved),
             flush=True,
         )
@@ -187,6 +240,7 @@ def main():
         "--only", nargs="+", default=None, help="evaluate only these arm names (ship is always kept for the pairing)"
     )
     ap.add_argument("--rank", default="fisher", choices=["fisher", "norm"])
+    ap.add_argument("--fs", action="store_true", help="also score the mixed arms with Fisher-optimal scales")
     ap.add_argument("--write", default=None, help="write the mixed table at --write-top through save_compressed")
     ap.add_argument("--write-top", type=float, default=0.15)
     ap.add_argument(

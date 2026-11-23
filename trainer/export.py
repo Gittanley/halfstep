@@ -135,10 +135,18 @@ def _size(path):
     return os.path.getsize(path)
 
 
-def _int_table(name, w, bits, arrays, int8_names):
-    """Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte."""
+def _int_table(name, w, bits, arrays, int8_names, scale=None):
+    """Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
+
+    `scale` overrides the absmax start, which is what a Fisher-weighted scale does: it trades peak error
+    for weighted mean-squared error, which is the quantity the loss actually depends on.
+    """
     top = 2 ** (bits - 1) - 1
-    scale = np.abs(w).max(axis=1, keepdims=True) / top
+    if scale is None:
+        scale = np.abs(w).max(axis=1, keepdims=True) / top
+    else:
+        scale = np.asarray(scale, dtype=np.float32).reshape(-1, 1)
+    scale = scale.copy()
     scale[scale == 0] = 1.0
     codes = np.round(w / scale).clip(-top, top).astype(np.int8)
     if bits <= 4:
@@ -152,7 +160,7 @@ def _int_table(name, w, bits, arrays, int8_names):
     int8_names.append("%s|%d" % (name, bits))
 
 
-def save_compressed(model, path, emb_bits=8, emb_hi=None):
+def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None):
     """The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
 
     A plain state dict of the masters does NOT describe this model. Training ran every Linear through
@@ -196,11 +204,13 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None):
             if name.endswith("emb.weight") and emb_hi is not None:
                 hi = np.zeros(w.shape[0], dtype=bool)
                 hi[np.asarray(emb_hi, dtype=np.int64)] = True
-                _int_table(name, w[~hi], emb_bits, arrays, int8_names)
+                lo_scale = None if emb_scale is None else np.asarray(emb_scale)[~hi]
+                _int_table(name, w[~hi], emb_bits, arrays, int8_names, lo_scale)
                 _int_table(name + ".hi", w[hi], 8, arrays, int8_names)
                 hi_rows = np.flatnonzero(hi).astype(np.int32)
             else:
-                _int_table(name, w, 8 if name.endswith("pos.weight") else emb_bits, arrays, int8_names)
+                _int_table(name, w, 8 if name.endswith("pos.weight") else emb_bits, arrays, int8_names,
+                           emb_scale if name.endswith("emb.weight") else None)
         else:
             arrays[name] = p.detach().cpu().half().numpy()
     if hi_rows is not None:

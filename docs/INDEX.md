@@ -65,7 +65,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1761 lines, 100.6 KB)
+## docs/MEASURED.md (1804 lines, 103.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -141,6 +141,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1659
   The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1690
   The embedding table, mixed by a derivation rather than by a uniform bit count  #:1719
+  Where the allocation stops: the measured marginal curve  #:1757
+  The diagonal bound ranks these arms but cannot choose the fraction  #:1779
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

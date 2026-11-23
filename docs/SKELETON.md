@@ -192,7 +192,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (254 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (264 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:25
   def _layer_state(layer)  #:28  
   def _has_ternary(layer)  #:43  
@@ -203,9 +203,9 @@ that needs the body.
   def verify(path, model, fmt=None)  #:107  Round-trip check against the live model. Returns per-layer max abs deviation from the masters.
   def _verify_torch(path, model)  #:128  Max abs deviation per parameter against the live masters, in state-dict order.
   def _size(path)  #:134  
-  def _int_table(name, w, bits, arrays, int8_names)  #:138  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
-  def save_compressed(model, path, emb_bits=8, emb_hi=None)  #:155  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def load_compressed(path, into)  #:215  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+  def _int_table(name, w, bits, arrays, int8_names, scale=None)  #:138  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
+  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None)  #:163  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
+  def load_compressed(path, into)  #:225  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
@@ -635,7 +635,7 @@ that needs the body.
   def text_metrics(model, sp, texts, human, device, label)  #:277  
   def main(argv=None)  #:289  
 
-# bench/fisher_quant.py (232 lines)
+# bench/fisher_quant.py (286 lines)
   CKPT = ...  #:40
   SHIP = ...  #:41
   TOKENIZER = ...  #:42
@@ -643,14 +643,17 @@ that needs the body.
   TOP8 = ...  #:45
   def load_masters(model, path=CKPT)  #:48  
   def master_emb()  #:55  
-  def quant_rows(w, bits, H=None)  #:60  
-  def row_energy(w, H)  #:75  
-  def arm_mib(bit_per_element)  #:79  
-  def fisher(model, batches, dev, n_tok)  #:84  
-  @torch.no_grad() def score(model, batches, dev, prompts, sp, n_gen)  #:98  
-  def build_arms(mw, H, i8, tops, rank="fisher")  #:115  
-  def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:134  
-  def main()  #:180  
+  def quant_scaled(w, bits, H=None)  #:60  
+  def quant_rows(w, bits, H=None)  #:79  
+  def predicted_nats(w, arm, H)  #:84  
+  def row_energy(w, H)  #:93  
+  def arm_mib(bit_per_element)  #:97  
+  def fisher(model, batches, dev, n_tok)  #:102  
+  @torch.no_grad() def score(model, batches, dev, prompts, sp, n_gen)  #:116  
+  def row_arm(w, bits_row, H=None, fisher_lo=False)  #:133  
+  def build_arms(mw, H, tops, rank="fisher", fs=False)  #:150  
+  def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:179  
+  def main()  #:233  
 
 # bench/fwd_shape.cu (83 lines)
   static double median_ms(...  #:20
@@ -1043,7 +1046,7 @@ that needs the body.
     def encode(self, text, out_type=int)  #:23  
   def test_retrieval_skips_a_distance_that_would_cut_the_fact_off()  #:32  
 
-# tests/test_export.py (218 lines)
+# tests/test_export.py (237 lines)
   def trained(tmp_path, fmt="fp16")  #:19  
   def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:31  
   @pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"]) def test_every_format_round_trips(tmp_path, fmt)  #:46  
@@ -1055,7 +1058,8 @@ that needs the body.
   def test_compressed_store_round_trips_a_torch_model(tmp_path)  #:121  
   def test_four_bit_embedding_packs_nibbles_and_round_trips(tmp_path)  #:142  
   def test_mixed_precision_embedding_keeps_the_chosen_rows_at_eight_bits(tmp_path)  #:167  
-  def test_shared_block_weights_are_stored_once(tmp_path)  #:198  
+  def test_given_row_scales_are_used_instead_of_absmax(tmp_path)  #:198  
+  def test_shared_block_weights_are_stored_once(tmp_path)  #:217  
 
 # tests/test_gemm_dp4a.py (45 lines)
   ROOT = ...  #:8

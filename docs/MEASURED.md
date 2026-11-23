@@ -1754,6 +1754,49 @@ Two findings worth keeping:
 tables back into one row-ordered tensor. `tests/test_export.py::test_mixed_precision_embedding_keeps_the_chosen_rows_at_eight_bits`
 pins the decode, since a promoted/demoted row bug is invisible in the file size.
 
+### Where the allocation stops: the measured marginal curve
+
+The fraction at 8 bits is a budget decision, so it needs the marginal rate rather than one point. Same
+protocol, 64 held-out batches (paired se 0.0001), Fisher scales for the low rows where shown:
+
+| rows at 8 bits | emb saved | val delta (absmax) | val delta (Fisher scale) |
+|---|---:|---:|---:|
+| 10% | 1.80 MiB | +0.0023 | +0.0020 |
+| 15% | 1.70 | +0.0018 | +0.0016 |
+| 20% | 1.60 | +0.0014 | +0.0012 |
+| 30% | 1.40 | +0.0009 | +0.0008 |
+
+- the marginal rate falls from 0.005 nats/MiB between 10% and 15% to 0.0025 between 20% and 30%, so the
+  curve flattens rather than breaking: the shipped 30% point (7.45 MiB, 1.5050 at 2.1M tokens) is
+  1.41 MiB smaller than the int8 build for +0.0008, and it beats the 15% point on loss while keeping
+  distinct-3 at 0.979;
+- the Fisher scale is worth 0.0002 nats at equal bytes on the low rows (and 0.0026 on the uniform 4-bit
+  table at 64 batches, +0.0103 against +0.0129), but at the shipped 512-batch protocol the difference is
+  1.5059 against 1.5061 for 0.02 MiB more, i.e. a wash, so the file does not carry it;
+- block bits stay 5-10x cheaper per byte (0.00049 nats/MiB measured earlier) than embedding bits, so the
+  remaining bytes are not better spent on the embedding than on nothing at all.
+
+### The diagonal bound ranks these arms but cannot choose the fraction
+
+`0.5 * sum H_ii (arm - w)**2`, the same Fisher used above, was computed for every arm and compared with
+the measured paired delta at 64 batches:
+
+| arm | predicted | measured | ratio |
+|---|---:|---:|---:|
+| q4 | 0.1259 | 0.0129 | 9.8 |
+| q4, Fisher scale | 0.1110 | 0.0103 | 10.8 |
+| mixed 10% | 0.0150 | 0.0023 | 6.5 |
+| mixed 15% | 0.0085 | 0.0018 | 4.7 |
+| mixed 20% | 0.0045 | 0.0014 | 3.2 |
+| mixed 30% | 0.0003 | 0.0009 | 0.33 |
+
+The ratio moves by a factor of 30 across the sweep and does not cross 1 monotonically, so the quadratic
+model is not a usable allocator here even though it picked the right rows: the ordering of the arms is
+correct, the magnitude is not. The allocation therefore stays an empirical sweep. This is the third
+measured failure of the diagonal bound as a quantitative tool (after `bench/hess_bound.py` and the
+loss-law transfer), and the pattern is the same each time: it prices small, incoherent perturbations
+with a roughly constant factor and misses every coherent one.
+
 This is the first time a closed-form derivation bought bytes on this artifact. The earlier derivations
 (the closed-form ternary scale, Hadamard rotation, Lagrange bit allocation) bought none, because they
 either ignored that QAT makes the scale part of the trained function or priced an effect the harness could

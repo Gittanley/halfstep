@@ -195,6 +195,25 @@ def test_mixed_precision_embedding_keeps_the_chosen_rows_at_eight_bits(tmp_path)
     assert torch.allclose(got[~mask], per_row(4)[~mask], atol=1e-5), (got[~mask] - per_row(4)[~mask]).abs().max()
 
 
+def test_given_row_scales_are_used_instead_of_absmax(tmp_path):
+    """A Fisher-weighted scale trades peak error for weighted mean-squared error, so the writer must
+    honour the scale it is handed; recomputing absmax inside would silently undo the derivation."""
+    from trainer.configs import get
+    from trainer.export import load_compressed, save_compressed
+    from trainer.model import TinyLM
+
+    cfg = get("micro").model
+    model = TinyLM(cfg)
+    w = model.emb.weight.detach().numpy()
+    scale = (np.abs(w).max(axis=1, keepdims=True) / 7.0 * 0.8).astype(np.float32)
+    path = str(tmp_path / "s.npz")
+    save_compressed(model, path, emb_bits=4, emb_scale=scale)
+    back = TinyLM(cfg)
+    load_compressed(path, back)
+    expect = np.clip(np.round(w / scale), -7, 7) * scale
+    assert np.allclose(back.emb.weight.detach().numpy(), expect, atol=1e-5)
+
+
 def test_shared_block_weights_are_stored_once(tmp_path):
     """A depth-shared model aliases one block weight under several names. Writing one copy per name
     inflated the combo model's store from 5.8 MiB to 11.3 MiB while still loading correctly, so the
