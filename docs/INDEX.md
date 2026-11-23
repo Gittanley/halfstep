@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (684 lines, 70.4 KB)
+## NOTES.md (686 lines, 70.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2532 lines, 147.1 KB)
+## docs/MEASURED.md (2554 lines, 148.3 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -176,6 +176,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Three closed forms for embedding damage, all wrong (2026-11-23)  #:2449
   The step dumped as numpy math (2026-11-23)  #:2479
   Replacing a function instead of rewriting it (2026-11-23)  #:2518
+  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2534
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -211,6 +212,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1229 lines, 79.7 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1266 lines, 82.1 KB)
   (history; outline omitted - grep the file if you need it)
 

@@ -702,6 +702,18 @@ that needs the body.
   def text_metrics(model, sp, texts, human, device, label)  #:277  
   def main(argv=None)  #:289  
 
+# bench/exp_search.py (162 lines)
+  SHIPPED = ...  #:28
+  def _clamp(x)  #:31  
+  def e_exp(u, _kw)  #:35  
+  def _poly(u, kw)  #:39  
+  def _sqrt_doubling(u, kw)  #:49  
+  FORMS = ...  #:60
+  def logits_to_row(z, y, f, kw)  #:70  
+  def run(batches, dev, path, shard_dir)  #:82  
+  def cost(dev, reps=5)  #:116  
+  def main(argv=None)  #:132  
+
 # bench/fisher_quant.py (315 lines)
   CKPT = ...  #:40
   SHIP = ...  #:41

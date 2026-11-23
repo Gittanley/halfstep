@@ -1138,7 +1138,18 @@ Measured incumbents this tier builds on (do not re-run these):
 | PySR on per-row gamma damage | R^2 0.178 on a row split; priced +0.0237 nats against a -0.0010 gate |
 | post-hoc scale fitting (`bench/symbolic.py`) | damage-optimal gamma 1.6-2.0x absmean; all forms fail the gate |
 
-### T14.1 The page head at the reference rung, 3 seeds (prices the 39% block)
+### T14.1 The page head at the reference rung: CLOSED before running it (measured ceiling 3.9%)
+
+Measured 2026-11-23, reference shapes, fp32 fp32 GEMMs on the shipped card: the tied head's three matmuls
+(logits `h @ E.T`, `dEmb = dlogits @ E`, `dH = dlogits.T @ h`) cost **40.1 ms of a 1,026 ms step = 3.9%**,
+even though they are 39% of the MACs. They are the only big GEMMs in the step and run at GEMM speed; the
+rest of the step is small ops. So a 42.7x MAC reduction on the head can save at most ~3.8% of step time,
+which fails this arm's own >=10% step-time gate by arithmetic. No 2.4 h arm was started.
+
+The head becomes a time lever only when its share grows: vocabulary large relative to `d`, or a device
+path where the head runs through dp4a (int head) while the body does not.
+
+### T14.1b If it is ever revisited, this is the arm
 
 `trainer/head_factor.py` already measures 42.7x fewer MACs on training NLL (per-page offsets). The dense
 head's three matmuls are 39% of a step's MACs (census, `bench/mathdump.py`). What has never been measured
@@ -1183,7 +1194,33 @@ normalise, sqrt, powers, min/max).
   5-epoch horizon check before it may touch a reference arm. Anything under 30% is inside schedule noise.
 - Cost: **~2 h build + 60 min micro arms**; no reference run without clearing the micro gate.
 
-### T14.4 Softmax / normalisation as a cheaper function
+### T14.4 Softmax / normalisation: CLOSED by measurement (2026-11-23)
+
+Measured on the shipped artifact over 16 held-out batches of 8x512 (`bench/exp_search.py`), and in
+isolation on the exact shape one step uses:
+
+| exp replacement | dnats vs exp (se) | top-1 | elementwise time |
+|---|---:|---:|---:|
+| degree-8 polynomial, clamped | **+20.996** (0.036) | 0.6183 | 56.5 ms |
+| degree-12 polynomial, clamped | **+23.814** (0.047) | 0.6183 | 81.4 ms |
+| `(1+u/256)^256` by squaring | -0.0074 (0.0001) | 0.6183 | 20.1 ms |
+| `(1+u/1024)^1024` | -0.0019 (0.00003) | 0.6183 | 23.1 ms |
+| `(1+u/4096)^4096` | -0.0005 (0.000007) | 0.6183 | 26.8 ms |
+| `exp` (baseline) | 0 | 0.6183 | 4.1 ms |
+| torch fused `log_softmax` | 0 | - | **1.58 ms** |
+
+Two findings, both against the premise:
+
+1. On real logits the polynomial is not a small approximation, it is a different distribution: clamping
+   removes the tail mass and costs 21 nats. The small-shape +0.00877 from `bench/mathlab.py` did not
+   survive the real logit range, which is why a function substitution is scored on the artifact.
+2. The transcendental is not slow here. `exp` on this GPU is one SFU pass (4.1 ms), the fused
+   `log_softmax` is 1.58 ms, and every pure multiply/add replacement is 5-17x slower. The whole
+   elementwise softmax is 1.6 ms of a 1,026 ms step (0.16%), so even a free `exp` saves nothing.
+   The squaring forms also read as a loss *improvement*, which is only a flatter distribution, not a
+   better model: same top-1, same artifact, different likelihood. Do not quote those as gains.
+
+### T14.4b The original search, if a future device path makes `exp` matter
 
 `exp` is the only transcendental left in the hot path once GELU is `tanh` (free, measured). The head's
 softmax and the chunked-CE double `exp` pass are where it is paid: chunked int8 CE costs +18.6% step time

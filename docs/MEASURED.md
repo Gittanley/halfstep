@@ -2530,3 +2530,25 @@ half a logit of distortion, which is 40x the 0.0002 standing gate. Any rational 
 search has to beat that baseline, not beat nothing. Tier 14 of the post-ladder plan prices the page head
 (39% of step MACs), a residual/temperature repair for it, a ternary-specific update rule, and the exp
 replacement, each with its own gate.
+
+## The exp replacement and the head block, both closed by measurement (2026-11-23)
+
+`bench/exp_search.py`, shipped artifact, 16 held-out batches of 8x512, all forms on the same draw:
+
+| form | dnats (se) | top-1 | elementwise ms |
+|---|---:|---:|---:|
+| exp | 0 | 0.6183 | 4.1 |
+| torch fused log_softmax | 0 | - | 1.58 |
+| poly8 clamped | +20.996 (0.036) | 0.6183 | 56.5 |
+| poly12 clamped | +23.814 (0.047) | 0.6183 | 81.4 |
+| (1+u/256)^256 | -0.0074 (0.0001) | 0.6183 | 20.1 |
+| (1+u/1024)^1024 | -0.0019 (0.00003) | 0.6183 | 23.1 |
+| (1+u/4096)^4096 | -0.0005 (0.000007) | 0.6183 | 26.8 |
+
+The polynomial is not an approximation on real logits, it is a different distribution (+21 nats). `exp` is
+one SFU pass here and every multiply/add replacement is 5-17x slower, so the premise "transcendentals are
+slow" is false on this GPU. Negative dnats mean a flatter distribution, not a better model (same top-1).
+
+Head block, reference shapes: the tied head's three matmuls are 39% of the step's MACs but **40.1 ms of a
+1,026 ms step (3.9%)** - they are the only big GEMMs and run at GEMM speed. A 42.7x MAC cut there is worth
+at most 3.8% of step time, which fails the page-head arm's own gate before it is launched.
