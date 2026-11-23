@@ -771,6 +771,25 @@ that needs the body.
   def main()  #:26  
   def cfg_dummy_lr(args)  #:73  
 
+# bench/scaling.py (155 lines)
+  DREF = ...  #:37
+  NAT_PER_BPB = ...  #:38
+  CAP_N = ...  #:41
+  CAP_L = ...  #:42
+  BASE = ...  #:45
+  REF_PENALTY = ...  #:47
+  REF_N = ...  #:48
+  KYBERN = ...  #:50
+  PARAM_SLOPE = ...  #:52
+  def fit_ladder(ladder_n, ladder_l, alpha, dref=DREF)  #:55  
+  def scan_alpha(ladder_n=CAP_N, ladder_l=CAP_L, dref=DREF)  #:64  
+  def solve_floor(beta, base=BASE)  #:74  
+  def predict(beta, n_m, d_tok, e=None, b=None, param_slope=PARAM_SLOPE)  #:82  
+  def beta_from_external()  #:89  
+  def transfer_test(alpha, a_coef, s_coef, dref=DREF)  #:100  
+  def optimum(alpha, a_coef, s_coef, d_tok, dref=DREF)  #:106  
+  def main()  #:114  
+
 # bench/sensitivity.py (102 lines)
   def one(rung, shard_dir, steps, seed, lr_scale=1.0, tail=50)  #:35  
   def paired(rung, shard_dir, steps, seeds, delta, tail=50)  #:49  
@@ -1201,6 +1220,12 @@ that needs the body.
   def test_folding_the_norm_gain_does_not_change_the_model()  #:31  
   def test_rotation_is_the_same_function_fresh_and_after_training()  #:50  
   def test_rotation_needs_the_flag_and_a_mean_free_norm()  #:76  
+
+# tests/test_scaling.py (48 lines)
+  def test_ladder_fit_recovers_a_synthetic_alpha()  #:18  
+  def test_floor_is_solved_exactly_on_the_base_pair()  #:28  
+  def test_external_anchor_rejects_the_covering_number_beta()  #:35  
+  def test_the_interior_optimum_moves_with_the_token_budget()  #:42  
 
 # tests/test_share.py (48 lines)
   def _n(m)  #:17  

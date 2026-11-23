@@ -1430,3 +1430,49 @@ One finding falls out of the anchor table rather than the search: the 0.188 wide
 is still ~0.19 at 385M tokens and 47,000 updates (that is exactly the v16 residual, and v16 ran
 global batch 16). So the Kaggle config should keep **global batch 8 by using per-GPU batch 4**
 on two T4s, not per-GPU 8. The shipped update count is then preserved and the 0.19 nats returns.
+
+## The loss as an attackable law: three terms pinned by three different measurements
+
+`bench/scaling.py` replaces the hand-fitted knob table with a form whose terms each have a source:
+
+    L(N, D) = E + A*N**-alpha + S*N*(Dref/D) + B*(D/1e9)**-beta
+
+| term | meaning | pinned by |
+|---|---|---|
+| `A*N**-alpha` | approximation error, alpha = s/d | the capacity ladder (4.7M/13M/29.6M/66M, same 2.15M tokens) |
+| `S*N*(Dref/D)` | classical ridge variance term (excess risk grows with N/D) | the same ladder, via its 66M upturn |
+| `B*(D/1e9)**-beta` | learning-curve tail | NOT fitted: selected by an out-of-sample model (Kybern 58.9M / 1.552B / 1.329 nats) |
+| `E` | corpus floor | solved exactly on the two base TinyStories points |
+
+Inside one ladder the coupled form fits: **alpha 0.805, C 5.2820, A 2.1857, S 0.006733/M, rms 0.00078**,
+residuals -0.0002 / +0.0010 / -0.0011 / +0.0003. That is the first fit in this repo with no free hand
+in it: three coefficients and one exponent against four measured points.
+
+**beta is chosen by a model we did not train** (this is the useful part of the external anchor):
+
+| beta | floor E | E in BPB | Kybern prediction | residual |
+|---:|---:|---:|---:|---:|
+| 0.25 | 0.9576 | 0.3283 | 1.3089 | -0.0201 |
+| 0.30 | 1.0884 | 0.3731 | 1.3283 | **-0.0007** |
+| 0.35 | 1.1791 | 0.4042 | 1.3456 | +0.0166 |
+| 0.50 | 1.3317 | 0.4565 | 1.3863 | +0.0573 |
+| 0.65 | 1.4029 | 0.4809 | 1.4139 | +0.0849 |
+
+So the covering-number exponent 0.5 is rejected out of sample; the data wants 0.30-0.35.
+
+**The attack, and it lands.** The same micro-fitted coefficients predict the reference-rung parameter
+penalty (loop4 17.05M vs base 29.64M at 12M tokens) as **+0.0649 against a measured +0.0191**, a
+0.0458 miss. Scanning every alpha in -0.40..0.80 finds no value that reconciles both ladders: the
+closest (alpha 0.000) leaves a 0.0179 gap with a ladder rms of 0.1279 and a NEGATIVE S, i.e. it fits
+nothing. Conclusion recorded rather than hidden: alpha 0.805 is a property of a **data-starved** ladder
+(all four arms see 2.15M tokens), not of the architecture, so the form describes a within-experiment
+shape and does not transfer across rungs. The variance term survives the attack as a mechanism (the
+66M upturn and its shrinkage with tokens are real) but its coefficient is not portable either.
+
+**What the variance term predicts anyway** (extrapolation, not a result): an interior optimum
+N*(D) = 21.8M at 2.15M tokens, 56.6M at 12M, 386.8M at 385M, 656M at 1e9. That is 0.1 to 1.5 tokens per
+parameter, far from Chinchilla's 20, and it is the same direction as the measured wide-66M penalty.
+
+**Falsifiers written down:** (1) 66M at 3 epochs should lose less than its +0.18 at 0.8 epochs if the
+variance term is real; (2) a 2-epoch TinyStories point separates beta 0.35 (1.422) from log-linear
+(1.342); (3) rerunning the ladder at 8.6M tokens should move alpha if alpha is a budget artefact.

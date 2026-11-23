@@ -59,13 +59,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (517 lines, 46.8 KB)
+## NOTES.md (519 lines, 47.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1432 lines, 78.5 KB)
+## docs/MEASURED.md (1478 lines, 82.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -133,6 +133,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Full artifact metrics (`bench/artifact_metrics.py`)  #:1321
   The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1356
   The whole stack as one equation, and where it says to spend the next GPU hour  #:1384
+  The loss as an attackable law: three terms pinned by three different measurements  #:1434
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
