@@ -328,7 +328,7 @@ batch 8), so 37.9 min per seed and 1.9 h for three.
 This is the only falsifier that can raise the ceiling: if the variance term is real, 66M becomes viable at
 3+ epochs instead of being written off as horizon-biased.
 
-### T8.2 F2: is the data exponent 0.35 or log-linear? 41 min — RUN, BOTH FORMS FALSIFIED
+### T8.2 F2: is the data exponent 0.35 or log-linear? 41 min - RUN, BOTH FORMS FALSIFIED
 
 Result (`docs/MEASURED.md`, "Falsifier F2"): 12.0M tokens once 2.4241, the same 12.0M twice 2.1278, so
 **-0.2964**, against predictions -0.066 (beta 0.35) and -0.147 (log-linear). 4.5x and 2.0x the predictions,
