@@ -702,7 +702,7 @@ that needs the body.
   def text_metrics(model, sp, texts, human, device, label)  #:277  
   def main(argv=None)  #:289  
 
-# bench/fisher_quant.py (286 lines)
+# bench/fisher_quant.py (315 lines)
   CKPT = ...  #:40
   SHIP = ...  #:41
   TOKENIZER = ...  #:42
@@ -716,11 +716,12 @@ that needs the body.
   def row_energy(w, H)  #:93  
   def arm_mib(bit_per_element)  #:97  
   def fisher(model, batches, dev, n_tok)  #:102  
-  @torch.no_grad() def score(model, batches, dev, prompts, sp, n_gen)  #:116  
-  def row_arm(w, bits_row, H=None, fisher_lo=False)  #:133  
-  def build_arms(mw, H, tops, rank="fisher", fs=False)  #:150  
-  def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:179  
-  def main()  #:233  
+  def grad_sum(model, batches, dev)  #:115  
+  @torch.no_grad() def score(model, batches, dev, prompts, sp, n_gen)  #:133  
+  def row_arm(w, bits_row, H=None, fisher_lo=False)  #:150  
+  def build_arms(mw, H, tops, rank="fisher", fs=False, g=None)  #:167  
+  def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:201  
+  def main()  #:262  
 
 # bench/fwd_shape.cu (83 lines)
   static double median_ms(...  #:20

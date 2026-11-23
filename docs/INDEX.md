@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2447 lines, 141.8 KB)
+## docs/MEASURED.md (2477 lines, 143.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -173,6 +173,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2351
   The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2387
   Symbolic search on a measured target (T11.6, 2026-11-23)  #:2415
+  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2449
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

@@ -2445,3 +2445,33 @@ Verdict: the diagonal bound is a valid *ranking* instrument and an invalid *obje
 mechanism that made the closed-form `gamma*` cost +2.2 nats deployed (third independent confirmation).
 The 0.178 R2 also closes the cheaper idea underneath it: bit allocation cannot be predicted from row
 statistics, so the embedding mask has to come from a measured sweep, as `bench/fisher_quant.py` does.
+
+## Three closed forms for embedding damage, all wrong (2026-11-23)
+
+The shipping decision for the embedding mask is worth 1.40 MiB, so it was attacked three ways with
+derivations instead of GPU arms. All three are quantitatively wrong, and each failure names the term
+that actually carries the damage.
+
+**First order through the readout.** The tied embedding row `j` enters the loss only through its own
+logit, so `dL = sum_j (pbar_j - freq_j) * (hbar . dE_j)`. Measured on the real masters: `hbar` norm
+30.27, `b = pbar - freq` absmean 2.32e-04. Predicted damage for the 10/15/20/30% masks: **-0.000000**
+against measured +0.0023/+0.0018/+0.0014/+0.0009. The term is zero because the trained model sits at a
+minimum of the loss, where the expected first-order coefficient vanishes by definition.
+
+**Second order through the logit curvature.** `dL = 0.5 * sum_j w_j * dE_j' C dE_j` with
+`w_j = E[p_j (1 - p_j)]` and `C = E[h h']` over the scored positions, both measured on the real model
+(CPU, 2 batches of 4x512): trace C 1470.4, `w` mean **3.09e-08**, max 1.20e-04. Predicted damage 5.99e-11
+against measured 9.0e-04. `w` is tiny because the trained head is almost one-hot (sum of p(1-p) is 2.5e-4
+over 8192 rows), so logit curvature cannot be where the loss moves. Corr(damage, row max) -0.008,
+corr(damage, row L2) -0.021.
+
+**Exact first-order coefficient as a mask rank.** `g = E[dL/dE]` from one backward pass over 8 held-out
+batches (`bench/fisher_quant.py::grad_sum`), ranking rows by `|g_j . (q4_j - mw_j)|`; the top 30% of rows
+carry 79% of that damage. Masked table, 64 batches paired against the int8 build:
+`mix84_30_grad` **+0.0011 +- 0.0001** vs the shipped Fisher-ranked mask **+0.0009** — 2 s.e. worse, and it
+saves the same 1.40 MiB. The shipped mask stands.
+
+Why none of them work: the embedding is tied, so a row is also an input vector that every block reads.
+The damage is dominated by that eight-block path, not by the single logit column the row also owns, and
+that path has no closed form. The mask must stay a measured sweep, and it is already on its frontier
+(0.0025 nats/MiB at 30%, 5x the block marginal). Rank axis closed.

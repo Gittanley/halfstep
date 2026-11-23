@@ -112,6 +112,23 @@ def fisher(model, batches, dev, n_tok):
     return (h * n_tok / n).cpu().numpy()
 
 
+def grad_sum(model, batches, dev):
+    """Sum of dL/dE over these batches: the exact first-order coefficient of a row's quantisation error.
+
+    The mask perturbs one row at a time, so the loss moves by g_j . dE_j to first order. That is the
+    cheapest coefficient the mask can use, and unlike `fisher` it carries the sign the perturbation has.
+    """
+    g = torch.zeros_like(model.emb.weight)
+    n = 0
+    for x, y in batches:
+        model.zero_grad(set_to_none=True)
+        model.loss(model(x.to(dev)), y.to(dev)).backward()
+        g += model.emb.weight.grad.detach()
+        n += 1
+    model.zero_grad(set_to_none=True)
+    return (g / max(n, 1)).cpu().numpy()
+
+
 @torch.no_grad()
 def score(model, batches, dev, prompts, sp, n_gen):
     """Mean held-out loss over these batches, plus the generated-text metrics; per-batch losses are
@@ -147,13 +164,18 @@ def row_arm(w, bits_row, H=None, fisher_lo=False):
     return out, scales
 
 
-def build_arms(mw, H, tops, rank="fisher", fs=False):
+def build_arms(mw, H, tops, rank="fisher", fs=False, g=None):
     """Candidate tables, their per-element bit widths, and their per-row scales.
 
     `rank="norm"` orders rows by |w|^2 instead of Fisher energy: export has a checkpoint but no held-out
     batches, so a ranking that only needs the weights is the one that could be recomputed at export.
     """
-    order = np.argsort(row_energy(mw, H) if rank == "fisher" else row_energy(mw, np.ones_like(mw)))[::-1]
+    if rank == "grad":
+        d4 = row_arm(mw, np.full(len(mw), 4), H, False)[0] - mw
+        order = np.argsort(-np.abs((g * d4).sum(axis=1)))
+    else:
+        order = np.argsort(row_energy(mw, H) if rank == "fisher"
+                           else row_energy(mw, np.ones_like(mw)))[::-1]
     arms, vecs, scales = {"ship": None}, {"ship": np.full(mw.shape, 8)}, {"ship": None}
 
     def add(name, bits_row, fisher_lo):
@@ -177,7 +199,14 @@ def build_arms(mw, H, tops, rank="fisher", fs=False):
 
 
 def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args):
-    arms, vecs, scales = build_arms(mw, H, args.tops, args.rank, args.fs)
+    g = grad_sum(model, batches[: args.fisher_batches], dev) if args.rank == "grad" else None
+    if g is not None:
+        d4 = row_arm(mw, np.full(len(mw), 4), H, False)[0] - mw
+        print("first-order row damage: mean %.3e, top-%d share %.2f"
+              % (np.abs((g * d4).sum(axis=1)).mean(), int(TOP8 * len(mw)),
+                 np.sort(np.abs((g * d4).sum(axis=1)))[::-1][: int(TOP8 * len(mw))].sum()
+                 / np.abs((g * d4).sum(axis=1)).sum()), flush=True)
+    arms, vecs, scales = build_arms(mw, H, args.tops, args.rank, args.fs, g)
     if args.write:
         load_masters(model)
         keep8 = np.zeros(len(mw), dtype=bool)
@@ -239,7 +268,7 @@ def main():
     ap.add_argument(
         "--only", nargs="+", default=None, help="evaluate only these arm names (ship is always kept for the pairing)"
     )
-    ap.add_argument("--rank", default="fisher", choices=["fisher", "norm"])
+    ap.add_argument("--rank", default="fisher", choices=["fisher", "norm", "grad"])
     ap.add_argument("--fs", action="store_true", help="also score the mixed arms with Fisher-optimal scales")
     ap.add_argument("--write", default=None, help="write the mixed table at --write-top through save_compressed")
     ap.add_argument("--write-top", type=float, default=0.15)
