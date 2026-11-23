@@ -292,6 +292,90 @@ starts without the user's word, each has its cost quoted in minutes before launc
 its machine (A on the local GPU, B and C on Kaggle, so A and B may overlap without breaking the one-GPU-job
 rule).
 
+## Tier 8: falsifiers for the loss law (`bench/scaling.py`)
+
+The law the plan now reasons with:
+
+```
+L(N, D) = E + A*N**-alpha + S*N*(Dref/D) + B*(D/1e9)**-beta
+alpha, A, S   from the capacity ladder (4.7/13/29.6/66M at 2.15M tokens), alpha 0.805, rms 0.00078
+beta          selected out of sample: 0.30 (Kybern 1.329 matches to 0.0007; 0.50 misses by 0.057)
+E, B          solved exactly on the two base TinyStories points
+```
+
+A falsifier here means one run, two predicted values, and a gap wider than the harness noise, so the
+result cannot be read as support for both. Three terms, three kill switches. None of them starts without
+the user's word, and each has its cost in minutes before launch.
+
+### T8.1 F1: does the variance term `S*N/D` exist? 38 min per seed
+
+Claim under test: the wide-66M penalty is the ridge variance term, which grows with parameters and shrinks
+with tokens. Measured at 0.8 epoch (2.15M tokens) it was +0.18 nats (`docs/MEASURED.md`, capacity screen).
+
+Predictions at 8.2M tokens (3 wt2 epochs, same rung shapes):
+- variance term real: the 66M penalty falls to roughly +0.05 ((2.15/8.2) x 0.18)
+- mechanism wrong: the penalty stays at or above +0.15
+
+Gate: reference rung at 8.2M tokens has a 3-seed gate near 0.10, and the two readings differ by 0.10, so
+three seeds are required; one seed only if the penalty lands outside 0.10..0.15.
+
+Build: none. `bench/capacity_screen.py --rungs reference --wide --tokens 8.2e6 --seeds 3` already builds
+the 66M rung (d 768, 12 heads, ffn 3072) and derives steps from the token budget.
+
+Cost: 66M arm 28.6 min at the measured 4,775 tok/s, reference arm 9.3 min at 14,703 tok/s (integer path,
+batch 8), so 37.9 min per seed and 1.9 h for three.
+
+This is the only falsifier that can raise the ceiling: if the variance term is real, 66M becomes viable at
+3+ epochs instead of being written off as horizon-biased.
+
+### T8.2 F2: is the data exponent 0.35 or log-linear? 41 min
+
+Claim under test: the `B*D**-beta` term. User's theory (log-linear, constant nats per doubling) and the
+fitted power law both match the two existing points; they disagree on the next doubling.
+
+Same harness, reference rung, fixed 12M-token TinyStories subset (2,929 steps at batch 8x512), each arm with
+its own full cosine:
+
+| arm | steps | tokens | predicted delta vs 1 pass |
+|---|---:|---:|---|
+| 1 pass | 2,929 | 12.0M | - |
+| 2 passes | 5,859 | 24.0M | beta 0.35: -0.066 | log-linear: -0.147 |
+
+Gate: the two readings differ by 0.08 against a reference seed spread near 0.02, so one seed decides it.
+A second seed only if the measured delta lands within 0.03 of either prediction.
+
+Build: `bench/repeat_probe.py`, about 40 lines reusing `bench/method_screen.py` helpers for the arm runner,
+the cosine and the eval batches; 30 min including ruff and a 20-step dry run. Run cost: 13.6 min (1 pass) +
+27.2 min (2 passes) = 40.8 min at the measured 14,703 tok/s; adding the 4-pass arm makes it 95.2 min.
+
+Why this one goes first: it also answers the repetition question the whole Tier 7 rests on, and a wrong
+beta invalidates `bench/sysmodel.py` and every T7.1/T7.2 prediction at once.
+
+### T8.3 F3: is alpha a model property or a budget artefact? 105 min
+
+Claim under test: alpha 0.805. The ladder was fitted at 2.15M tokens where every arm is data-starved, and
+the same coefficients already fail to predict the reference-rung penalty (+0.0649 predicted against
++0.0191 measured), so this falsifier tests a result that is expected to move.
+
+Method: same four rungs plus the 66M arm at 8.6M tokens instead of 2.15M, refit alpha, compare.
+
+Predictions: alpha near 0.805 means the ladder measures architecture; alpha materially smaller means it
+measured the saturation of a starved budget, which is what the transfer failure suggests.
+
+Build: none (`--tokens 8.6e6 --wide`). Cost: the recorded 9-run sweep at 8.6M tokens is 79 min; with the
+66M arm it is about 105 min for one seed and 5.3 h for three.
+
+Lowest priority of the three: its likely answer changes no decision, because no planned run depends on
+extrapolating N* past 70M.
+
+### T8.4 Ordering and standing rules
+
+F2, then F1, then F3. F2 is cheapest and its failure mode reaches furthest; F1 is the only one that can
+raise the ceiling; F3 mostly audits the fit. Each runs on the local GPU one at a time, may overlap with a
+Kaggle session (different machines), and is quoted in minutes before launch. Results land in
+`docs/MEASURED.md` under their own headings with the residual against the prediction stated next to the
+measurement, so a falsified term is retired in writing rather than quietly refitted.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
