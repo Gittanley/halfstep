@@ -486,6 +486,26 @@ quality lever, FAVOR+ / linear attention (error 2.07 at the model's |q|^2 ~ 77),
 Not settlable by pure math, so "every variant" has no meaning here: whether a changed rule still reaches
 1.5 nats (training dynamics), throughput (the hardware), and coherence (generated text).
 
+### T9.4 8-bit Adam state in the log2 domain, ~1 h build + one 7-min arm (measured 2026-11-23, NOT started)
+
+`trainer/opt8.py` existed and was deleted: it stored `uint8` of `sqrt(v)` with a per-group scale and the
+run diverged (small second moments zeroed, then NaN). `bench/mathlab.py --case adam8_log` now prices the
+encoder on a quadratic with 14 decades of curvature across parameters: 8 bits of `sqrt(v)` costs **1.032x**
+of the fp64 loss, 8 bits of `log2(v)` with a per-group min and span costs **1.0004x**. So the format, not
+the bit count, was the bug.
+
+Build: `trainer/opt8.py` again, but encode `v` as `lo = min log2(v)` and `span = max log2(v) - lo` per group
+of 64, one `uint8` code per element, decode `v = 2**(lo + span*code/255)`; `m` stays fp32 for this arm so
+one variable moves. Adam is scale-free per element, which is why the log domain is the right encoding.
+
+Gate: a micro/wt2 arm, 3 paired seeds against fp32 Adam (gate ~0.2 nats at n=3) must land inside +0.02
+nats of the baseline, and the reported optimizer VRAM at the reference rung must fall from about 2.0 GB to
+about 1.0 GB. A null on loss plus the VRAM reading passes; a null on loss with no VRAM saving closes the
+item as pointless. Cost: 1 h to build, 7 min of GPU per arm, 3 arms.
+
+Why it is here and not in Tier 1: it cannot improve quality, only training VRAM, and the loss cannot
+testify to it without a run.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
