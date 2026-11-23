@@ -1425,11 +1425,19 @@ below is bounded by a number already on file. "Ceiling" means the best case if t
 ### T16.1 Warm-to-hard annealing (rank 1)
 
 `w_eff = (1 - alpha(t)) * clamp(w/gamma, -1, 1) + alpha(t) * code`, alpha ramp 0 -> 1 over the first
-15-20% of steps. Four arms: alpha ramp over 10% / 20% / linear-to-midpoint, against hard ternary from step 0,
-3 paired seeds, 700 steps micro: **~10 min GPU, ~20 min build**. Gate <= -0.05 nats paired.
-Why it is credible where the optimiser arms were not: every measured ternary cost (H8 +0.019, the int-path
-train gap) is a *commitment* cost, and this is the only paradigm on the list that changes when the
-commitment happens.
+15-20% of steps. **~20 min build + 10 min GPU** for 6 arms x 5 seeds at 700 steps micro.
+
+Respecified 2026-11-23 after reading the ceiling off the record: the *total* measured cost of hardening the
+weights is **+0.019 nats (95% bound +0.064)** for ternary against fp32 at the small rung, so annealing can
+recover at most that. A -0.05 gate would therefore have to come back null. Correct gates:
+
+- **final held-out val at equal steps, <= -0.01 nats paired, 5 seeds** (paired sd of the diff is 0.014-0.020,
+  so 5 seeds resolve ~0.01). Steps-to-target is the wrong primary read here because annealing changes the
+  early trajectory by construction.
+- Ceiling stated up front: **-0.019** is the whole prize; anything near it is a full recovery of the
+  quantisation commitment cost, which would be the strongest result in this tier.
+- Arms: ramp over 10% of steps, 20%, and a two-stage ramp that holds at 0.5 until mid-run; against hard
+  ternary from step 0. Do not sweep the shape before a single anneal arm clears -0.01.
 
 ### T16.2 Fusing the combination's overhead: DONE, and the answer is compile
 
