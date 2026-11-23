@@ -643,6 +643,12 @@ that needs the body.
   @torch.no_grad() def sample(model, idx, new_tokens, greedy, top_k=50, temperature=0.9)  #:24  
   def main()  #:38  
 
+# bench/gns.py (130 lines)
+  def noise_scale(norm_a2, norm_b2, a, b)  #:31  
+  def grad_norm(model)  #:42  
+  def main(argv=None)  #:50  
+  def report(rows, small, big, steps)  #:109  
+
 # bench/hess_bound.py (150 lines)
   def fisher_diag(model, batches, dev, n_tok)  #:26  
   def predict(fisher, deltas)  #:43  
@@ -1050,6 +1056,12 @@ that needs the body.
   def test_dx_runs_near_the_forward_rate(output)  #:31  
   def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:37  
   def test_no_register_spill()  #:46  
+
+# tests/test_gns.py (33 lines)
+  def _norms(a, b, tr_sigma, g2)  #:12  
+  def test_two_batch_sizes_recover_the_noise_scale()  #:16  
+  def test_the_estimate_scales_with_the_noise_it_is_given()  #:25  
+  def test_a_bigger_batch_must_be_bigger()  #:31  
 
 # tests/test_gpulock.py (49 lines)
   def _release()  #:11  

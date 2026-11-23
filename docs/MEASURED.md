@@ -1583,3 +1583,37 @@ Verdict: bit-width and per-tensor allocation questions can be priced arithmetica
 structural questions (depth sharing, folded gains, reparameterisations) cannot - they stay empirical. The
 bound also cannot see quality damage that is not in the loss, which is why the 4-bit embedding still does
 not ship despite a predicted-and-measured cost of only 0.013 nats.
+
+## Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever
+
+`bench/gns.py` estimates the noise scale (McCandlish et al. 2018) from two INDEPENDENT batches drawn at
+the same parameters: `E|G_B|^2 = |G|^2 + tr(Sigma)/B`, so
+
+    tr(Sigma) = (|Ga|^2 - |Gb|^2) * a*b/(b-a),   |G|^2 = |Gb|^2 - tr(Sigma)/b,   B_noise = tr(Sigma)/|G|^2
+
+Below `B_noise` a step is compute-limited; far above it, extra samples buy almost nothing. The optimiser
+still sees the full big batch, so the model follows the path it would take anyway. Using a subset of the
+same batch correlates the two estimates and produced negative `tr(Sigma)` on many steps; independent
+draws removed that. Per-step ratios are still noisy (median reported alongside the block mean).
+
+| rung, corpus | steps | B_noise, first 20% | B_noise, last 20% |
+|---|---|---:|---:|
+| micro, wt2, 5.31M params | 200 | 2.3 (median lower) | **34.7-44.5** |
+| reference, wt2, 29.6M params | 40 (checkpointed) | 2.55 | **12.56** |
+
+The knee MOVES UP by roughly an order of magnitude over one short run, in both rungs. Early training is
+noise-dominated (`B_noise` 2-5, so batch 8 is already at or past the knee); late training is nearly
+deterministic (`B_noise` 13-45, so batch 32 still buys signal). Command:
+`python -u -m bench.gns --rung micro --shards data/shards_wt2 --steps 200` (reference needs `--ckpt`: a
+plain batch-32 forward/backward at that rung exceeds the 4 GB card and the run hangs instead of erroring).
+
+What this does NOT explain: the measured +0.188-nat penalty for batch 32 at equal tokens is an
+update-count effect (half the optimiser steps), and the loss law already carries it as the
+`0.188*log2(B/8)` term. Noise-scale theory in fact says a larger batch is the more token-efficient choice,
+which is the opposite direction, so the penalty is a step-count term, not a noise-scale term.
+
+What it does say, and nothing has tested: the batch that wastes least compute changes during training.
+A batch ramp (8 for the noisy phase, 32 once `B_noise` is large) is the only derivation offered by this
+theory that fits both measurements. Predicted effect: recovers part of the 0.188 equal-token penalty
+while keeping the late-phase throughput; at most a fraction of it, since the update count still falls.
+Cost of the test at micro: two arms x 3 paired seeds x 700 steps, about 15 minutes.
