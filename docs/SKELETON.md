@@ -1552,7 +1552,7 @@ that needs the body.
   def commits(limit=200)  #:16  
   def main()  #:32  
 
-# tools/jobs.py (600 lines)
+# tools/jobs.py (629 lines)
   LOG_DIR = ...  #:34
   RUNLOG = ...  #:35
   PAIRED = ...  #:37
@@ -1576,7 +1576,8 @@ that needs the body.
   def cmd_doctor() -> int  #:459  
   def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:489  
   def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:558  
-  def main(argv: list[str] | None = None) -> int  #:580  
+  def cmd_next() -> int  #:591  
+  def main(argv: list[str] | None = None) -> int  #:606  
 
 # tools/kaggle_drive.py (243 lines)
   ROOT = ...  #:23
@@ -1596,7 +1597,7 @@ that needs the body.
   def fetch(args)  #:181  
   def main()  #:190  
 
-# tools/kaggle_dry.py (71 lines)
+# tools/kaggle_dry.py (79 lines)
   ROOT = ...  #:15
   TMP = ...  #:16
   def stage(shards: str) -> pathlib.Path  #:19  

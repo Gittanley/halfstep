@@ -24,7 +24,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Answer to the original question  #:302
   What would be needed to go higher  #:328
 
-## AGENTS.md (347 lines, 22.8 KB)
+## AGENTS.md (348 lines, 22.9 KB)
   Ponytail  #:1
   Before you write  #:7
   The smallest complete change  #:11

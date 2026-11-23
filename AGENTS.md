@@ -332,6 +332,7 @@ minutes and a numeric gate, so the loop is:
 
 ```
 python -m tools.jobs doctor             # GPU, VRAM, GPU lock, data files, git state
+python -m tools.jobs next               # the order to spend GPU time in, one command per step
 python -m tools.jobs list               # job, cost for 3 seeds, the question it settles
 python -m tools.jobs run <job> --dry    # 20 steps: does the command run at all
 python -m tools.jobs run <job> --yes    # pay the quoted minutes; appends docs/RUNLOG.md

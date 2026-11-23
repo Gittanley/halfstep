@@ -577,11 +577,38 @@ def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool)
     print("  log      %s\n  recorded docs/RUNLOG.md" % log)
 
 
+# The order to spend GPU time in, cheapest decision first. The plan is the authority; this list only
+# says what to do when nobody has a better idea, and what must not be started unasked.
+ORDER: list[tuple[str, str]] = [
+    ("verify", "never spend GPU minutes on a tree that does not pass its own checks"),
+    ("t12.6-gqa", "49 min: settles whether n_kv=2 (-12.5% params) is free at reference scale"),
+    ("f1-variance", "54 min: the only falsifier that can RAISE the quality ceiling"),
+    ("ship-emb4", "the artifact decision, 6.82 MiB instead of 7.45; 3.1 h on Kaggle, 20 h here"),
+    ("ship-combo", "the structure decision, 5.83 MiB; run it only after emb4 has a verdict"),
+]
+
+
+def cmd_next() -> int:
+    print("do these in order; each line is one command and one number\n")
+    for i, (name, why) in enumerate(ORDER, 1):
+        job = JOBS[name]
+        print("%d. %-18s %6.1f min  %s" % (i, name, job.minutes(3), why))
+        print("   python -m tools.jobs run %s --yes" % name)
+        twin = "kaggle-" + name
+        if twin in JOBS:
+            print("   python -m tools.jobs run %s --yes   (about 3.1 h of the 30 GPU-h week)" % twin)
+        print()
+    print("\nnot without being asked: ship-emb4 and ship-combo change the artifact.")
+    print("a delta below the gate is a null. do not rerun it with other seeds.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="turnkey jobs for this repo")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="every job with its cost and gate")
     sub.add_parser("doctor", help="GPU, lock, data files, git state")
+    sub.add_parser("next", help="the order to spend GPU time in")
     run = sub.add_parser("run", help="launch one job")
     run.add_argument("name", choices=sorted(JOBS))
     run.add_argument("--seeds", type=int, default=3)
@@ -593,6 +620,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_list()
     if args.cmd == "doctor":
         return cmd_doctor()
+    if args.cmd == "next":
+        return cmd_next()
     return cmd_run(args.name, args.seeds, args.steps or None, args.dry, args.yes)
 
 

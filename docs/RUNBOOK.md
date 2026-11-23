@@ -14,6 +14,7 @@ The state of knowledge lives in four files, in this order:
 
 ```
 python -m tools.jobs doctor            # GPU, free VRAM, GPU lock, data files, git state
+python -m tools.jobs next              # the order to spend GPU time in, with the command for each
 python -m tools.jobs list              # every pending job, its cost in minutes, its gate
 python -m tools.jobs run <job> --dry   # 20 steps, 2 seeds: does the command run at all (about 1 min)
 python -m tools.jobs run <job> --yes   # pay the quoted minutes and write docs/RUNLOG.md

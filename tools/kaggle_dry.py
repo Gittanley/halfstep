@@ -35,6 +35,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, default=3)
     ap.add_argument("--shards", default="data/shards_shake")
+    ap.add_argument("--layers", type=int, default=0)
+    ap.add_argument("--depth", type=int, default=0)
+    ap.add_argument("--share-attn", action="store_true")
+    ap.add_argument("--qat-emb4", action="store_true")
     args = ap.parse_args()
 
     inp = stage(args.shards)
@@ -54,6 +58,10 @@ def main():
         "batch": 4,
         "int": False,
         "act_ckpt": False,
+        "layers": args.layers,
+        "depth": args.depth,
+        "share_attn": args.share_attn,
+        "qat_emb4": args.qat_emb4,
     }
     src = src.replace("CFG = __CONFIG__", "CFG = %r" % (cfg,), 1)
     mod_path = TMP / "kernel_under_test.py"
