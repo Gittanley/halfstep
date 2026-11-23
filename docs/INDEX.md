@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (689 lines, 72.0 KB)
+## NOTES.md (691 lines, 72.6 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2605 lines, 151.5 KB)
+## docs/MEASURED.md (2628 lines, 152.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -179,6 +179,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2534
   The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2556
   Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2583
+  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2607
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -214,6 +215,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1278 lines, 83.1 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1393 lines, 90.5 KB)
   (history; outline omitted - grep the file if you need it)
 

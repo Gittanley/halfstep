@@ -1287,6 +1287,90 @@ and the residual is attributed to exactly those two passes.
 4. A symbolic form that fits well but fails a paired arm is written down here and retired, the way the
    per-row gamma and the closed-form embedding work were.
 
+## Tier 15: eight proposed techniques, triaged against what is already measured
+
+Written 2026-11-23. Every verdict below cites an existing measurement rather than an opinion; the three
+"closed" items are closed because the number is already on file, not because the idea sounds weak.
+
+### T15.1 PySINDy for training-trajectory dynamics: lr(t)/wd(t) from flip rate - LIVE, weak prior
+
+Idea: fit `d(flip rate)/dt = f(flip, grad_norm, lr)` from a logged run and integrate the schedule that keeps
+flip rate on the trajectory that was empirically best.
+
+- What is missing: flip rate is logged only as one last-50-step number per arm (`bench/qat_screen.py`), so a
+  windowed log is the prerequisite (~20 min build).
+- Prior against it: the lr *shape* axis has been swept twice and lost (`lr2x` +0.4098, `lr_half` -0.0524 on
+  wt2 micro), and cosine-to-0.1 already sits at that optimum. This is a schedule recut, not a new function.
+- Cost: **20 min build + ~12 min GPU** (2 schedule arms x 3 seeds at 700 steps), gate <= -0.05 nats paired.
+
+### T15.2 Evolutionary program search over CUDA schedules - LIVE, priced out
+
+Idea: mutate warp-tile layouts and smem padding, score with a hardware timer.
+
+- Existing numbers bound the prize: a reference step is 1,026 ms of which kernel time is 944 (gaps 2.7%),
+  and `dp4a` forward is 53.5 ms at 2.88 T-MAC/s against a 4.6 T-MAC/s large-shape ceiling. Recovering that
+  entire kernel gap is **~1.8% of a step**, before any search cost.
+- Verdict: do not start. It is the same work as the fused-kernel rewrite already deferred (T12-era, 1.23-1.61x
+  host tax closed), at a fraction of the payoff.
+
+### T15.3 Optimizer search scored by real loss drop per step - LIVE, best next build
+
+Idea: instead of fitting AdamW (T14.3) and then testing four hand-picked variants, score a *population* of
+rules by the loss drop they actually produce, and keep the code in a 15-30 line policy rather than a PySR
+one-vector.
+
+- Precedent that makes it credible: T14.3's one searched form delivered -18.0% steps and -0.0885 nats held
+  out, and survived an update-norm-matched LR control (adam at 1.152x = 5.4143, worse than plain 5.4106).
+- What must differ from the offline fit: the objective is measured loss drop, never agreement with AdamW.
+- Cost: **~1.5 h build + ~2 h GPU** for a 10-candidate population x 3 seeds x 3.5 min. Gate: <= -0.05 nats
+  at micro, then T14.3c's reference test before any credit.
+
+### T15.4 SMT proof of integer bounds - CLOSED as a lever
+
+The bounds it would prove are already measured safe with margin: `ACC_SAFE_K = 16384`, `ACC_DW_SAFE_T =
+133144`, and the one place a static scale was unsafe (int8 attention) was rejected by a measured bound at
+345.3 binades against ~126 admissible. The dp4a kernels carry no runtime clamp to remove and dispatch is by
+shape, so a proof buys no time and no nats. Keep the numbers, skip the prover.
+
+### T15.5 Closed-form gamma*(W) - CLOSED three times
+
+1. Deployed: reconstruction MSE -15% but the shipped score went 1.5042 -> **3.7277**.
+2. PySR on 45,056 real rows: R^2 **0.178**, priced **+0.0237 nats** against a -0.0010 gate.
+3. The damage-optimal gamma is 1.6-2.0x absmean, which is exactly why the closed form loses: QAT made gamma
+   part of the trained function (masters drift to 7.05 nats bare).
+The one surviving variant is T11.5 (fit the deployed gammas with codes fixed, 200 Adam steps): 1 h build +
+15 min GPU, gate <= -0.0010.
+
+### T15.6 Boundary-aware STE backward surrogate - LIVE, cheapest untested idea here
+
+Idea: multiply the STE gradient by `k(w/gamma, code)`, concentrating gradient near the switching boundary
+rather than treating every element alike.
+
+- Why it is still open: T14.3 changed the *update*; nothing has changed the *gradient* that reaches the
+  master. This is the only item on the list that alters gradient flow rather than the readout.
+- Shape to try first (one line, no search): `k = 1 + a * (1 - tanh(((w/gamma) - 0.5)^2 / s))`.
+- Cost: **~15 min build + ~10 min GPU** (a in {0.5, 1.0} x 3 seeds at 700 steps), gate <= -0.05 nats. A
+  PySR fit of `k` from the existing dump is a second step only if the hand-shaped version moves.
+
+### T15.7 Dynamic lr/wd coupled to flip rate - same experiment as T15.1
+
+Listed separately by the proposer, but it needs the same windowed flip-rate log and the same arms. Do not
+budget it twice.
+
+### T15.8 Auto bit-allocation law - CLOSED as a closed form, live only as a measured sweep
+
+- Three closed forms for embedding damage were built and all failed (first-order predicted -0.000000 vs
+  measured +0.0009; second-order 5.99e-11 vs 9.0e-04; exact first-order coefficient ranking 0.0011 vs
+  0.0009, i.e. 2 s.e. worse). The diagonal Fisher bound **ranks** arms but does not **price** them (its
+  ratio drifts 9.8 -> 0.33 across masks).
+- The allocation that ships is a measured sweep (mix30: 2,457 rows at 8 bits, 5,735 at 4).
+- Live remainder: the same sweep at the *block* side (T9.1 escape rows) and T11.5's scale fit.
+
+### Ordering
+
+T15.6 (14 min) -> T15.3 (population, 2 h) -> T15.1/T15.7 (30 min) -> nothing from T15.2/15.4/15.5/15.8
+unless a new measurement reopens them.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
