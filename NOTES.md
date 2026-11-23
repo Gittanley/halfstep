@@ -544,3 +544,16 @@ lever, off by default; only dp4a in the chunked head would make it a speed lever
 bench/mathlab.py: numpy forward pinned to TinyLM in float64 (<1e-9). Cases answer arithmetic questions in
 seconds: int8 acts 0.0124 logit / -0.00017 nats, ternary 0.397 / +0.0201 with ZERO multiplies, static
 shift exact 8.6e-16. Cannot answer quality; that still needs a run.
+
+## 2026-11-23: math testbed grown to 8 rules
+
+- Added to plan: T9.2 dp4a inside the chunked head (criterion: <= 290.6 ms flat baseline at 1,522 MiB).
+- Testbed cases `fold`, `bfp`, `attnin8`, `favor` (bench/mathlab.py), 4 new tests.
+- norm-gain fold is exact (6.7e-16), saves 2d multiplies per norm pass = 0.26% of a token. Not a lever.
+- power-of-two activation scale == absmax in loss (both +0.0202) -> a shift replaces a multiply for free.
+- int8 q,k,v attention costs 2.1e-05 nats vs the int8 baseline; attention is 8.3% of a token's MACs at
+  ctx 32 and 25% of the measured step at ctx 512 -> dp4a attention is the arithmetic, not a quality lever.
+- FAVOR+ linear attention error is set by |q|^2, not head width: 0.0165 at |x|^2=0.16, 2.07 at the model's
+  77. Row-normalised q,k: 0.0409 error at 0.25x softmax multiplies. Needs a trained normalisation, so it
+  is a design option, not a testbed result.
+- next: nothing started that was not asked for.

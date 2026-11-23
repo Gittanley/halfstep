@@ -436,6 +436,20 @@ bytes axis has no cheap lever left above the ternary floor.
 Ordering: after the combo/loop4 reference retrain decision, not before. That retrain changes what ships by
 53% of the parameters; this changes it by a rounding error on the loss.
 
+### T9.2 dp4a inside the chunked head, ~1 h
+
+`chunked_ce` measured -424 MiB (-21%) of VRAM on both paths but +18.6% step time on the integer path
+(290.6 -> 344.5 ms at batch 8, `docs/MEASURED.md`), because the head there is cheap dp4a and the chunked
+loss redoes the same matmul in fp32 twice (forward plus backward recompute). The fix is to call the
+existing `trainer/inttorch.py::int_linear8` on each vocabulary chunk in both directions instead of cuBLAS.
+
+Pass criterion: step time at or below the 290.6 ms flat-logit baseline while keeping the 1,522 MiB peak.
+Anything above baseline is still a win on the capacity axis and gets recorded as such, not as speed.
+
+Risk: the int8 head path already exists and was a quality null (-0.02..+0.08 nats inside a 0.2 gate), so
+this moves memory and speed only. If the chunked dp4a head measures slower than flat, the item is closed
+with that reading, not retried with a different chunk size.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently

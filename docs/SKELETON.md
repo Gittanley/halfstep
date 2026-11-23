@@ -733,20 +733,37 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathlab.py (201 lines)
+# bench/mathlab.py (393 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
   def init_params(seed=0)  #:27  
   def _ln(x, g, b)  #:50  
   def _gelu(x)  #:56  
   def _q_acts(x, bits=8)  #:62  
-  def _ternary(w)  #:69  
-  def _mm(x, w, weights="fp64", acts="fp64")  #:76  
-  def forward(p, idx, acts="fp64", weights="fp64", softmax="max")  #:92  
-  def ce(logits, target, chunk=0)  #:126  
-  def hadamard(d)  #:143  
-  def run_case(name: str) -> dict  #:150  
-  def main(argv=None) -> None  #:189  
+  def _ln_nogain(x, eps=1e-5)  #:69  
+  def _pow2_acts(x, bits=8)  #:76  
+  def _deq_rows(x, bits=8)  #:85  
+  def _ternary(w)  #:91  
+  def _mm(x, w, weights="fp64", acts="fp64")  #:98  
+  def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64")  #:114  
+  def ce(logits, target, chunk=0)  #:153  
+  def hadamard(d)  #:170  
+  def _inputs(seed=0)  #:177  
+  def _logit_case(name, **kw)  #:184  
+  def _case_chunked()  #:202  
+  def _case_fold()  #:210  
+  def _attn_inputs()  #:236  
+  def _softmax_attn(q, k, v)  #:251  
+  def _favor_attn(q, k, v, m, seed=0)  #:259  
+  def _fake_attn(t, hd, seed=8)  #:286  
+  def _rel(got, ref)  #:293  
+  def _case_favor()  #:297  
+  def _case_attnin8()  #:323  
+  def _case_bfp()  #:341  
+  CASES_FN = ...  #:357
+  def run_case(name: str) -> dict  #:370  
+  def _fmt(v)  #:374  
+  def main(argv=None) -> None  #:382  
 
 # bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
@@ -1274,10 +1291,14 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
 
-# tests/test_mathlab.py (47 lines)
+# tests/test_mathlab.py (72 lines)
   def _load(p, model)  #:14  
   def test_testbed_forward_matches_the_real_model_in_float64()  #:30  
   def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out()  #:42  
+  def test_folding_a_norm_gain_into_the_next_weight_is_exact()  #:50  
+  def test_a_power_of_two_activation_scale_costs_no_more_than_absmax()  #:55  
+  def test_quantising_q_k_and_v_to_int8_is_cheap_in_loss()  #:60  
+  def test_random_feature_attention_gets_better_as_the_feature_argument_shrinks()  #:67  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  

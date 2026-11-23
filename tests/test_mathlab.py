@@ -7,7 +7,7 @@ the real one, this test fails before any arithmetic claim is believed.
 import numpy as np
 import torch
 
-from bench.mathlab import SHAPES, forward, init_params
+from bench.mathlab import SHAPES, forward, init_params, run_case
 from trainer.model import ModelCfg, TinyLM
 
 
@@ -45,3 +45,28 @@ def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out():
     ref, _ = forward(p, idx, softmax="max")
     static, _ = forward(p, idx, softmax="static")
     assert np.abs(static - ref).max() < 1e-12
+
+
+def test_folding_a_norm_gain_into_the_next_weight_is_exact():
+    r = run_case("fold")
+    assert r["max|dlogit|"] < 1e-12, r["max|dlogit|"]
+
+
+def test_a_power_of_two_activation_scale_costs_no_more_than_absmax():
+    r = run_case("bfp")
+    assert abs(r["dCE_pow2"] - r["dCE_absmax"]) < 0.005, r
+
+
+def test_quantising_q_k_and_v_to_int8_is_cheap_in_loss():
+    r = run_case("attnin8")
+    for arm in ("qk8", "v8", "all8"):
+        dce = float(r[arm].split()[0].split(":")[1])
+        assert abs(dce) < 0.005, r
+
+
+def test_random_feature_attention_gets_better_as_the_feature_argument_shrinks():
+    """A feature map that never improves with a smaller argument is implemented wrong, not approximate."""
+    r = run_case("favor")
+    small = float(r["n2_0.16"].split()[0].split(":")[1])
+    big = float(r["n2_16"].split()[0].split(":")[1])
+    assert small < big / 10, r

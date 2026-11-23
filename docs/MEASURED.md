@@ -1882,3 +1882,39 @@ What it answers: whether a reformulation is exact, how large a quantisation erro
 how many multiplies a variant actually does (ternary weights make them zero, and that is the arithmetic
 floor for this model). What it cannot answer: whether a changed rule still trains to the same loss. A
 fixed-point error is an arithmetic fact; quality needs a run.
+
+### Four more rules priced in the testbed
+
+| rule | max abs logit error | dCE vs float64 | note |
+|---|---:|---:|---|
+| norm gain folded into the next weight | 6.7e-16 | 0 | exact; saves 2d multiplies per norm pass, 0.26% of a token |
+| power-of-two per-token activation scale | 0.399 | +0.0202 | identical to the absmax rule (+0.0202): a shift replaces a multiply for free |
+| int8 q and k, softmax in float | 0.396 | +0.0201 | 8.8e-05 off the ternary-only baseline; attention is 8.3% of a token's MACs here |
+| int8 q, k, probabilities and v | 0.396 | +0.0201 | 2.1e-05 off baseline; the whole of attention becomes a dp4a job |
+
+So attention can be quantised to int8 for nothing in loss, and a power-of-two activation scale is free.
+Both are device-path options, not quality levers: the multiplies they remove are a small share of the
+step, and the step is dominated by projections at 25% for attention and 75% for the rest.
+
+### Linear attention is priced by the norm of its feature argument, not by the head width
+
+FAVOR+ positive random features with `m` features, causal prefix sums, against exact causal softmax on
+the same `q, k, v`, at `T = 512`, `head_dim = 64`, eight heads:
+
+| squared norm of q and k rows | rel. L2 error, m=64 | rel. L2 error, m=256 |
+|---:|---:|---:|
+| 0.16 | 0.0165 | 0.0081 |
+| 0.64 | 0.0350 | 0.0172 |
+| 2.56 | 0.0885 | 0.0435 |
+| 16.0 | 0.690 | 0.435 |
+| 77.4 (the trained model's scale) | **2.07** | **1.89** |
+
+Row-normalised q and k (which changes the kernel to a temperature-free cosine similarity and would have to
+be trained): 0.0896 error at 0.06x the softmax multiplies, 0.0409 at 0.25x, 0.0201 at 1.0x.
+
+The trained model's activations sit at squared norm around 77, where the approximation is worse than
+predicting zero at any affordable feature count, so plain random features are unusable here. The
+approximation error is a function of `|x|^2` because the feature `exp(Omega x - |x|^2 / 2)` spans
+`exp(+-|x||Omega|)`, so the sum over keys is dominated by a handful of entries. Making linear attention
+work means constraining the feature argument by construction (normalised q, k or a learned magnitude
+schedule), and that is a training question this testbed cannot answer.

@@ -59,13 +59,14 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (546 lines, 55.3 KB)
+## NOTES.md (559 lines, 56.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
+  2026-11-23: math testbed grown to 8 rules  #:548
 
-## docs/MEASURED.md (1884 lines, 107.6 KB)
+## docs/MEASURED.md (1920 lines, 109.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -146,6 +147,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Can the online-softmax running max be removed? (`bench/attn_bound.py`)  #:1806
   Cross entropy without the logit tensor (`trainer/loss.py`)  #:1843
   The math testbed (`bench/mathlab.py`)  #:1866
+  Four more rules priced in the testbed  #:1886
+  Linear attention is priced by the norm of its feature argument, not by the head width  #:1899
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -181,6 +184,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (446 lines, 26.2 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (460 lines, 27.2 KB)
   (history; outline omitted - grep the file if you need it)
 
