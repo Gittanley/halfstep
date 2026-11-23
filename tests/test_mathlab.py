@@ -128,3 +128,34 @@ def test_per_channel_scales_do_not_beat_per_token_scales():
     tok = float(r["b8"].split()[0].split(":")[1])
     chan = float(r["b8"].split()[1].split(":")[1])
     assert abs(chan - tok) < 0.005, r
+
+
+def test_the_artifact_loads_into_the_real_forward():
+    """The real-weight cases are only worth their numbers if the testbed reproduces the shipped model."""
+    from bench import mathlab as ml
+    from trainer.configs import get
+    from trainer.export import load_compressed
+
+    keep = dict(SHAPES)
+    try:
+        ml.set_shapes(ml.REAL)
+        p = ml.artifact_params()
+        model = TinyLM(get("reference").model)
+        load_compressed("model_ref_codes.npz", model)
+        model.eval()
+        idx = ml._real_tokens(seqs=1)[:, :8]
+        with torch.no_grad():
+            ref = model(torch.from_numpy(idx)).double().numpy()
+        got, _ = forward(p, idx)  # exact erf here: 8 tokens are cheap, and this is the strong pin
+        assert np.abs(got - ref).max() < 1e-4
+        fast, _ = forward(p, idx, **ml._REAL_KW)  # the tanh shortcut the 512-token cases run on
+        assert abs(np.abs(fast).mean() - np.abs(got).mean()) < 0.01
+    finally:
+        ml.set_shapes(keep)
+
+
+def test_eight_bit_adam_state_needs_the_log_domain():
+    """The 8-bit optimizer state died on uint8 of sqrt(v); a log2 encoder over the same 8 bits survives."""
+    rows = run_case("adam8_log")
+    assert rows["sqrt8_ratio"] > 1.02, rows
+    assert rows["log8_ratio"] < 1.005, rows

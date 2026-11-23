@@ -22,10 +22,33 @@ import numpy as np
 
 SHAPES = {"vocab": 256, "ctx": 32, "d": 32, "layers": 2, "heads": 4, "ffn": 128}
 CASES = (
-    "fp32", "int8", "ternary", "static", "chunked",
-    "fold", "bfp", "favor", "attnin8",
-    "act_bits", "w_bits", "emb_block", "resid", "group_scale",
-    "act_chan", "asym", "ce_prec", "rot_q", "ef_sr", "fp8_resid", "approx",
+    "fp32",
+    "int8",
+    "ternary",
+    "static",
+    "chunked",
+    "fold",
+    "bfp",
+    "favor",
+    "attnin8",
+    "act_bits",
+    "w_bits",
+    "emb_block",
+    "resid",
+    "group_scale",
+    "act_chan",
+    "asym",
+    "ce_prec",
+    "rot_q",
+    "ef_sr",
+    "fp8_resid",
+    "approx",
+    "real_head",
+    "real_int8",
+    "real_repair",
+    "real_bits2",
+    "real_rank",
+    "adam8_log",
 )
 
 
@@ -595,7 +618,7 @@ def _case_ef_sr():
             held.append(rec)
             carry = blk - rec
         ef = np.concatenate(held, axis=1)
-        fast = (w + np.random.default_rng(5).uniform(-1, 1, w.shape) * np.abs(w).max() / 2**bits)
+        fast = w + np.random.default_rng(5).uniform(-1, 1, w.shape) * np.abs(w).max() / 2**bits
         sr = np.concatenate([_deq_rows(fast[:, i : i + 32], bits) for i in range(0, w.shape[1], 32)], axis=1)
         rows[f"b{bits}"] = (
             f"plain:{np.linalg.norm(plain - w) / np.linalg.norm(w):.4f} "
@@ -646,6 +669,317 @@ def _case_bfp():
     }
 
 
+ART = "model_ref_codes.npz"
+CKPT = "ck2.pt"
+REAL = {"vocab": 8192, "ctx": 512, "d": 512, "layers": 8, "heads": 8, "ffn": 2048}
+_R = {}
+
+
+def set_shapes(s):
+    """Point the module's geometry at a real checkpoint. forward() reads the global, so this comes first."""
+    global SHAPES  # noqa: PLW0603
+    SHAPES = dict(s)
+
+
+def _int_tab(z, bits, name):
+    raw, sc = z[name], z[name + "|scale"].astype(np.float64)
+    b = bits[name]
+    if b <= 4:
+        top = 2 ** (b - 1) - 1
+        codes = np.empty(raw.size * 2, np.float64)
+        u = raw.astype(np.int16)  # uint8 minus top wraps negative codes to 255; widen first
+        codes[0::2] = (u & 0x0F) - top
+        codes[1::2] = ((u >> 4) & 0x0F) - top
+    else:
+        codes = raw.reshape(-1).astype(np.float64)
+    return codes.reshape(sc.shape[0], -1) * sc
+
+
+def artifact_params(path=ART):
+    """The shipped artifact dequantised to float64, in this testbed's param layout.
+
+    These dead-end questions are about the trained table, where row scales span decades; the 32-dim toy
+    reproduces none of that.
+    """
+    from trainer.q158 import unpack_ternary  # noqa: PLC0415
+
+    with np.load(path, allow_pickle=False) as z:
+        bits = {n.split("|")[0]: int(n.split("|")[1]) for n in z["meta_int8"].tolist()}
+        lo, pos = _int_tab(z, bits, "emb.weight"), _int_tab(z, bits, "pos.weight")
+        hi_idx = z["meta_emb_hi"].astype(np.int64) if "meta_emb_hi" in z.files else np.zeros(0, np.int64)
+        emb = np.zeros((lo.shape[0] + hi_idx.size, lo.shape[1]))
+        emb[np.setdiff1d(np.arange(emb.shape[0]), hi_idx)] = lo
+        if hi_idx.size:
+            emb[hi_idx] = _int_tab(z, bits, "emb.weight.hi")
+        names = z["meta_ternary"].tolist()
+        layers = 1 + max(int(n.split(".")[1]) for n in names if n.startswith("blocks."))
+        blocks = []
+        for i in range(layers):
+            blk = {}
+            for ln in ("ln1", "ln2"):
+                n = "blocks.%d.%s" % (i, ln)
+                blk[ln] = (z[n + ".weight"].astype(np.float64), z[n + ".bias"].astype(np.float64))
+            for w in ("qkv", "proj", "w1", "w2"):
+                n = "blocks.%d.%s.weight" % (i, w)
+                blk[w] = unpack_ternary(z[n], z[n + "|gamma"], z[n].shape[1] * 4).astype(np.float64)
+            blocks.append(blk)
+        lnf = (z["lnf.weight"].astype(np.float64), z["lnf.bias"].astype(np.float64))
+    return {"emb": emb, "pos": pos, "lnf": lnf, "blocks": blocks}
+
+
+def master_params(path=CKPT):
+    """The trained fp32 masters: the network that was never used in a forward pass, gamma undamped."""
+    import torch  # noqa: PLC0415
+
+    sd = torch.load(path, weights_only=True, map_location="cpu")["model"]
+    a = {k: v.double().numpy() for k, v in sd.items()}
+    layers = 1 + max(int(k.split(".")[1]) for k in a if k.startswith("blocks."))
+    blocks = [
+        {
+            "ln1": (a["blocks.%d.ln1.weight" % i], a["blocks.%d.ln1.bias" % i]),
+            "ln2": (a["blocks.%d.ln2.weight" % i], a["blocks.%d.ln2.bias" % i]),
+            **{w: a["blocks.%d.%s.weight" % (i, w)] for w in ("qkv", "proj", "w1", "w2")},
+        }
+        for i in range(layers)
+    ]
+    return {"emb": a["emb.weight"], "pos": a["pos.weight"], "lnf": (a["lnf.weight"], a["lnf.bias"]), "blocks": blocks}
+
+
+def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin"):
+    tok = np.fromfile(path, dtype=np.uint16)[: seqs * REAL["ctx"]].astype(np.int64)
+    return tok.reshape(seqs, REAL["ctx"])
+
+
+def real():
+    """The shipped model and 64 real held-out tokens, loaded once."""
+    if "p" not in _R:
+        set_shapes(REAL)
+        _R["p"], _R["idx"] = artifact_params(), _real_tokens()
+        _R["ref"] = forward(_R["p"], _R["idx"], **_REAL_KW)[0]
+    return _R["p"], _R["idx"]
+
+
+# tanh GELU moves the loss by 6e-08 (measured in the `approx` case) and makes a real-shape forward
+# ~100x faster: the exact erf path is np.vectorize at 2M elements per block, 2.5 min per pass.
+_REAL_KW = {"gelu": "tanh"}
+
+
+def _real_loss(p, idx):
+    lg, _ = forward(p, idx, **_REAL_KW)
+    return ce(lg[:, :-1].reshape(-1, SHAPES["vocab"]), idx[:, 1:].reshape(-1))
+
+
+def _real_dce(p, idx):
+    loss = _real_loss(p, idx)
+    return loss - _real_loss(_R["p"], idx), loss
+
+
+def _ls_rows(w, bits=8, iters=3):
+    """Per-row scale fitted by least squares instead of chosen as an absmax.
+
+    This is the closed form s* = sum(W q) / sum(q^2), iterated; absmax is its one-step, error-maximising cousin.
+    """
+    top = 2 ** (bits - 1) - 1
+    s = np.abs(w).max(axis=-1, keepdims=True) / top
+    for _ in range(iters):
+        q = np.clip(np.rint(w / np.maximum(s, 1e-12)), -top, top)
+        s = np.maximum((w * q).sum(-1, keepdims=True) / np.maximum((q * q).sum(-1, keepdims=True), 1e-12), 1e-12)
+    return np.clip(np.rint(w / s), -top, top) * s
+
+
+def _tensor_rows(w, bits=8):
+    """One scale for the whole tensor: the encoding the int8 dead end used."""
+    top = 2 ** (bits - 1) - 1
+    s = np.abs(w).max() / top
+    return np.clip(np.rint(w / s), -top, top) * s
+
+
+def _levels(w, n):
+    """n-level uniform grid per row, centres fitted by least squares. 2 bits = 4 levels, the same bytes as ternary."""
+    cent = np.linspace(-(n - 1) / 2, (n - 1) / 2, n)
+    s = np.abs(w).max(axis=-1, keepdims=True) / abs(cent[0])
+    q = None
+    for _ in range(3):
+        q = cent[np.abs(w[..., None] / s[..., None] - cent).argmin(-1)]
+        s = np.maximum((w * q).sum(-1, keepdims=True) / np.maximum((q * q).sum(-1, keepdims=True), 1e-12), 1e-12)
+    return q * s
+
+
+def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2")):
+    return {
+        "emb": p["emb"],
+        "pos": p["pos"],
+        "lnf": p["lnf"],
+        "blocks": [{**b, **{k: fn(b[k]) for k in keys}} for b in p["blocks"]],
+    }
+
+
+def _case_real_head():
+    """Dead end: the ternary tied head was rejected at +0.4265 nats, blamed on a per-tensor int8 scale.
+
+    The head IS the embedding here, so this arm is also the ternary-embedding question, priced on the real
+    table instead of through QAT.
+    """
+    p, idx = real()
+    emb = p["emb"]
+    codes, gamma = _ternary(emb)
+    rows = {"case": "real_head", "base_loss": round(_real_loss(p, idx), 4)}
+    arms = {
+        "i8_all": _deq_rows(emb, 8),
+        "q4_absmax": _deq_rows(emb, 4),
+        "q4_ls": _ls_rows(emb, 4),
+        "ter_row": codes * gamma,
+        "ter_abs": codes * np.abs(emb).mean(),
+        "ter_ls": _levels(emb, 3),
+        "lev16_ls": _levels(emb, 16),
+    }
+    for name, w in arms.items():
+        dce, loss = _real_dce({**p, "emb": w}, idx)
+        dl = np.abs(forward({**p, "emb": w}, idx, **_REAL_KW)[0] - _R["ref"]).mean()
+        rows[name] = "dCE:%+.3g loss:%.4f |dlogit|:%.2g" % (dce, loss, dl)
+    return rows
+
+
+def _case_real_int8():
+    """Dead end: post-hoc int8 on a ternary-trained model read 7.04.
+
+    The note blames the scale, so fit it instead of taking an absmax.
+    """
+    p, idx = real()
+    rows = {"case": "real_int8"}
+    for name, fn in (("absmax", _deq_rows), ("ls", _ls_rows), ("per_tensor", _tensor_rows)):
+        dce, loss = _real_dce(_map_weights(p, fn), idx)
+        rows[name] = "dCE:%+.3g loss:%.4f" % (dce, loss)
+    return rows
+
+
+_BLK_KEYS = ("qkv", "proj", "w1", "w2")
+
+
+def _flat(p):
+    """Every weight matrix keyed once: "emb", and "0.qkv" ... "7.w2". A per-row repair needs one dict."""
+    out = {"emb": p["emb"]}
+    for i, b in enumerate(p["blocks"]):
+        out.update({"%d.%s" % (i, k): b[k] for k in _BLK_KEYS})
+    return out
+
+
+def _unflat(p, d):
+    return {
+        "emb": d["emb"],
+        "pos": p["pos"],
+        "lnf": p["lnf"],
+        "blocks": [{**b, **{k: d["%d.%s" % (i, k)] for k in _BLK_KEYS}} for i, b in enumerate(p["blocks"])],
+    }
+
+
+def _row_scale(p, s):
+    """Scale every weight row by s, the shape of every cheap repair of the damped masters."""
+    return _unflat(p, {k: v * s[k] for k, v in _flat(p).items()})
+
+
+def _case_real_repair():
+    """Dead end: no cheap repair of the damped masters (best global alpha 0.6 -> 2.2853).
+
+    A global alpha is one number for a per-row problem, so fit the scale instead of choosing it.
+    """
+    p, idx = real()
+    m = master_params()
+    fp, fm = _flat(p), _flat(m)
+    rows = {"case": "real_repair", "codes": round(_real_loss(p, idx), 4), "masters": round(_real_loss(m, idx), 4)}
+
+    def const(a):
+        return {k: np.full((v.shape[0], 1), a, np.float64) for k, v in fm.items()}
+
+    arms = {
+        "a0618": const(0.618),
+        "rms_match": {
+            k: np.linalg.norm(fp[k], axis=1, keepdims=True)
+            / np.maximum(np.linalg.norm(fm[k], axis=1, keepdims=True), 1e-12)
+            for k in fm
+        },
+        "ls_row": {
+            k: (fm[k] * fp[k]).sum(1, keepdims=True) / np.maximum((fp[k] * fp[k]).sum(1, keepdims=True), 1e-12)
+            for k in fm
+        },
+    }
+    for name, s in arms.items():
+        rows[name] = round(_real_loss(_row_scale(m, s), idx), 4)
+    # a coarse alpha sweep is enough here: the question is whether ONE number per model can repair it
+    sweep = {a: _real_loss(_row_scale(m, const(a)), idx) for a in (0.4, 0.6, 0.8, 1.0)}
+    rows["best_alpha"] = "%s %.4f" % min(sweep.items(), key=lambda kv: kv[1])
+    return rows
+
+
+def _case_real_bits2():
+    """Dead end: ternary beat 4 levels at equal bytes (5.0040 vs 5.3476).
+
+    Post-hoc error says whether the 4-level loss was the grid or the training.
+    """
+    p, idx = real()
+    rows = {"case": "real_bits2"}
+    for name, fn in (
+        ("ter", lambda w: _ternary(w)[0] * _ternary(w)[1]),
+        ("lev4", lambda w: _levels(w, 4)),
+        ("lev8", lambda w: _levels(w, 8)),
+    ):
+        dce, loss = _real_dce(_map_weights(p, fn), idx)
+        rows[name] = "dCE:%+.3g loss:%.4f" % (dce, loss)
+    return rows
+
+
+def _case_real_rank():
+    """Dead end: rank-96 embedding +0.614 under training. Post-hoc truncation prices the table's rank."""
+    p, idx = real()
+    u, sv, vt = np.linalg.svd(p["emb"], full_matrices=False)
+    rows = {"case": "real_rank"}
+    for r in (32, 96, 192, 256, 384):
+        dce, loss = _real_dce({**p, "emb": (u[:, :r] * sv[:r]) @ vt[:r]}, idx)
+        rows["r%d" % r] = "dCE:%+.3g loss:%.4f" % (dce, loss)
+    rows["energy96"] = "%.4f" % ((sv[:96] ** 2).sum() / (sv**2).sum())
+    return rows
+
+
+def _case_adam8_log():
+    """Dead end: 8-bit Adam state diverged (uint8 of sqrt(v) zeroed small entries).
+
+    Retested in the log2 domain, where a scale-free quantity belongs.
+    """
+    rng = np.random.default_rng(0)
+    n, steps, group, lr, eps = 4096, 20, 64, 1e-2, 1e-8
+    tgt = rng.normal(0, 1, n)
+    curv = np.exp(rng.uniform(-12, 2, n))
+
+    def enc_v(v, kind):
+        g = v.reshape(-1, group)
+        if kind == "sqrt8":
+            r = np.sqrt(g)
+            sc = np.maximum(r.max(axis=1, keepdims=True), 1e-30)
+            return ((np.rint(r / sc * 255.0) / 255.0 * sc) ** 2).reshape(-1)
+        lo = np.log2(np.maximum(g.min(axis=1, keepdims=True), 1e-60))
+        span = np.maximum(np.log2(np.maximum(g.max(axis=1, keepdims=True), 1e-60)) - lo, 1e-30)
+        b = np.rint((np.log2(np.maximum(g, 1e-60)) - lo) / span * 255.0)
+        return (2.0 ** (lo + span * b / 255.0)).reshape(-1)
+
+    def run(kind=None):
+        th, m, v = np.zeros(n), np.zeros(n), np.zeros(n)
+        for _ in range(steps):
+            g = curv * (th - tgt) / n
+            m = 0.9 * m + 0.1 * g
+            v = 0.999 * v + 0.001 * g * g
+            vq = v if kind is None else enc_v(v, kind)
+            th = th - lr * m / (np.sqrt(np.maximum(vq, 0.0)) + eps)
+        return float(0.5 * (curv * (th - tgt) ** 2).mean())
+
+    base = run()
+    rows = {"case": "adam8_log", "curv_decades": 14, "fp64": "%.6g" % base}
+    for kind in ("sqrt8", "log8"):
+        got = run(kind)
+        rows[kind] = "%.6g x%.4f" % (got, got / base)
+        rows[kind + "_ratio"] = round(got / base, 5)
+    return rows
+
+
 CASES_FN = {
     "fp32": lambda: _logit_case("fp32"),
     "int8": lambda: _logit_case("int8", acts="int8", weights="int8"),
@@ -668,6 +1002,12 @@ CASES_FN = {
     "fp8_resid": _case_fp8_resid,
     "approx": _case_approx,
     "favor": _case_favor,
+    "real_head": _case_real_head,
+    "real_int8": _case_real_int8,
+    "real_repair": _case_real_repair,
+    "real_bits2": _case_real_bits2,
+    "real_rank": _case_real_rank,
+    "adam8_log": _case_adam8_log,
 }
 
 

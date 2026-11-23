@@ -733,57 +733,84 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathlab.py (697 lines)
+# bench/mathlab.py (1037 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
-  def init_params(seed=0)  #:32  
-  def _ln(x, g, b)  #:55  
-  def _gelu(x)  #:61  
-  def _q_acts(x, bits=8)  #:67  
-  def _ln_nogain(x, eps=1e-5)  #:74  
-  def _pow2_acts(x, bits=8)  #:81  
-  def _gelu_tanh(x)  #:90  
-  def _exp_poly(z, n=8)  #:95  
-  def _q_chan(x, bits=8)  #:100  
-  def _q_sr(x, bits=8, rng=None)  #:110  
-  def _asym_ternary(w)  #:122  
-  def _q_fp8(x, exp_bits=4, man_bits=3)  #:131  
-  def _deq_rows(x, bits=8)  #:141  
-  def _cast(x, kind)  #:147  
-  def _q_block(w, bits=4, group=32)  #:159  
-  def _ternary(w)  #:171  
-  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:178  
-  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:202  
-  def ce(logits, target, chunk=0)  #:243  
-  def hadamard(d)  #:260  
-  def _inputs(seed=0)  #:267  
-  def _logit_case(name, **kw)  #:274  
-  def _case_chunked()  #:292  
-  def _case_fold()  #:300  
-  def _attn_inputs()  #:326  
-  def _softmax_attn(q, k, v)  #:341  
-  def _favor_attn(q, k, v, m, seed=0)  #:349  
-  def _fake_attn(t, hd, seed=8)  #:376  
-  def _rel(got, ref)  #:383  
-  def _case_favor()  #:387  
-  def _case_attnin8()  #:413  
-  def _case_act_bits()  #:431  
-  def _case_w_bits()  #:441  
-  def _case_emb_block()  #:453  
-  def _case_resid()  #:482  
-  def _case_group_scale()  #:492  
-  def _case_act_chan()  #:511  
-  def _case_asym()  #:522  
-  def _case_ce_prec()  #:547  
-  def _case_rot_q()  #:560  
-  def _case_ef_sr()  #:584  
-  def _case_fp8_resid()  #:608  
-  def _case_approx()  #:623  
-  def _case_bfp()  #:633  
-  CASES_FN = ...  #:649
-  def run_case(name: str) -> dict  #:674  
-  def _fmt(v)  #:678  
-  def main(argv=None) -> None  #:686  
+  def init_params(seed=0)  #:55  
+  def _ln(x, g, b)  #:78  
+  def _gelu(x)  #:84  
+  def _q_acts(x, bits=8)  #:90  
+  def _ln_nogain(x, eps=1e-5)  #:97  
+  def _pow2_acts(x, bits=8)  #:104  
+  def _gelu_tanh(x)  #:113  
+  def _exp_poly(z, n=8)  #:118  
+  def _q_chan(x, bits=8)  #:123  
+  def _q_sr(x, bits=8, rng=None)  #:133  
+  def _asym_ternary(w)  #:145  
+  def _q_fp8(x, exp_bits=4, man_bits=3)  #:154  
+  def _deq_rows(x, bits=8)  #:164  
+  def _cast(x, kind)  #:170  
+  def _q_block(w, bits=4, group=32)  #:182  
+  def _ternary(w)  #:194  
+  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:201  
+  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:225  
+  def ce(logits, target, chunk=0)  #:266  
+  def hadamard(d)  #:283  
+  def _inputs(seed=0)  #:290  
+  def _logit_case(name, **kw)  #:297  
+  def _case_chunked()  #:315  
+  def _case_fold()  #:323  
+  def _attn_inputs()  #:349  
+  def _softmax_attn(q, k, v)  #:364  
+  def _favor_attn(q, k, v, m, seed=0)  #:372  
+  def _fake_attn(t, hd, seed=8)  #:399  
+  def _rel(got, ref)  #:406  
+  def _case_favor()  #:410  
+  def _case_attnin8()  #:436  
+  def _case_act_bits()  #:454  
+  def _case_w_bits()  #:464  
+  def _case_emb_block()  #:476  
+  def _case_resid()  #:505  
+  def _case_group_scale()  #:515  
+  def _case_act_chan()  #:534  
+  def _case_asym()  #:545  
+  def _case_ce_prec()  #:570  
+  def _case_rot_q()  #:583  
+  def _case_ef_sr()  #:607  
+  def _case_fp8_resid()  #:631  
+  def _case_approx()  #:646  
+  def _case_bfp()  #:656  
+  ART = ...  #:672
+  CKPT = ...  #:673
+  REAL = ...  #:674
+  _R = ...  #:675
+  def set_shapes(s)  #:678  
+  def _int_tab(z, bits, name)  #:684  
+  def artifact_params(path=ART)  #:698  
+  def master_params(path=CKPT)  #:730  
+  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:748  
+  def real()  #:753  
+  _REAL_KW = ...  #:764
+  def _real_loss(p, idx)  #:767  
+  def _real_dce(p, idx)  #:772  
+  def _ls_rows(w, bits=8, iters=3)  #:777  
+  def _tensor_rows(w, bits=8)  #:790  
+  def _levels(w, n)  #:797  
+  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:808  
+  def _case_real_head()  #:817  
+  def _case_real_int8()  #:843  
+  _BLK_KEYS = ...  #:856
+  def _flat(p)  #:859  
+  def _unflat(p, d)  #:867  
+  def _row_scale(p, s)  #:876  
+  def _case_real_repair()  #:881  
+  def _case_real_bits2()  #:914  
+  def _case_real_rank()  #:931  
+  def _case_adam8_log()  #:943  
+  CASES_FN = ...  #:983
+  def run_case(name: str) -> dict  #:1014  
+  def _fmt(v)  #:1018  
+  def main(argv=None) -> None  #:1026  
 
 # bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
@@ -1311,7 +1338,7 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
 
-# tests/test_mathlab.py (130 lines)
+# tests/test_mathlab.py (161 lines)
   def _load(p, model)  #:14  
   def test_testbed_forward_matches_the_real_model_in_float64()  #:30  
   def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out()  #:42  
@@ -1327,6 +1354,8 @@ that needs the body.
   def test_asymmetric_ternary_beats_the_symmetric_rule_at_the_same_bits()  #:113  
   def test_the_tanh_gelu_is_free_and_the_polynomial_exp_is_not()  #:120  
   def test_per_channel_scales_do_not_beat_per_token_scales()  #:126  
+  def test_the_artifact_loads_into_the_real_forward()  #:133  
+  def test_eight_bit_adam_state_needs_the_log_domain()  #:157  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  

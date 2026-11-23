@@ -1965,3 +1965,58 @@ Two of these close questions that were open: **error feedback does nothing at a 
 people report comes from repeated rounding of accumulating updates in training), and **rotation is not a
 general lever** — its 0.0335 -> 0.0166 result on the real model came from per-channel outliers, which this
 synthetic weight matrix does not have until one is added by hand.
+
+## The dead ends, retested on the real weights
+
+Six questions had been closed by a run, and every one of them had a cause that was arithmetic rather than
+a property of the task. `bench/mathlab.py` now loads the shipped artifact and the fp32 masters into the
+same forward it pins against `TinyLM` in float64, so each can be re-asked without a training run:
+
+    python -u -m bench.mathlab --case real_head      # and real_int8, real_bits2, real_rank, real_repair, adam8_log
+
+The base is the shipped model on 1,024 held-out tokens (two sequences of 512, 1,022 predictions), loss
+**1.0772**, and every arm is paired on the same tokens: at this width the paired differences resolve about
+0.01 nats, which is finer than every effect below. GELU runs the tanh form in these cases, which
+moves the loss by 6e-08 and makes the pass about 100x faster.
+
+| question the note called closed | arm | dCE |
+|---|---|---:|
+| ternary tied head, `+0.4265` | `codes * mean\|w\|` (absmean gamma) | +0.846 |
+| | `codes * mean\|w\|` per tensor | +0.680 |
+| | `codes * s*`, LS-fitted row scale | **+0.491** |
+| | 16-level per-row grid | +0.0105 |
+| | int8 per row | +0.00018 |
+| post-hoc int8 on the codes, `7.04` | per-row absmax | **0.0** (exact) |
+| | per-row least squares | 0.0 |
+| | one scale per tensor | -8.5e-05 |
+| no cheap repair of the damped masters, best `2.2853` | global alpha 0.6 (best of 4) | 5.161 |
+| | rows scaled to the masters' row norms | **1.816** |
+| | rows fitted by least squares against the masters | 7.658 |
+| ternary beat 4 levels at equal bytes, `5.0040` vs `5.3476` | 4-level per-row grid on the shipped table | +0.0787 |
+| | 8-level per-row grid | +0.00081 |
+| rank-96 embedding, `+0.614` | SVD truncation 96 / 192 / 256 / 384 | +3.79 / +1.48 / +0.690 / +0.081 |
+| 8-bit Adam state diverged | uint8 of normally-scaled `sqrt(v)` | 1.032x of fp64 |
+| | uint8 on `log2(v)`, 14 decades of curvature | **1.0004x** |
+
+What each one now says:
+
+- **The ternary-embedding damage was half arithmetic.** A per-row least-squares scale recovers 0.36 of the
+  0.85 nats that re-ternarising the table costs, and nothing recovers the rest. So the launched `+0.547`
+  was not purely adaptation as recorded: about 0.49 nats is the encoding of this particular table,
+  whatever the scale.
+- **Post-hoc int8 on the codes is exact, and that makes the `7.04` reading a different question.** A
+  ternary weight is `+-gamma`, so `127` codes with a per-row scale reproduce it bit for bit, and even one
+  scale for the whole tensor costs 8.5e-05. The 7.04 came from quantising the *masters*, which are not a
+  deployable model at all.
+- **No cheap repair, confirmed with a better estimator.** Matching the masters' rows to the codes' row
+  norms is the strongest of the three repairs and still lands 0.74 nats above the shipped artifact. The
+  masters' function is not the codes' function scaled.
+- **The bit-width frontier cannot be reopened post hoc.** Ternary is exact here by construction, so the
+  only honest comparison would be two training runs; the 4-level and 8-level arms price how far the table
+  is from a uniform grid, and 2 bits is already the corner.
+- **The embedding table is not low-rank.** At 96 of 512 singular values it keeps 59% of the energy and
+  costs 3.79 nats, so the earlier `+0.614` was already the generous reading.
+- **The 8-bit optimizer state died of its encoder.** On a quadratic with 14 decades of curvature across
+  parameters, 8 bits of `sqrt(v)` with a per-group scale costs 3.2% of the loss and 8 bits of `log2(v)`
+  costs 0.04%. Halving the Adam state from 2 GB to 1 GB at the reference rung is therefore a format
+  question, not a precision question — untested on the real model, so it is a priced option, not a result.

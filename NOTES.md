@@ -585,3 +585,13 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - approx: tanh GELU -5.7e-08 (free), exp as (1+z/8)^8 +0.0088 (function change, no device saving).
 - Plan: T9.3 records the checked/unchecked surface; items answered here should be struck when the plan is
   next edited.
+- Dead ends retested on the real weights (`bench/mathlab.py` cases `real_*`, `adam8_log`): ternary tied head
+  +0.491 with an LS row scale (was +0.4265) -> the damage is half arithmetic; post-hoc int8 on the codes is
+  EXACT (per-row and even per-tensor -8.5e-05) so the 7.04 reading was about the masters, not the codes;
+  best cheap repair of the damped masters 1.816 (row-norm matching) vs codes 1.0772 -> still no repair; rank
+  96 +3.79 nats; 8-bit Adam state in log2 is 1.0004x fp64 while uint8 of sqrt(v) is 1.032x -> the encoder
+  was the bug.
+- mathlab now reproduces the shipped model: `artifact_params()` vs `load_compressed` agree to 8e-06 on
+  logits; `tests/test_mathlab.py` pins it. Real-weight cases run GELU as tanh (6e-08, 100x faster).
+- Trap: decoding 4-bit codes as `(uint8 & 0x0F) - top` underflows to 255 for negative codes; widen to int16
+  first. That single bug produced a fake "mean|x| 141 vs 4" divergence and looked like a loader mismatch.
