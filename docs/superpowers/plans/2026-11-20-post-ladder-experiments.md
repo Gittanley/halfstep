@@ -965,17 +965,62 @@ compared at equal compute rather than at equal tokens, because at fixed quota th
 Arms to register in `bench/method_screen.py`: `n147_d3b` and `n060_d735b` (the latter exists only as the
 control). Kaggle twin: `--gpus 2 --batch 8 --int --act-ckpt --qat acts` with the larger `d/layers/ffn`.
 
+### T13.9 Search plus a checker: the item that decides the 150M claim (priced 2026-11-23, NOT started)
+
+What it tests: whether a 147M model, allowed many tries and told which try is right, reaches the accuracy of a
+1B model that answers once. Measured precedent: Pythia-160M scores 0.27% at one try on MATH and reaches
+57% coverage at 10,000 tries (Brown et al., arXiv 2407.21787); SWE-bench Lite 15.9% -> 56% at 250 tries.
+
+Prerequisite (blocks the item): a fixed-buffer decode loop. Measured decode here is 45-227 tok/s and the
+same compiled code gave both numbers, so sampling 100x is not affordable until decode is predictable.
+
+Build, no GPU: `bench/search_eval.py` - load a checkpoint, sample k continuations per problem at
+temperature > 0, extract the final numeric answer by regex, score by exact match, report pass@1, coverage
+(any sample right), and majority-vote accuracy as a function of k in {1, 4, 16, 64, 100}. Verifier is
+mechanical for GSM8K and MATH; no reward model, because reward models are measured to plateau past a few
+hundred samples.
+
+Cost: 200-problem screen at k=100 is 5.1M generated tokens = about 5 GPU-h at 300 tok/s; the full
+1,319-problem GSM8K at the 147M checkpoint is about 33 GPU-h. Screen first.
+
+Gate: `>= 35%` absolute on GSM8K at k=100 with majority vote, which is within 5 points of Llama-3.2-1B
+answering once, AND at least 10 points above the same model at k=1. If coverage is high but majority
+vote stays near zero, the model cannot produce a right answer often enough and the next lever is T13.2
+(training), not more samples - close the item with that reading rather than raising k.
+
+### T13.10 Latent recurrence: extra depth at test time without extra bytes (priced 2026-11-23, NOT started)
+
+What it tests: whether reusing the same blocks for extra passes buys capacity per byte. Precedent: Geiping
+et al. 2025 (recurrent depth) iterate a small model at test time and match much larger ones. Never
+measured in this repo; the existing sharing results (share_attn null, share_mlp +0.37) are about training
+weights shared across *different* depths, which is a different question.
+
+Build, no GPU: `ModelCfg.loops: int = 1`, the block stack applied `loops` times with the same weights, an
+extra residual-free entry and exit so the repeated block sees the same scale. Export needs no change:
+`save_compressed` already dedupes shared tensors by `data_ptr()`.
+
+Cost: 2 arms (loops 1 vs 2) x 3 seeds at 15M tokens. Loops 2 takes twice the wall clock per step, so the
+honest controls are TWO: loops 2 at 15M tokens against loops 1 at 15M (equal tokens, twice the compute)
+and against loops 1 at 7.5M (equal compute, twice the tokens).
+
+Gate: loops 2 must beat the equal-compute control (loops 1 on 7.5M tokens) by `>= 0.02` nats paired. That
+is the only version of the claim that says "depth at test time is cheaper than parameters"; beating the
+equal-token control proves nothing because it spent twice the compute to do it. If equal-token wins but
+equal-compute loses, the item is closed as compute-heavy rather than capacity-cheap.
+
 ### T13.8 Ordering and kill conditions
 
-Order: T13.1 (2 h) -> T13.2 (weeks of quota) -> T13.3 (one round) -> T13.7a probe then T13.7 if the
-probe holds -> T13.4/T13.5 only if rent is approved -> T13.6 in parallel with whichever of those is
-running, because it is CPU-side coding.
+Order: T13.1 (2 h) -> T13.10 build+arms (5 h GPU, no ship risk) -> T13.7a probe then T13.7 if the probe
+holds -> T13.9 once a fixed-buffer decode loop exists -> T13.2 (weeks of quota) -> T13.3 (one round) ->
+T13.4/T13.5 only if rent is approved -> T13.6 in parallel with whichever of those is running, because it is
+CPU-side coding.
 
 Kills: if T13.1 loses more than 0.05 nats on the target task, int4 is abandoned for that model and the
 open-model route ends at fp16; if a GRPO round shows no measurable task-accuracy gain, RL on a 1B stops
 being a lever at this budget and the quota goes back to distillation of more tokens; if T13.7's 147M arm
 fails to beat the equal-quota 60M arm by 0.02 nats, the plan's ceiling is 60M-scale and the 147M row is
-deleted rather than retried with more tokens.
+deleted rather than retried with more tokens; if T13.9 shows high coverage with majority vote near zero, the
+150M claim is retired for the trained model and reopened only after T13.2.
 
 ## Definition of done for this plan
 
@@ -994,3 +1039,5 @@ cheap one: int4 on an existing 0.5-1B checkpoint is 2 h and is decided by task l
 Everything above 190M params is gated on T13.6 (a pipelined tensor-core GEMM) or on rent, and the
 ceiling arithmetic in T13.0 is what says so. T13.7 is the endpoint that arithmetic allows: 147M params
 on 3B tokens in 8 weeks of quota, gated on a 9-minute probe and on beating an equal-quota 60M control.
+T13.9 and T13.10 are the two items that could make a 147M competitive on procedural benchmarks; both are
+priced and neither is started.
