@@ -59,7 +59,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (532 lines, 53.4 KB)
+## NOTES.md (534 lines, 54.4 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -178,6 +178,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (408 lines, 23.6 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (446 lines, 26.2 KB)
   (history; outline omitted - grep the file if you need it)
 

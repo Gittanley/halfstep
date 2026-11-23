@@ -400,9 +400,47 @@ Kaggle session (different machines), and is quoted in minutes before launch. Res
 `docs/MEASURED.md` under their own headings with the residual against the prediction stated next to the
 measurement, so a falsified term is retired in writing rather than quietly refitted.
 
+## Tier 9: block-side 3-level escape rows (priced 2026-11-23, NOT started)
+
+Opened by the allocation curve in `docs/MEASURED.md`: block bits cost 0.00049 nats/MiB while the tied
+embedding costs 0.0025-0.005, so the remaining question on the bytes axis is whether a *few* block rows
+are cheap to improve. Ternary is already the 2-bit floor (entropy coding on ternary is dead at 0.20
+B/param), so the only way up is a per-row level map: high-energy rows get a 3- or 4-level grid, the rest
+stay ternary.
+
+Value caveat, stated before any code: this buys quality, not bytes. It can only ADD bytes to restore
+loss, and it competes with the 30% embedding mask that measured 0.0025 nats/MiB. It cannot make the
+artifact smaller.
+
+### T9.1 Build and screen, ~3 h hands-on + 30 min GPU to a decision
+
+| step | files | time |
+|---|---|---|
+| per-row level map through the STE (`L=3` or 4 on escape rows, ternary elsewhere) | `trainer/qat.py` (`quantize_ste`, `ternary_t`, `apply_qat`) + test | 60 min |
+| mixed-width packing: 4-bit escape rows, 2-bit ternary rows, one row mask | `trainer/q158.py` (`pack_ternary`) + test | 60 min |
+| writer and loader for the extra table plus `meta_esc` | `trainer/export.py` (`_int_table`, `save_compressed`, `load_compressed`) + 2 tests | 45 min |
+| arm registration and a 20-step dry run | `bench/method_screen.py` | 10 min |
+| screen: micro 3 paired seeds, then small 3 epochs | - | 30 min GPU |
+| reference confirmation, only if it survives the screen | - | 12 h local / 3.1 h Kaggle |
+
+Unpriced risk, and the one that can double the code time: under QAT the escape rows are re-quantised
+every step, so packing cost moves inside the training loop and the step slows by whatever the mixed-width
+kernel costs. Measure the step time on the 20-step dry run before paying for the screen.
+
+Gate: micro paired sd 0.16-0.20, so the screen must move at least ~0.2 nats at 3 seeds to be read at all.
+A 4-bit escape row costs 2 extra bits on a 512-entry row, i.e. ~128 B per row; improving 5% of block rows
+is ~0.05 MiB per block-side row class, so the expected effect is the size of the embedding mask's
+(0.001 nats), NOT 0.2. Prediction: this screen returns inside its noise, and the honest reading is that the
+bytes axis has no cheap lever left above the ternary floor.
+
+Ordering: after the combo/loop4 reference retrain decision, not before. That retrain changes what ships by
+53% of the parameters; this changes it by a rounding error on the loss.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
 makes an existing number (the ternary gap) undefendable. Tiers 2 (rest), 3 and 7 are candidates, not
 commitments, and each is launched only after its cost and gate are stated. Tier 7 is decided first,
-because its answer either retires the single-epoch ceiling (T6.1) or confirms it.
+because its answer either retires the single-epoch ceiling (T6.1) or confirms it. Tier 9 is priced and parked: it cannot shrink the
+artifact, and its predicted effect is inside the screen's noise, so it runs only after the combo/loop4
+retrain decision.
