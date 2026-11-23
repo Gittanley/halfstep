@@ -20,3 +20,6 @@ _tmp/
 
 # one-GPU-job lock (created at runtime)
 .gpu.lock
+model_ref_*.pt-*.pt
+# the shipped artifacts are the deliverable, not rebuildable data
+!model_ref_*.npz
