@@ -1,0 +1,516 @@
+"""Turnkey job registry: one command per pending experiment, with its cost, gate and verdict.
+
+Why this exists: every open item in `docs/superpowers/plans/` is a command line, a cost in minutes and
+a numeric gate written in prose. That is enough for a careful reader and not enough for a tired one.
+Here each item is a record, so the whole loop is `list` -> `run NAME` -> read one VERDICT block.
+
+    python -m tools.jobs list                 # every job, its cost, its gate
+    python -m tools.jobs doctor               # GPU, lock, disk, commit, test status
+    python -m tools.jobs run t12.6-gqa        # refuses unless --dry (20 steps) or the cost is known
+    python -m tools.jobs run t12.6-gqa --dry  # 20 steps per arm, 1 seed: does the path run at all
+    python -m tools.jobs run t12.6-gqa --yes  # pay the quoted minutes
+
+Rules encoded here, because they were learned by breaking them:
+  * a real run prints its cost in minutes BEFORE it starts and needs --yes;
+  * `--dry` is always available and always cheap, so a broken command is found in a minute,
+  * two GPU jobs at once are refused (the file lock, `trainer/gpulock.py`);
+  * a job that prints no parseable number says NO RESULT, never a made-up one;
+  * the verdict is computed from the gate, so "it ran" and "it passed" cannot be confused.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime
+import json
+import pathlib
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from typing import Any
+
+LOG_DIR = pathlib.Path("logs")
+RUNLOG = pathlib.Path("docs/RUNLOG.md")
+
+PAIRED = re.compile(r"paired vs (\S+): mean ([+-]?\d+\.\d+) sd (\d+\.\d+) se (\d+\.\d+)")
+SEED_VAL = re.compile(r"seed\s+(\d+)\s+(\S+)\s+val\s+(\d+\.\d+)")
+LOSS_LINE = re.compile(r"^\s+(\S+)\s+mean\s+(\d+\.\d+)", re.M)
+PYTEST_SUM = re.compile(r"(\d+) passed|(\d+) failed")
+
+
+@dataclasses.dataclass
+class Job:
+    """One experiment: the command, what it costs, and how to read its number."""
+
+    name: str
+    what: str
+    stages: list[list[str]]
+    tokens_per_seed: float = 0.0
+    rate: float = 0.0
+    gate: str = ""
+    next_pass: str = ""
+    next_fail: str = ""
+    gpu: bool = True
+    dry_steps: int = 20
+    dry_argv: list[str] = dataclasses.field(default_factory=list)
+    block: Callable[[dict[str, Any]], tuple[str, bool]] | None = None
+
+    def minutes(self, seeds: int) -> float:
+        return 0.3 + self.tokens_per_seed * seeds / max(self.rate, 1.0) / 60.0
+
+    def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]:
+        out = []
+        for stage in self.stages:
+            row = []
+            for tok in stage:
+                if tok == "{seeds}":
+                    row.append(str(min(seeds, 2)) if dry else str(seeds))
+                elif tok == "{steps}":
+                    row.append(str(steps if steps else (self.dry_steps if dry else 0)))
+                else:
+                    row.append(tok)
+            if dry and self.dry_argv:
+                row += self.dry_argv
+            out.append(row)
+        return out
+
+
+def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]:
+    if m["failed"]:
+        return "%d test(s) failed" % m["failed"], False
+    if not m["passed"]:
+        return "NO RESULT (no pytest summary line)", False
+    return "PASS: %d passed, 0 failed" % m["passed"], True
+
+
+def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]:
+    """Promote at >= threshold nats better than the base arm; requires the paired se to be printed."""
+
+    def decide(m: dict[str, Any]) -> tuple[str, bool]:
+        rows = [p for p in m["paired"] if p[0] == arm_wanted]
+        if not rows:
+            return "NO RESULT (no 'paired vs %s' line in the log)" % arm_wanted, False
+        mean = float(rows[0][1])
+        if mean <= -threshold:
+            return "PASS: %+.4f against a %.3f gate" % (mean, -threshold), True
+        return "FAIL: %+.4f against a %.3f gate" % (mean, -threshold), False
+
+    return decide
+
+
+JOBS: dict[str, Job] = {
+    "t12.6-gqa": Job(
+        name="t12.6-gqa",
+        what="GQA n_kv=2 at reference scale: is -12.5% parameters free? (T12.6)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.method_screen",
+                "--rung",
+                "reference",
+                "--arms",
+                "int_15m",
+                "gqa2_15m",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+            ]
+        ],
+        tokens_per_seed=15e6,
+        rate=15385.0,
+        gate="promote at >= 0.02 nats paired better than int_15m",
+        next_pass="re-export with save_compressed and score it on the 512-batch protocol, then update "
+        "docs/MEASURED.md and the plan",
+        next_fail="record the number in the plan, close T12.6, leave the flag off",
+        block=_paired_gate(0.02, "int_15m"),
+    ),
+    "t12.6-gqa4": Job(
+        name="t12.6-gqa4",
+        what="GQA n_kv=4 at reference scale, same question at a smaller saving",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.method_screen",
+                "--rung",
+                "reference",
+                "--arms",
+                "int_15m",
+                "gqa4_15m",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+            ]
+        ],
+        tokens_per_seed=15e6,
+        rate=15385.0,
+        gate="promote at >= 0.02 nats paired better than int_15m",
+        next_pass="same export step as t12.6-gqa",
+        next_fail="close the arm",
+        block=_paired_gate(0.02, "int_15m"),
+    ),
+    "f1-variance": Job(
+        name="f1-variance",
+        what="F1: does the wide model's +0.18 penalty fall at 8.2M tokens? (T8.1)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.capacity_screen",
+                "--rungs",
+                "reference",
+                "--wide",
+                "--tokens",
+                "8.2e6",
+                "--seeds",
+                "{seeds}",
+            ]
+        ],
+        tokens_per_seed=16.4e6,
+        rate=15400.0,
+        dry_argv=["--tokens", "2e5"],
+        gate="the wide arm's paired penalty should fall from +0.18 to <= +0.05",
+        next_pass="the variance term comes back into bench/scaling.py and every ceiling projection is rebuilt with it",
+        next_fail="retire the variance term in writing; the compute-only law stands",
+    ),
+    "f2b-3pass": Job(
+        name="f2b-3pass",
+        what="F2b: three passes over one 12M stream (T8.4). Answer on file: 2.0128, compute law holds",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.repeat_probe",
+                "--steps-per-pass",
+                "2929",
+                "--passes",
+                "3",
+                "--seeds",
+                "{seeds}",
+            ]
+        ],
+        tokens_per_seed=36e6,
+        rate=13040.0,
+        dry_argv=["--steps-per-pass", "20", "--passes", "1"],
+        gate="compute law holds if the 3-pass val is < 2.10; overfitting if >= 2.13",
+        next_pass="epoch 2 on Kaggle over the shipped shards is a real gain",
+        next_fail="the repetition term returns to bench/scaling.py and the Kaggle epoch-2 plan is cut",
+        dry_steps=200,
+    ),
+    "t8.5-memorise": Job(
+        name="t8.5-memorise",
+        what="T8.5: is a 3-pass model more memorising than a 1-pass model? (needs the harness first)",
+        stages=[["python", "-u", "-m", "bench.memorisation"]],
+        tokens_per_seed=0.0,
+        rate=1.0,
+        gate="caveat stays open unless 3-pass overlap beats 1-pass by more than its binomial s.e.",
+        next_pass="label the epoch-2 artifact higher-recall wherever it is reported",
+        next_fail="close the caveat in writing",
+    ),
+    "ship-emb4": Job(
+        name="ship-emb4",
+        what="T10.1 / C1: train the embedding at the 4-bit width it ships at (this changes the artifact)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "trainer.train",
+                "--rung",
+                "reference",
+                "--int",
+                "--act-ckpt",
+                "--qat",
+                "acts",
+                "--qat-emb4",
+                "--shards",
+                "data/shards_full",
+                "--steps",
+                "94000",
+                "--save",
+                "ck_emb4.pt",
+            ],
+            ["python", "-u", "-m", "bench.artifact_metrics", "model_ref_codes_q4qat.npz", "--batches", "512"],
+        ],
+        tokens_per_seed=385.25e6,
+        rate=15400.0,
+        gate="paired delta vs 1.5042 must be <= 0.005 nats for the 6.82 MiB file to ship",
+        next_pass="ship model_ref_codes_q4qat.npz, archive the 7.45 MiB file, update every doc row",
+        next_fail="the mask comes back; the file stays 7.45 MiB",
+        dry_steps=20,
+    ),
+    "ship-combo": Job(
+        name="ship-combo",
+        what="C3: the combo retrain (layers 4, depth 8, share_attn). The only run that changes what ships",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "trainer.train",
+                "--rung",
+                "reference",
+                "--layers",
+                "4",
+                "--depth",
+                "8",
+                "--share-attn",
+                "--int",
+                "--act-ckpt",
+                "--qat",
+                "acts",
+                "--shards",
+                "data/shards_full",
+                "--steps",
+                "94000",
+                "--save",
+                "ck_combo.pt",
+            ]
+        ],
+        tokens_per_seed=385.25e6,
+        rate=16900.0,
+        gate="measured reference penalty is +0.0191 nats at -42.5% params; ship if this seed lands within 0.01 of that",
+        next_pass="save_compressed(emb_bits=8) -> 5.83 MiB, score it on the 512-batch protocol, ship",
+        next_fail="the depth-sharing table is wrong; do not ship, re-measure at 3 seeds",
+        dry_steps=20,
+    ),
+    "verify": Job(
+        name="verify",
+        what="the whole check: ruff plus the fast test subset",
+        stages=[
+            ["ruff", "check", "."],
+            [
+                "python",
+                "-m",
+                "pytest",
+                "tests",
+                "-q",
+                "-k",
+                "not bit_exact and not no_register_spill and not chunked_tokenisation and not reproduces_the_recorded",
+                "--deselect",
+                "tests/test_ddp.py",  # Avast hijacks the hostname; gloo cannot bind
+            ],
+        ],
+        gpu=False,
+        gate="ruff reports no findings and no test fails (test_ddp is deselected: Avast DNS hijack)",
+        block=_pytest_gate,
+        next_pass="commit",
+        next_fail="fix the failure before launching anything that costs GPU time",
+    ),
+}
+
+
+def _cuda() -> bool:
+    import torch  # noqa: PLC0415  (doctor must run even where torch is broken)
+
+    return torch.cuda.is_available()
+
+
+def _cuda_name() -> str:
+    import torch  # noqa: PLC0415
+
+    return torch.cuda.get_device_name(0)
+
+
+def _lock_state() -> str:
+    """Try to take the real lock (a stale file is not a held lock) and give it straight back."""
+    from trainer import gpulock  # noqa: PLC0415
+
+    try:
+        gpulock.hold()
+    except SystemExit:
+        return "HELD (another job owns it; check 'nvidia-smi')"
+    return "free"
+
+
+def _size(path: pathlib.Path) -> int:
+    if path.is_dir():
+        return sum(f.stat().st_size for f in path.glob("*.bin"))
+    return path.stat().st_size if path.exists() else 0
+
+
+def _mem() -> tuple[int, int]:
+    import torch  # noqa: PLC0415
+
+    return torch.cuda.mem_get_info()
+
+
+def _stamp() -> str:
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def _parse(text: str) -> dict[str, Any]:
+    return {
+        "paired": PAIRED.findall(text),
+        "seed_val": SEED_VAL.findall(text),
+        "means": LOSS_LINE.findall(text),
+        "failed": sum(int(f) for _p, f in PYTEST_SUM.findall(text) if f),
+        "passed": sum(int(p) for p, _f in PYTEST_SUM.findall(text) if p),
+    }
+
+
+def _summary(text: str, m: dict[str, Any]) -> str:
+    lines = []
+    for arm, mean in m["means"]:
+        lines.append("  %-10s mean %s" % (arm, mean))
+    for base, mean, sd, se in m["paired"]:
+        lines.append("  paired vs %-10s %+.4f  (sd %s, se %s)" % (base, float(mean), sd, se))
+    if not lines:
+        last = [ln for ln in text.splitlines() if ln.strip()][-6:]
+        lines = ["  no numeric summary parsed; last lines:"] + ["    " + ln for ln in last]
+    return "\n".join(lines)
+
+
+def cmd_list() -> int:
+    print("%-14s %8s  %s" % ("JOB", "MINUTES", "WHAT"))
+    for job in JOBS.values():
+        print("%-14s %8.1f  %s" % (job.name, job.minutes(3), job.what))
+    print("\nminutes are for 3 seeds unless the job takes none. `run NAME --dry` is always 20 steps.")
+    return 0
+
+
+def cmd_doctor() -> int:
+    ok = _cuda()
+    print("cuda            %s" % (_cuda_name() if ok else "NO"))
+    if ok:
+        free, total = _mem()
+        print("vram free       %.0f of %.0f MiB" % (free / 2**20, total / 2**20))
+    print("gpu lock        %s" % _lock_state())
+    try:
+        head = subprocess.run(
+            ["git", "log", "--oneline", "-1"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        print("git             %s%s" % (head, "  (dirty)" if dirty else ""))
+    except OSError:
+        print("git             unavailable")
+    for name in ("data/shards_full", "data/shards_valid", "ck2.pt", "model_ref_codes.npz"):
+        size = _size(pathlib.Path(name))
+        print("%-20s %s" % (name, "%.1f MB" % (size / 1e6) if size else "MISSING"))
+    rows = [
+        ln
+        for ln in (RUNLOG.read_text(encoding="utf-8").splitlines() if RUNLOG.exists() else [])
+        if ln.startswith("| 2")
+    ]
+    print("last run        %s" % (rows[-1] if rows else "none recorded"))
+    print("\nfirst move on any failure: read NOTES.md, then docs/AUDIT.md, then the log in logs/.")
+    return 0
+
+
+def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int:
+    job = JOBS[name]
+    minutes = 1.0 if dry else job.minutes(seeds)
+    print(
+        "job      %s\nwhat     %s\ncost     %.1f min%s"
+        % (name, job.what, minutes, " (dry: 20 steps, 1 seed)" if dry else "")
+    )
+    for stage in job.cmd(seeds, steps, dry):
+        print("stage    %s" % " ".join(stage))
+    if not dry and not yes:
+        print("\nnot started: pass --yes to pay %.1f minutes, or --dry to check the command for 1 minute." % minutes)
+        return 2
+
+    if job.gpu:
+        from trainer import gpulock  # noqa: PLC0415
+
+        try:
+            gpulock.hold()  # a bench has no lock of its own, and two jobs on this card ruin both numbers
+        except SystemExit as exc:
+            print("\nnot started: %s" % exc)
+            return 3
+
+    LOG_DIR.mkdir(exist_ok=True)
+    log = LOG_DIR / ("%s-%s.log" % (name, _stamp()))
+    text = ""
+    for stage in job.cmd(seeds, steps, dry):
+        argv = stage
+        started = datetime.datetime.now()
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write("\n$ %s\n" % " ".join(stage))
+            fh.flush()
+            rc = subprocess.run(argv, stdout=fh, stderr=subprocess.STDOUT, check=False).returncode
+        took = (datetime.datetime.now() - started).total_seconds() / 60.0
+        text += log.read_text(encoding="utf-8", errors="replace")
+        print("stage done rc=%d in %.1f min" % (rc, took))
+        if rc != 0:
+            print("FAILED rc=%d. Log: %s\nNothing below is a result; read the log." % (rc, log))
+            _record(name, "ERROR rc=%d" % rc, "%.1f" % took, log, dry)
+            return rc
+
+    m = _parse(text)
+    print("\n== RESULT %s\n%s" % (name, _summary(text, m)))
+    if job.block:
+        verdict, ok = job.block(m)
+        print("  gate     %s" % job.gate)
+        print("  VERDICT  %s" % verdict)
+        if verdict.startswith("NO RESULT"):
+            print(
+                "  next     nothing. This run produced no number to gate on: read the log, fix the "
+                "command, run again. Do not record a verdict."
+            )
+        else:
+            print("  next     %s" % (job.next_pass if ok else job.next_fail))
+        _record(name, ("DRY / " if dry else "") + verdict, "%.1f" % minutes, log, dry)
+        if dry:
+            print("  NOTE     dry run: 20 steps is not a result. Re-run with --yes for the real horizon.")
+        return 0 if ok else 1
+    print("  gate     %s" % job.gate)
+    _record(name, ("DRY / " if dry else "") + "ran", "%.1f" % minutes, log, dry)
+    print("  log      %s" % log)
+    return 0
+
+
+def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None:
+    LOG_DIR.mkdir(exist_ok=True)
+    with (LOG_DIR / "results.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps({"job": name, "verdict": verdict, "minutes": minutes, "log": str(log), "at": _stamp()}) + "\n"
+        )
+    if dry:
+        print("  log      %s" % log)
+        print("  dry run: not written to docs/RUNLOG.md")
+        return
+    RUNLOG.parent.mkdir(parents=True, exist_ok=True)
+    new = not RUNLOG.exists()
+    with RUNLOG.open("a", encoding="utf-8") as fh:
+        if new:
+            fh.write(
+                "# Run log\n\nAppended by `python -m tools.jobs run`. One row per launch.\n\n"
+                "| when | job | verdict | minutes | log |\n|---|---|---|---:|---|\n"
+            )
+        fh.write("| %s | %s | %s | %s | `%s` |\n" % (_stamp(), name, verdict, minutes, log))
+    print("  log      %s\n  recorded docs/RUNLOG.md" % log)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="turnkey jobs for this repo")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", help="every job with its cost and gate")
+    sub.add_parser("doctor", help="GPU, lock, data files, git state")
+    run = sub.add_parser("run", help="launch one job")
+    run.add_argument("name", choices=sorted(JOBS))
+    run.add_argument("--seeds", type=int, default=3)
+    run.add_argument("--steps", type=int, default=0)
+    run.add_argument("--dry", action="store_true", help="20 steps, 1 seed: does the path run at all")
+    run.add_argument("--yes", action="store_true", help="pay the quoted minutes")
+    args = ap.parse_args(argv)
+    if args.cmd == "list":
+        return cmd_list()
+    if args.cmd == "doctor":
+        return cmd_doctor()
+    return cmd_run(args.name, args.seeds, args.steps or None, args.dry, args.yes)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

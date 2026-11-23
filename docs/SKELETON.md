@@ -859,7 +859,7 @@ that needs the body.
   def _fmt(v)  #:1040  
   def main(argv=None) -> None  #:1048  
 
-# bench/method_screen.py (203 lines)
+# bench/method_screen.py (205 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
   RELATIVE = ...  #:108
@@ -1551,6 +1551,32 @@ that needs the body.
 # tools/buildtime.py (52 lines)
   def commits(limit=200)  #:16  
   def main()  #:32  
+
+# tools/jobs.py (516 lines)
+  LOG_DIR = ...  #:34
+  RUNLOG = ...  #:35
+  PAIRED = ...  #:37
+  SEED_VAL = ...  #:38
+  LOSS_LINE = ...  #:39
+  PYTEST_SUM = ...  #:40
+  @dataclasses.dataclass class Job  #:44  
+    def minutes(self, seeds: int) -> float  #:60  
+    def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:63  
+  def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:80  
+  def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:88  
+  def _cuda() -> bool  #:312  
+  def _cuda_name() -> str  #:318  
+  def _lock_state() -> str  #:324  
+  def _size(path: pathlib.Path) -> int  #:335  
+  def _mem() -> tuple[int, int]  #:341  
+  def _stamp() -> str  #:347  
+  def _parse(text: str) -> dict[str, Any]  #:351  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:361  
+  def cmd_list() -> int  #:373  
+  def cmd_doctor() -> int  #:381  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:411  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:474  
+  def main(argv: list[str] | None = None) -> int  #:496  
 
 # tools/kaggle_drive.py (239 lines)
   ROOT = ...  #:23

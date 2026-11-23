@@ -1,5 +1,8 @@
 # FLOAT_OPS — GPU arithmetic throughput meters, five tiers each way
 
+**Continuing this work:** start with [docs/RUNBOOK.md](docs/RUNBOOK.md) and `python -m tools.jobs list` - every pending experiment is one command with a quoted cost
+and a numeric gate.
+
 Measured results for the integer training stack (rates, VRAM, compression, quality
 screens, and what is still open) are collected in [docs/MEASURED.md](docs/MEASURED.md).
 

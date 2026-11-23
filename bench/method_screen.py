@@ -155,7 +155,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
     ap.add_argument("--arms", nargs="+", default=["base", "lion"], choices=list(ARMS))
-    ap.add_argument("--steps", type=int, default=700)
+    ap.add_argument("--steps", type=int, default=None,
+                    help="overrides an arm's own _steps, so --dry can shorten any arm")
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--seed-start", type=int, default=0)
     ap.add_argument("--train", default="data/shards_wt2")
@@ -175,7 +176,8 @@ def main():
             t = time.perf_counter()
             over = dict(resolve(arm, rung.train))
             # accumulated arms must shrink their step count or they see accum-times more tokens
-            steps_arm = over.pop("_steps", args.steps)
+            own_steps = over.pop("_steps", 700)
+            steps_arm = own_steps if args.steps is None else args.steps
             qat_arm = over.pop("_qat", "ternary+int8")
             ramp = over.pop("_ramp", None)
             r = qat_run_arm(rung, seed, steps_arm, qat_arm, args.train, ev, device,

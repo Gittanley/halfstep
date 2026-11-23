@@ -1,0 +1,109 @@
+# Runbook: how to continue this repo without breaking it
+
+This project measures and improves a small language model on one 4 GB GPU. Everything expensive is
+already written; what is left is launching runs and reading one number. This page is the whole loop.
+
+The state of knowledge lives in four files, in this order:
+
+1. `NOTES.md` - what was just done, the traps, the dead ends that must not be retried.
+2. `docs/MEASURED.md` - every measured result with its protocol and its gate.
+3. `docs/AUDIT.md` - known defects and what is still unfixed.
+4. `docs/superpowers/plans/` - the priced plan for every open item (Tier N, gate, cost).
+
+## The loop
+
+```
+python -m tools.jobs doctor            # GPU, free VRAM, GPU lock, data files, git state
+python -m tools.jobs list              # every pending job, its cost in minutes, its gate
+python -m tools.jobs run <job> --dry   # 20 steps, 2 seeds: does the command run at all (about 1 min)
+python -m tools.jobs run <job> --yes   # pay the quoted minutes and write docs/RUNLOG.md
+```
+
+`run` prints the cost before it starts and refuses to start without `--yes`. It holds the GPU lock, so
+a second job cannot start. It appends one row per launch to `docs/RUNLOG.md` and one JSON line to
+`logs/results.jsonl`, and it writes the full output to `logs/<job>-<stamp>.log`.
+
+The last block of a real run is the only thing that matters:
+
+```
+== RESULT t12.6-gqa
+  int_15m    mean 5.1234
+  gqa2_15m   mean 5.1101
+  paired vs int_15m    -0.0133  (sd 0.0140, se 0.0081)
+  gate     promote at >= 0.02 nats paired better than int_15m
+  VERDICT  FAIL: -0.0133 against a -0.020 gate
+  next     record the number in the plan, close T12.6, leave the flag off
+```
+
+Follow `next`. That is what the verdict means.
+
+## Rules that exist because they were broken
+
+1. **Quote the cost before launching.** `run` does it. Never start a horizon you have not costed.
+2. **One GPU job at a time.** Two trainers on this card slow both 2-3x and the numbers still look
+   plausible. The lock enforces it; do not delete `.gpu.lock`.
+3. **Dry-run every new command.** A 1-minute dry run finds the typo; a 40-minute arm does not.
+4. **`NO RESULT` is not a result.** If the verdict says no number was parsed, read the log and fix
+   the command. Never record a made-up value, never rerun with different seeds to "get a win".
+5. **A delta below the gate is a null, not a candidate.** The gates are 0.02 nats paired for screens,
+   0.005 for an artifact. Effects smaller than that are inside the noise floor and stay there.
+6. **Relative rates, not absolute.** This box is shared; the core clock moves 458-1854 MHz between
+   runs. Compare two arms in the same session, and never quote a tok/s from a single run.
+7. **A change that alters the artifact needs the 512-batch protocol.** `bench.artifact_metrics` with
+   `--batches 512`; the 16-batch number is 5x coarser and must not be used to ship anything.
+
+## Jobs on the board
+
+| job | cost (3 seeds) | what it settles |
+|---|---:|---|
+| `t12.6-gqa` | 49 min | is `n_kv=2` (-12.5% params) free at reference scale |
+| `t12.6-gqa4` | 49 min | same at `n_kv=4` |
+| `f1-variance` | 53 min | does the wide model's +0.18 penalty fall at 8.2M tokens |
+| `f2b-3pass` | 138 min | already answered: 2.0128, the compute law holds |
+| `ship-emb4` | 1,251 min | embed4 QAT retrain; the artifact decision, local GPU |
+| `ship-combo` | 1,140 min | combo retrain (4 layers, depth 8); the other artifact decision |
+| `verify` | 1 min | ruff plus the fast test subset |
+
+`ship-emb4` and `ship-combo` are the only jobs that change what ships. Neither may start unasked.
+On Kaggle the same two commands cost about 3.1 h each instead of 20 h, and Kaggle has 30 GPU-hours a
+week: prefer Kaggle for anything over 3 h.
+
+## Adding a job
+
+One record in `JOBS` in `tools/jobs.py`:
+
+```python
+"my-job": Job(
+    name="my-job",
+    what="one line: the question this settles",
+    stages=[["python", "-u", "-m", "bench.my_bench", "--seeds", "{seeds}", "--steps", "{steps}"]],
+    tokens_per_seed=15e6,     # for the cost line
+    rate=15385.0,             # measured tok/s of the nearest known rung
+    gate="promote at >= 0.02 nats paired better than the base arm",
+    next_pass="what to write where if it passes",
+    next_fail="what to close if it does not",
+    block=_paired_gate(0.02, "base_arm"),   # or leave block=None to just run it
+),
+```
+
+`{seeds}` and `{steps}` are substituted; `--dry` forces 20 steps and at most 2 seeds.
+
+## When something goes wrong
+
+| symptom | cause | action |
+|---|---|---|
+| `another GPU job holds .gpu.lock` | a real job is running | wait, or `nvidia-smi` to confirm and let it finish |
+| `doctor` says a data file is MISSING | it was never built | see `trainer/data.py` and the plan; do not retrain into a missing corpus |
+| CUDA out of memory | batch too large for 4 GB | add `--act-ckpt`, keep batch 8; batch 32 needs checkpointing |
+| loss becomes NaN | GPU overclock, not the code | reset clocks, resume from the previous checkpoint (a checkpoint written after the NaN is worthless) |
+| step time suddenly 3x slower | two jobs, or thermal throttling | check `nvidia-smi`, rerun alone |
+| a test fails after an edit | the fast subset covers the bug | fix it before spending GPU minutes |
+| the number looks too good | one seed, or the short horizon | check the printed `se`; re-run with 3 seeds before believing it |
+
+## What not to do
+
+- Do not retune a knob that already came back below the gate twice. It is a null; it stays a null.
+- Do not delete or rename `model_ref_codes.npz`, `ck2.pt` or `data/`. They are the artifact, the
+  masters and the corpus; nothing regenerates them cheaply.
+- Do not edit `docs/MEASURED.md` numbers. Append a new section with the protocol instead.
+- Do not run two jobs "because they are short". The card does not know they are short.

@@ -629,3 +629,17 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - Step profile (batch 32 int, 1,025.9 ms): fmha bwd 65.1 | dp4a fwd 53.5 | dW 33.6 | dX 26.2 | fmha fwd 22.8 | fill 21.0 | qacts 16.9 | sgemm 14.0 | qfixed 10.2 | gelu 8.5 | qmax 8.1. No 1.5x is left in kernels/scheduling; FLOP reduction (GQA, ctx, depth) is the only lever left and it costs nats.
 - Perf round: GQA built (n_kv) -> -3.7M params at n_kv=2, step unchanged (1,032 vs 1,047 ms) = parameter lever only. bf16/fp16 attention SLOWER (1,522/1,237 vs 1,044). 4-row quantiser kernels neutral (kept: old form under-read rows > 8192). Chunked head does not rescue batch 40 (1,564 ms / 3,354 MiB). The 21 ms of fills was cold start, 0.0 ms warm. Remaining local: 2.7% launch gaps.
 - GQA VRAM measured: n_kv 8->2 = -75 MiB at batch 8 (1,820 -> 1,745), -42 MiB at batch 32 (2,249 -> 2,207). Theoretical param shrink 59 MiB, rest is k/v activations. Real but 12x too small to move the 4 GB batch wall.
+
+## Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`
+
+- `python -m tools.jobs doctor|list|run <job> [--dry|--yes]` is now the whole loop. Each pending
+  experiment is a record with a cost in minutes, a gate and a `next` line; the runner holds the GPU
+  lock, tees to `logs/<job>-<stamp>.log`, prints a `VERDICT` computed from the gate, and appends
+  `docs/RUNLOG.md` + `logs/results.jsonl`. `--dry` is 20 steps / <=2 seeds and never writes RUNLOG.
+- Dry runs found three bugs that a full arm would have hidden behind 40 minutes of GPU:
+  `bench/method_screen.py` ignored `--steps` when an arm carried `_steps` (now `--steps` wins, and
+  `_steps` is popped unconditionally or it leaks into `TrainCfg`), and the `verify` job's `bash -lc`
+  string lost its quotes so pytest read `-k not bit_exact` as a file name (now two plain argv stages).
+- Holding the GPU lock inside the runner deadlocked `tests/test_gpulock.py`; `Job.gpu=False` on
+  `verify` is the fix. `tests/test_ddp.py` is deselected from `verify` on this box only: Avast
+  hijacks the hostname and gloo cannot bind (verified pre-existing in a worktree).

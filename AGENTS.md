@@ -324,3 +324,24 @@ Rules that follow from the table:
 - Time any one step config with one command, in its own process under a hard timeout:
   `python -u -m bench.batch_sweep --batch 32 --int --ckpt` (also `--batch 8` for the baseline).
   Do not rewrite the timing heredoc.
+
+## Handoff: launch runs, read one number
+
+Read `docs/RUNBOOK.md` first. Every pending experiment is registered in `tools/jobs.py` with a cost in
+minutes and a numeric gate, so the loop is:
+
+```
+python -m tools.jobs doctor             # GPU, VRAM, GPU lock, data files, git state
+python -m tools.jobs list               # job, cost for 3 seeds, the question it settles
+python -m tools.jobs run <job> --dry    # 20 steps: does the command run at all
+python -m tools.jobs run <job> --yes    # pay the quoted minutes; appends docs/RUNLOG.md
+```
+
+- The runner holds the GPU lock, so a second job cannot start. Never delete `.gpu.lock`.
+- The final `VERDICT` block is computed from the gate, not from optimism: follow its `next` line.
+- `VERDICT NO RESULT` means nothing was parsed. Read `logs/<job>-<stamp>.log` and fix the command.
+- A delta below the gate is a null. Do not rerun with other seeds to look for a win.
+- `ship-emb4` and `ship-combo` change the artifact and may not start unasked. Everything over 3 h
+  belongs on Kaggle (30 GPU-h/week) rather than here.
+- Do not retune a knob that measured below the gate twice. Do not edit numbers in
+  `docs/MEASURED.md`; append a section with the protocol instead.
