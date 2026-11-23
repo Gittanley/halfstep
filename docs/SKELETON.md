@@ -691,12 +691,12 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/method_screen.py (183 lines)
+# bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:89
-  def resolve(arm, cfg)  #:128  
-  def main()  #:135  
+  RELATIVE = ...  #:98
+  def resolve(arm, cfg)  #:137  
+  def main()  #:144  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18
@@ -719,16 +719,18 @@ that needs the body.
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
 
-# bench/qat_screen.py (154 lines)
-  RUNGS = ...  #:29
-  ARMS = ...  #:30
-  EF_ARMS = ...  #:35
-  LEVELS = ...  #:37
-  EMB_LEVELS = ...  #:39
-  RANK_ARMS = ...  #:40
-  def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=None)  #:43  
-  def paired(base, arm)  #:92  
-  def main()  #:99  
+# bench/qat_screen.py (218 lines)
+  RUNGS = ...  #:30
+  ARMS = ...  #:31
+  EF_ARMS = ...  #:44
+  LEVELS = ...  #:46
+  EMB_LEVELS = ...  #:48
+  RANK_ARMS = ...  #:49
+  def _tokens(steps, bands, cfg)  #:52  
+  def _batch_at(bands, step, default)  #:63  
+  def run_arm(rung, seed, steps, arm, train_dir, eval_batches, device, overrides=None, ramp=None)  #:70  
+  def paired(base, arm)  #:135  
+  def main()  #:142  
 
 # bench/quant_error.py (83 lines)
   def ternary_with_alpha(w, alpha)  #:25  

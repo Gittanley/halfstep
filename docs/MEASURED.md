@@ -1617,3 +1617,40 @@ A batch ramp (8 for the noisy phase, 32 once `B_noise` is large) is the only der
 theory that fits both measurements. Predicted effect: recovers part of the 0.188 equal-token penalty
 while keeping the late-phase throughput; at most a fraction of it, since the update count still falls.
 Cost of the test at micro: two arms x 3 paired seeds x 700 steps, about 15 minutes.
+
+### The ramp test, and the whole batch axis at one token budget
+
+The prediction above was tested, then the axis was closed by running both ends of it. Micro rung, wt2,
+2.87M tokens in every arm (700 x 16 x 256 or its equivalent), integer path, 3 paired seeds:
+
+| arm | updates at 2.87M tokens | paired vs batch 16 | tok/s |
+|---|---:|---:|---:|
+| batch 4 | 2,800 | **-0.0506** (sd 0.0415, se 0.0240) | 15.2k |
+| batch 8 | 1,400 | **-0.0490** (sd 0.0177, se 0.0102) | 26.5k |
+| batch 16 | 700 | 0 | 42-45k |
+| ramp 8/16/32, thirds | 816 | **+0.0905** (sd 0.0243, se 0.0140) | 33.2k |
+| batch 32 | 350 | +0.1880 (recorded earlier) | 47.9k |
+
+The ramp LOSES by 0.091 nats against the flat batch 16 at the same token budget, even though it runs 116
+more updates: its late batch-32 third spends a third of the tokens at an update-to-token ratio the small
+batch buys far more cheaply. The batch axis is monotone in updates per token, and it saturates: batch 4
+buys the same 0.050 as batch 8 for 2.8x less throughput, and batch 8 sits just above the measured early
+noise knee (B_noise 2-5), which is exactly where a saturating gain should sit.
+
+Confound checked, not assumed: at a fixed token budget, halving the batch also doubles the number of
+cosine-schedule steps, so "more updates" and "longer schedule" move together. Batch 4 has twice the
+schedule length of batch 8 and is no better, so the saturation is not a schedule-length artefact.
+
+Consequence for a run, which is a choice of budget rather than of hyper-parameter:
+
+- a fixed TOKEN budget (data-limited, or the shipped 94,000-step horizon): use batch 8. This is what
+  shipped, and it is the measured optimum rather than a default.
+- a fixed WALL-CLOCK budget (Kaggle quota, 30 GPU h/week): use the largest batch that fits, because the
+  equal-wall-clock comparison at micro was batch 32 -0.0661 (sd 0.0133) BETTER than batch 16 on the same
+  531-step clock. Throughput, not nats per token, is what a fixed hour buys.
+- a batch ramp is dominated in both. Retired: no arm for it, and `bench/method_screen.py` keeps
+  `int_ramp` only as the record of the refutation.
+
+Arms and harness: `bench/method_screen.py` `int_b8`, `int_b4`, `int_ramp`; the ramp is a `_ramp` list of
+`[steps, batch]` bands consumed by `bench/qat_screen.py::run_arm(..., ramp=...)`, with `_tokens()` summing
+step counts x band batch so the printed tok/s stays honest.

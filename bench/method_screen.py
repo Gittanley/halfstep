@@ -83,6 +83,15 @@ ARMS = {
     "int_half": {"int_gemm": True, "int_dw": True, "int_head": True, "_steps": 350},
     "int_b32": {"int_gemm": True, "int_dw": True, "int_head": True,
                 "checkpoint": True, "batch_size": 32, "_steps": 350},
+    # the gradient noise scale grows ~10x during a run (bench/gns.py), so this spends the same 2.87M
+    # tokens as int_ref with 8/16/32 in thirds: 466 + 233 + 117 = 816 steps instead of 700
+    "int_ramp": {"int_gemm": True, "int_dw": True, "int_head": True, "checkpoint": True,
+                 "_ramp": [[466, 8], [233, 16], [117, 32]], "_steps": 816},
+    # the other end of the same budget: if the wide-batch cost is an update-count term, batch 8 with
+    # twice the updates must win at equal tokens (1400 x 8 x 256 = 700 x 16 x 256 = 2.87M)
+    "int_b8": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "_steps": 1400},
+    # one more doubling of updates at the same token budget (2800 x 4 x 256): where does it stop paying?
+    "int_b4": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 4, "_steps": 2800},
 }
 
 
@@ -158,8 +167,9 @@ def main():
             # accumulated arms must shrink their step count or they see accum-times more tokens
             steps_arm = over.pop("_steps", args.steps)
             qat_arm = over.pop("_qat", "ternary+int8")
+            ramp = over.pop("_ramp", None)
             r = qat_run_arm(rung, seed, steps_arm, qat_arm, args.train, ev, device,
-                            overrides=over)
+                            overrides=over, ramp=ramp)
             results[arm].append(r["val"])
             print("  seed %d %-9s %s val %.4f  train_last %.4f  %5.0f tok/s  (%3.0fs)"
                   % (seed, arm, over, r["val"], r["train_last"], r["tok_s"],
