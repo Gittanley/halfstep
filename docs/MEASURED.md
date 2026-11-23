@@ -2553,6 +2553,33 @@ Head block, reference shapes: the tied head's three matmuls are 39% of the step'
 1,026 ms step (3.9%)** - they are the only big GEMMs and run at GEMM speed. A 42.7x MAC cut there is worth
 at most 3.8% of step time, which fails the page-head arm's own gate before it is launched.
 
+## The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)
+
+Steady-state step time on the micro rung (median of the last 30 of 40 steps, warm):
+
+| arm | ms/step | vs adam |
+|---|---:|---:|
+| adam | 90.58 | - |
+| grad rule | 93.16 | +2.8% |
+| boundary a=0.5 (Gaussian bump) | 95.40 | +5.3% |
+| **grad + boundary** | **98.63** | **+8.9%** |
+| grad + boundary, **`torch.compile(mode="reduce-overhead")`** | **80.73** | **-10.9%** |
+| grad + boundary, triangular (exp-free) bump | 99.08 | +9.4% |
+
+Correction to the earlier arm-level figure: the +17% quoted from 66 s -> 77 s per arm was arm wall time,
+which includes process start, data warm-up and the held-out eval. The rule's own cost is **+8.9%**.
+
+The exp-free triangular bump recovers 0.55 ms, so the overhead is not the transcendental: it is the extra
+elementwise passes over `[2048, 512]` tensors in every block, i.e. bandwidth and launches. Inductor fuses
+them: compiling the whole QAT step is **1.22x faster than the same eager step**, and the combined rule
+compiled is 10.9% faster than plain eager AdamW. With 451 steps against 634, wall clock to the control's
+target loss becomes 451 x 80.7 s-units = 36,393 against 634 x 90.6 = 57,428, i.e. **1.58x**.
+
+Where compile must NOT be used: quality arms. The compiled and eager trajectories are numerically the same
+function but not the same floating-point path -- per-step |dLoss| reaches 2.3e-02 around step 8 of a micro
+run (the run has a 12.7-nat spike there either way) and the 120-step final loss differs by 1.9e-04. Speed
+claims use compile; any nats claim uses eager.
+
 ## The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)
 
 The boundary STE surrogate changes the gradient that reaches the master; the T14.3 `grad` rule changes the

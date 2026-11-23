@@ -79,6 +79,8 @@ def main():
     ap.add_argument("--boundary", nargs="+", type=float, default=[], metavar="A",
                     help="ternary STE boundary multipliers: one arm per amplitude A (T15.6)")
     ap.add_argument("--boundary-s", type=float, default=0.25, help="width of the threshold bump")
+    ap.add_argument("--boundary-shape", default="gauss", choices=["gauss", "tri"],
+                    help="bump shape: exp or exp-free triangular")
     ap.add_argument("--out", default="logs/rule_screen.json")
     args = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -89,7 +91,12 @@ def main():
     # `--boundary` adds one arm per (rule, amplitude) rather than replacing the plain arm: the controls
     # have to come from the same run to stay paired.
     arms = [(r, None, r) for r in args.rules]
-    arms += [(f"{r}_bnd{a:g}", (a, args.boundary_s), r) for a in args.boundary for r in args.rules]
+    arms += [
+        (f"{r}_bnd{a:g}{'' if args.boundary_shape == 'gauss' else '_' + args.boundary_shape}",
+         (a, args.boundary_s, args.boundary_shape), r)
+        for a in args.boundary
+        for r in args.rules
+    ]
     for label, boundary, rule in arms:
         res[label] = [
             run(RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev, boundary=boundary)
