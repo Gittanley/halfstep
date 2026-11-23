@@ -1476,3 +1476,37 @@ parameter, far from Chinchilla's 20, and it is the same direction as the measure
 **Falsifiers written down:** (1) 66M at 3 epochs should lose less than its +0.18 at 0.8 epochs if the
 variance term is real; (2) a 2-epoch TinyStories point separates beta 0.35 (1.422) from log-linear
 (1.342); (3) rerunning the ladder at 8.6M tokens should move alpha if alpha is a budget artefact.
+
+## Derivable algorithm math, and the one case where derivation loses to training
+
+Three things mathematics can genuinely settle here, each exercised once:
+
+1. **Exact reparameterisation is free.** The Hadamard rotation reproduces the function to 1.4e-09 fresh
+   and 1.3e-08 after 20 Adam steps, so any change expressible as a basis change costs no nats. Used to
+   make a static activation scale viable; the static scale itself then measured worthless (epilogue, 0.00 ms).
+2. **Resource allocation given measured cost curves is a Lagrange problem.** Measured nats per MB saved:
+   blocks 8->2 bits 0.00051 (0.0096 nats for 18.9 MB), emb 8->4 bits 0.00572 (0.0120 for 2.1 MB), so the
+   embedding is 11x more expensive per byte. The shipped allocation (emb 8 bits, blocks ternary) is already
+   at the corner of that constraint; there is no reallocation gain.
+3. **A closed-form quantiser improvement that loses to training.** For fixed ternary codes `c` the
+   least-squares scale is `g* = <w,c>/<c,c> = sum(|w| over nonzero)/n_nonzero`, while b1.58 stores
+   `absmean(w) = sum(|w|)/n`. The two differ by `n/n_nonzero`, which is 1.51-1.56 at the measured 34-36%
+   zero rate.
+
+MEASURED on the shipped artifact (`ck.pt-090000.pt` as the masters, 512 held-out batches = 2.1M tokens):
+
+| scale | recon MSE, blocks.0.qkv | deployed val |
+|---|---:|---:|
+| absmean (stored) | 2.505e-03 | **1.5042** |
+| least-squares | 2.137e-03 (-14.7%) | 3.7277 (+2.2235, se 0.0028) |
+
+Same codes, same bytes, 14.7-16.6% lower weight reconstruction error on four tensors checked, and the
+deployed model is 2.2 nats worse. Cause: this model was trained with quantisation in the loop, so the
+stored scale is part of the trained function; the fp32 masters drifted to compensate for the absmean bias
+(they score 7.05 bare against 1.50 quantised). Reconstruction error against the masters is therefore the
+wrong objective - the objective is `dL = 0.5 * sum(H_ii * dw^2)`, not `sum(dw^2)`, and a systematic per-row
+scale change moves weight along a high-curvature direction that the training compensated for.
+
+Consequence for the plan: any debiased ternary scale has to be applied inside `ternary_t` during training,
+not patched onto an exported artifact, and its effect is below the micro gate (0.2 nats), so it can only
+be resolved at reference scale. Not scheduled.
