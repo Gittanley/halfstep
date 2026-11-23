@@ -1094,6 +1094,16 @@ that needs the body.
   def timeit(model, opt, cfg, source, batch, seq, label)  #:29  
   def main()  #:46  
 
+# bench/ste_dump.py (209 lines)
+  OUT = ...  #:41
+  META = ...  #:42
+  K = ...  #:43
+  def _codes(p)  #:46  
+  def _record(rows, params, opt, step, step_lr)  #:55  
+  def dump(steps=200, batch=8, seq=256, lr=1.5e-3, seed=0, dev="cuda")  #:81  
+  def fit(rows=20000, iterations=60, seed=0, min_step=20)  #:145  
+  def main(argv=None)  #:194  
+
 # bench/step_overlap.py (35 lines)
   def measure(T, reps=5, tries=3)  #:16  
   def main()  #:23  

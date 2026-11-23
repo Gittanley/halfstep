@@ -1193,6 +1193,12 @@ normalise, sqrt, powers, min/max).
 - Gate: at wt2 micro, paired 3 seeds, **>=30% fewer steps to a fixed loss** and no divergence; then a
   5-epoch horizon check before it may touch a reference arm. Anything under 30% is inside schedule noise.
 - Cost: **~2 h build + 60 min micro arms**; no reference run without clearing the micro gate.
+- Feasibility result (2026-11-23): dump and fit BUILT AND RUN. `bench/ste_dump.py` writes 921,600 rows
+  from 200 real wt2 micro steps in 44 s; PySR recovers the adaptive rule at R^2 **0.9990** against a
+  0.7900 analytic baseline in 122 s (`0.9027*(m + 0.1119 g)/sqrt(v + (g/4.2017)^2)`). So the search can
+  see the rule; what is unmeasured is whether any modification trains faster. Next: screen four
+  candidates (gradient-augmented normaliser, clipped normaliser, trust-ratio exponent, momentum/gradient
+  mix) at ~1.5 min per seed, 3 paired seeds per candidate = **~20 min GPU plus build**.
 
 ### T14.4 Softmax / normalisation: CLOSED by measurement (2026-11-23)
 

@@ -2552,3 +2552,30 @@ slow" is false on this GPU. Negative dnats mean a flatter distribution, not a be
 Head block, reference shapes: the tied head's three matmuls are 39% of the step's MACs but **40.1 ms of a
 1,026 ms step (3.9%)** - they are the only big GEMMs and run at GEMM speed. A 42.7x MAC cut there is worth
 at most 3.8% of step time, which fails the page-head arm's own gate before it is launched.
+
+## The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)
+
+`bench/ste_dump.py` dumps what a real run's optimiser actually saw and applied, because a synthetic
+quadratic once scored 0.999 while the tracked update was 61% wrong. Micro rung, ternary QAT, WikiText-2,
+AdamW(betas 0.9/0.95, wd 0.1, clip 1.0), 200 steps, 36 tensors, 128 sampled elements per tensor per step:
+**921,600 rows**, final loss 6.2144, 44 s. Each row carries `g, w, m, v, code, lr` (pre-step) and
+`dw = w_after - w_before` measured over the same elements.
+
+Fit target is the adaptive direction `-(dw/lr + 0.1 w)`, on rows from step 20 on (warm-up rows carry bias
+correction and clipping; including them moved the analytic baseline from 0.82 to 0.77). PySR,
+20,000 rows, 60 iterations, 16 populations, 122 s:
+
+| form | R^2 |
+|---|---:|
+| analytic `m / sqrt(v)` | 0.7900 |
+| PySR (complexity 15) | **0.9990** |
+
+Recovered: `0.9027 * (m + 0.1119 g) / sqrt(v + (g / 4.2017)^2)` - Adam's normalisation plus a small
+gradient term, which is the shape bias correction and clipping leave behind. Two independent runs found
+the same family.
+
+What this does and does not settle: symbolic regression can read the update rule off real gradients, so a
+searched *modification* is worth training with. It does not show that any modification trains faster -
+that needs a paired arm, and an offline fit cannot stand in for one. Next candidates, each scored by the
+T14.3 gate (>=30% fewer steps to a fixed loss, 3 paired seeds, wt2 micro): gradient-augmented normaliser,
+clipped normaliser, exponent on the trust ratio, per-element momentum/gradient mix.
