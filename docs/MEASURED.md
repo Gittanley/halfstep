@@ -2603,3 +2603,23 @@ specifically the gradient term inside the normaliser, not a broader smoothing or
 Open question before any further arm: the `grad` rule's update has a larger magnitude than Adam's, so part
 of the gain may be a higher effective learning rate. An LR-matched control (AdamW at the measured update-
 norm ratio) is required before the rule can be credited with more than a schedule change.
+
+## The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)
+
+Two controls on the T14.3 winner, both 700 steps, 3 paired seeds, same protocol as the screen.
+
+1. **Update-norm-matched learning rate.** On the dump, the `grad` rule's update RMS is 1.078x Adam's
+   (mean absolute ratio 1.080). AdamW at 1.08x LR scores val **5.4193**, i.e. +0.0087 versus plain AdamW
+   (5.4106) -- a bigger step is slightly worse here, so the rule's -0.0885 cannot be a schedule change.
+2. **Coefficient sweep** of `c` in `(mh + c g) / sqrt(vh + (g/b)^2)`, b fixed at 4.2017:
+
+| c | val (3 seeds) |
+|---:|---:|
+| 0.1119 (fitted) | 5.3221 |
+| 0.30 | 5.3218 |
+| 0.60 | 5.3251 |
+| 1.20 | 5.3244 |
+
+Flat to within 0.003 nats across a 10x range, so the fitted value is not a lucky constant and there is no
+tuning left in it. The gate remains 30% fewer steps; the rule delivers 18.0%, so it is recorded as a real
+but sub-gate effect and AdamW stays the default.

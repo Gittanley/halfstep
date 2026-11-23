@@ -13,8 +13,11 @@ straight mixture with the gradient sign helps.
 import torch
 
 
-def _grad(g, mh, vh):  # the PySR form: gradient inside both the numerator and the denominator
-    return (mh + 0.1119 * g) / torch.sqrt(vh + (g / 4.2017) ** 2 + 1e-12)
+def _make_grad(c, b):  # the PySR form: gradient inside both the numerator and the denominator
+    def _grad(g, mh, vh):
+        return (mh + c * g) / torch.sqrt(vh + (g / b) ** 2 + 1e-12)
+
+    return _grad
 
 
 def _clip(_g, mh, vh):
@@ -34,17 +37,21 @@ def _adam(_g, mh, vh):
     return mh / (torch.sqrt(vh) + 1e-8)
 
 
-RULES = {"adam": _adam, "grad": _grad, "clip": _clip, "tag": _tag, "mix": _mix}
+RULES = {"adam": _adam, "grad": _make_grad(0.1119, 4.2017), "clip": _clip, "tag": _tag, "mix": _mix}
 
 
 class RuleAdamW(torch.optim.Optimizer):
     """AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`."""
 
-    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1):
+    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None):
         if rule not in RULES:
             raise ValueError("unknown rule %r; choose from %s" % (rule, ", ".join(sorted(RULES))))
         super().__init__(params, dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay))
-        self.rule = RULES[rule]
+        # the two fitted constants of the PySR rule are tunable; every other rule ignores them
+        if rule == "grad":
+            self.rule = _make_grad(0.1119 if c is None else c, 4.2017 if b is None else b)
+        else:
+            self.rule = RULES[rule]
 
     @torch.no_grad()
     def step(self, closure=None):

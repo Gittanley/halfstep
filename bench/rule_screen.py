@@ -28,14 +28,21 @@ RUNGS = {r.name: r for r in LADDER}
 RULES = ["adam", "grad", "clip", "tag", "mix"]
 
 
-def run(rung, seed, steps, rule, train_dir, eval_batches, device):
+def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None):
     torch.manual_seed(seed)
     np.random.seed(seed)
     model = TinyLM(rung.model).to(device)
     apply_qat(model, acts="token")  # ternary weights, int8 acts: the rule acts on STE gradients
     cfg = rung.train
-    cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps})
-    opt = RuleAdamW([p for p in model.parameters() if p.requires_grad], rule=rule, lr=cfg.lr, betas=(0.9, 0.95))
+    cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps, "lr": cfg.lr * lr_scale})
+    opt = RuleAdamW(
+        [p for p in model.parameters() if p.requires_grad],
+        rule=rule,
+        lr=cfg.lr,
+        betas=(0.9, 0.95),
+        c=grad_c,
+        b=grad_b,
+    )
     shards = Shards(train_dir)
     gen = np.random.default_rng(seed)
     curve, t0 = [], time.perf_counter()
@@ -64,6 +71,9 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--train", default="data/shards_wt2")
     ap.add_argument("--val", default="data/shards_wt2_valid")
+    ap.add_argument("--lr-scale", type=float, default=1.0, help="multiplies cfg.lr; the LR-matched control")
+    ap.add_argument("--grad-c", type=float, default=None, help="coefficient of g in the grad rule")
+    ap.add_argument("--grad-b", type=float, default=None, help="scale of g inside the sqrt of the grad rule")
     ap.add_argument("--out", default="logs/rule_screen.json")
     args = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -82,7 +92,10 @@ def main():
         )
 
     base = res.get("adam", [])
-    target = float(np.mean([np.mean(r["curve"][-50:]) for r in base])) if base else float("inf")
+    # without the control arm there is nothing to compare to: use the first arm's own final loss, so
+    # steps-to-target still means "steps to the level this run ends at" rather than 0 for every arm
+    ref = base or res[args.rules[0]]
+    target = float(np.mean([np.mean(r["curve"][-50:]) for r in ref]))
     print("control final train loss %.4f" % target)
     for rule in args.rules:
         st = [steps_to(r["curve"], target) for r in res[rule]]

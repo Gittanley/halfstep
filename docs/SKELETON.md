@@ -481,16 +481,16 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/steopt.py (73 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
-  def _grad(g, mh, vh): # the PySR form: gradient inside both the numerator and the denominator  #:16  
-  def _clip(_g, mh, vh)  #:20  
-  def _tag(_g, mh, vh): # fractional power on the trust ratio keeps its sign, compresses its spread  #:24  
-  def _mix(g, mh, vh)  #:29  
-  def _adam(_g, mh, vh)  #:33  
-  RULES = ...  #:37
-  class RuleAdamW(torch.optim.Optimizer)  #:40  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
-    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1)  #:43  
-    @torch.no_grad() def step(self, closure=None)  #:50  
+# trainer/steopt.py (80 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
+  def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:16  
+  def _clip(_g, mh, vh)  #:23  
+  def _tag(_g, mh, vh): # fractional power on the trust ratio keeps its sign, compresses its spread  #:27  
+  def _mix(g, mh, vh)  #:32  
+  def _adam(_g, mh, vh)  #:36  
+  RULES = ...  #:40
+  class RuleAdamW(torch.optim.Optimizer)  #:43  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
+    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None)  #:46  
+    @torch.no_grad() def step(self, closure=None)  #:57  
 
 # trainer/train.py (344 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
@@ -1054,12 +1054,12 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (102 lines)
+# bench/rule_screen.py (115 lines)
   RUNGS = ...  #:27
   RULES = ...  #:28
-  def run(rung, seed, steps, rule, train_dir, eval_batches, device)  #:31  
-  def steps_to(curve, target)  #:52  
-  def main()  #:59  
+  def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None)  #:31  
+  def steps_to(curve, target)  #:59  
+  def main()  #:66  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  

@@ -1205,6 +1205,10 @@ normalise, sqrt, powers, min/max).
   Required before crediting the rule: an update-norm-matched LR control, because the win may be a
   larger effective step. Then, if it survives, tune the coefficient `c` in `(mh + c g)` (3-4 arms,
   ~14 min).
+- Controls done (2026-11-23): LR-matched control (adam at 1.08x, the dump's update-RMS ratio) scores
+  5.4193, **+0.0087 worse** than plain adam, so the win is not a larger step. `c` sweep 0.1119/0.3/0.6/1.2
+  = 5.3221/5.3218/5.3251/5.3244, flat -- no tuning left. Verdict: real sub-gate effect (18% vs 30%),
+  AdamW remains the default; only a 3-epoch horizon check (~27 min, 2 arms x 3 seeds) could reopen it.
 
 ### T14.4 Softmax / normalisation: CLOSED by measurement (2026-11-23)
 
