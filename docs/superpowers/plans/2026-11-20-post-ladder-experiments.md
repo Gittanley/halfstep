@@ -806,6 +806,24 @@ against SwiGLU costs one extra 19-min arm per seed and buys a preference, not a 
 Ordering: T12.1 then T12.2 then T12.3 (46 min of GPU in total, and it is the only spend that can cancel the
 rest), then T12.4. Quotes are per launch; nothing here starts unasked.
 
+## The next decision: GQA at n_kv=2, or the combo retrain (recorded 2026-11-23)
+
+Both are quality decisions, not performance ones, and both are already priced.
+
+GQA at `n_kv=2` buys **-3.7M parameters (-12.5%)** for nats that were never measured: the step time
+does not move (1,031.9 ms against 1,047.2), because every query head still multiplies its own k and v.
+One arm settles it: reference rung, int path, batch 8 x 512, 15M tokens = 3,662 steps, about
+**19 min per seed**, 3 paired seeds against base. Gate: promote only at >= 0.02 nats paired, and note
+that GQA also changes the artifact (a smaller embedding-triple is not implied; the saving is inside the
+blocks), so it would need its own `save_compressed` measurement.
+
+The combo retrain (`layers 4, depth 8, share_attn`) is the only run that changes what ships:
+13,902,848 params, 5.83 MiB at emb8, measured **+0.0191 nats** at reference scale, about 3.1 h on Kaggle
+or 12 h locally, and its dry run and export are already verified.
+
+Order: GQA first (19 min x 3 decides whether the parameter lever is free), then the combo retrain unless
+GQA plus combo is what actually ships. Do not start either unasked.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
