@@ -537,3 +537,10 @@ bench/attn_bound.py: static softmax shift measured on shipped masters. Attention
 15% of block-3 rows over 120 because ||q|| varies between rows while the bound takes the batch-wide
 max ||k||). CE ADMISSIBLE (D max 70.6) -> static shift + chunked logits is the spec for chunked CE.
 Next: implement chunked CE, or drop the whole line.
+
+trainer/loss.py: chunked_ce matches F.cross_entropy to 1e-10 and its grads to 1e-10. Reference batch 8:
+fp32 2082 -> 1656 MiB (475.9 ms), int path 1946 -> 1522 MiB but 290.6 -> 344.5 ms (+18.6%). Capacity
+lever, off by default; only dp4a in the chunked head would make it a speed lever.
+bench/mathlab.py: numpy forward pinned to TinyLM in float64 (<1e-9). Cases answer arithmetic questions in
+seconds: int8 acts 0.0124 logit / -0.00017 nats, ternary 0.397 / +0.0201 with ZERO multiplies, static
+shift exact 8.6e-16. Cannot answer quality; that still needs a run.

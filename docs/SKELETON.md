@@ -327,35 +327,43 @@ that needs the body.
   def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:212  
   def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None)  #:224  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
-# trainer/model.py (375 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/loss.py (81 lines) -- Cross entropy without the logit tensor.
+  CHUNK = ...  #:20
+  class _ChunkedCE(torch.autograd.Function): @staticmethod  #:23  
+    @staticmethod def forward(ctx, x, w, target, chunk)  #:25  
+    @staticmethod def backward(ctx, grad)  #:46  
+  def chunked_ce(x, w, target, chunk=CHUNK)  #:65  Mean cross entropy of `x @ w.T` against `target`, without materialising `x @ w.T`.
+  def chunked_ce_loss(out, targets, w, cfg)  #:77  Adapter with the same contract as `model.head_nll`, for the flat head only.
+
+# trainer/model.py (385 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:52  
-  class Block(nn.Module)  #:61  
-    def __init__(self, cfg, share_from=None)  #:62  
-    def forward(self, x)  #:98  
-    def _lin(self, x, m)  #:103  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:121  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _qkv(self, x)  #:136  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:147  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:153  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:172  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:192  
-  class TinyLM(nn.Module)  #:198  
-    def __init__(self, cfg: ModelCfg)  #:199  
-    @staticmethod def _init(m)  #:238  
-    def _embed(self, idx, offset=0)  #:242  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:248  
-    def _lnf(self, x)  #:257  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
-    def head_weights(self)  #:264  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:272  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:279  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:288  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:300  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:307  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:326  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:338  
-  def head_nll(out, targets, cfg: ModelCfg)  #:353  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:374  
+    def __post_init__(self)  #:53  
+  class Block(nn.Module)  #:64  
+    def __init__(self, cfg, share_from=None)  #:65  
+    def forward(self, x)  #:101  
+    def _lin(self, x, m)  #:106  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:124  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _qkv(self, x)  #:139  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:150  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:156  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:175  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:195  
+  class TinyLM(nn.Module)  #:201  
+    def __init__(self, cfg: ModelCfg)  #:202  
+    @staticmethod def _init(m)  #:241  
+    def _embed(self, idx, offset=0)  #:245  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:251  
+    def _lnf(self, x)  #:260  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:267  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:275  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:282  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:291  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:303  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:310  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:334  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:346  
+  def head_nll(out, targets, cfg: ModelCfg)  #:363  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:384  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -504,13 +512,13 @@ that needs the body.
   def _ce(model: TinyLM, tok: torch.Tensor) -> None  #:97  
   def main() -> None  #:118  
 
-# bench/batch_sweep.py (100 lines)
+# bench/batch_sweep.py (102 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30
   TIMEOUT = ...  #:32
-  def _model_cfg(int_path, ckpt, layers=0, depth=0)  #:35  
-  def one_arm(batch, int_path=False, ckpt=False, layers=0, depth=0)  #:43  
-  def main(argv=None)  #:69  
+  def _model_cfg(int_path, ckpt, layers=0, depth=0, chunk=0)  #:35  
+  def one_arm(batch, int_path=False, ckpt=False, layers=0, depth=0, chunk=0)  #:44  
+  def main(argv=None)  #:70  
 
 # bench/capacity_screen.py (78 lines)
   RUNGS = ...  #:24
@@ -724,6 +732,21 @@ that needs the body.
   def repeat_stats(text)  #:23  
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
+
+# bench/mathlab.py (201 lines)
+  SHAPES = ...  #:23
+  CASES = ...  #:24
+  def init_params(seed=0)  #:27  
+  def _ln(x, g, b)  #:50  
+  def _gelu(x)  #:56  
+  def _q_acts(x, bits=8)  #:62  
+  def _ternary(w)  #:69  
+  def _mm(x, w, weights="fp64", acts="fp64")  #:76  
+  def forward(p, idx, acts="fp64", weights="fp64", softmax="max")  #:92  
+  def ce(logits, target, chunk=0)  #:126  
+  def hadamard(d)  #:143  
+  def run_case(name: str) -> dict  #:150  
+  def main(argv=None) -> None  #:189  
 
 # bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
@@ -957,6 +980,12 @@ that needs the body.
   def test_bpe_can_expand_on_adversarial_bytes(model)  #:37  
   MEASURED = ...  #:52
   @pytest.mark.skipif(not MEASURED.exists(), reason="8k BPE artifact not present") def test_trained_bpe_reproduces_the_recorded_tokens_per_byte()  #:56  
+
+# tests/test_chunked_ce.py (55 lines)
+  def _setup(n=64, d=32, v=512, seed=0)  #:10  
+  def test_loss_matches_flat_cross_entropy_for_every_chunk_that_does_not_divide_the_vocab()  #:18  
+  def test_gradients_match_autograd_of_the_flat_loss()  #:26  
+  @pytest.mark.skipif(not torch.cuda.is_available(), reason="peak memory is a CUDA allocator fact") def test_peak_memory_is_set_by_the_chunk_not_by_the_vocabulary()  #:37  
 
 # tests/test_codec.py (68 lines)
   HERE = ...  #:8
@@ -1244,6 +1273,11 @@ that needs the body.
   def test_tied_factorized_head_adds_only_the_page_table()  #:180  
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
+
+# tests/test_mathlab.py (47 lines)
+  def _load(p, model)  #:14  
+  def test_testbed_forward_matches_the_real_model_in_float64()  #:30  
+  def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out()  #:42  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  

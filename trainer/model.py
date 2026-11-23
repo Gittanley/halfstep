@@ -48,6 +48,7 @@ class ModelCfg:
     int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
     rot: bool = False  # Hadamard rotation of the residual stream; needs norm="rms" to be exact
     mtp: float = 0.0  # weight of an extra block's t+2 loss; 0 disables it (training only, never exported)
+    chunked_ce: int = 0  # vocabulary chunk size for a logit-free loss; 0 keeps the flat logits
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -56,6 +57,8 @@ class ModelCfg:
             raise ValueError("vocab must divide by n_pages")
         if self.swiglu and self.n_experts > 1:
             raise ValueError("swiglu has no routed form here; use one or the other")
+        if self.chunked_ce and self.mtp:
+            raise ValueError("chunked_ce and mtp cannot share a forward: mtp needs the logits")
 
 
 class Block(nn.Module):
@@ -312,7 +315,12 @@ class TinyLM(nn.Module):
         The MoE load-balance term is added here, and only here, so a routed model cannot be trained
         while silently skipping the router's own gradient.
         """
-        nll = head_nll(out, targets, self.cfg)
+        if self.cfg.chunked_ce:
+            from trainer.loss import chunked_ce_loss  # noqa: PLC0415  (keeps the import graph small)
+
+            nll = chunked_ce_loss(out, targets, self.head_weights(), self.cfg)
+        else:
+            nll = head_nll(out, targets, self.cfg)
         if self._aux is not None and self.cfg.moe_aux:
             nll = nll + self.cfg.moe_aux * self._aux
         if self.mtp is not None and self._mtp_h is not None and targets.shape[1] > 1:
@@ -347,6 +355,8 @@ class TinyLM(nn.Module):
             w = self.emb.weight.view(self.cfg.n_pages, self.off_size, self.cfg.d) if self.cfg.tied else self.off_w
             off = torch.einsum("btd,pod->btpo", h, w)
             return page, off
+        if self.cfg.chunked_ce:
+            return h  # the loss consumes the hidden state and never builds the logits
         return self._head(h, self.head_weights())
 
 

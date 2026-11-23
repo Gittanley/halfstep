@@ -1839,3 +1839,46 @@ item, not a measured speedup.
 
 Both readings come from one script and one forward pass per batch; the verdicts were obtained before the
 kernel work was priced, which is the order the standing rules ask for.
+
+## Cross entropy without the logit tensor (`trainer/loss.py`)
+
+The flat head builds `B*T*V` fp32 numbers and reads them twice. `chunked_ce` consumes the vocabulary in
+chunks, shifts by the static bound measured above (70.6 binades worst case), and recomputes the logits in
+backward instead of storing them. Correctness is pinned by `tests/test_chunked_ce.py`: the loss matches
+`F.cross_entropy` to 1e-10 for chunk sizes 1, 7, 64, 512 and 1024 (including sizes that do not divide the
+vocabulary), and both gradients match to 1e-10.
+
+Reference rung, batch 8 x 512, `bench/batch_sweep.py` (3 warm-up + 20 timed steps, median of 3):
+
+| path | ms/step | tokens/s | peak VRAM |
+|---|---:|---:|---:|
+| fp32 head, flat logits | 492.1 | 8,324 | 2,082 MiB |
+| fp32 head, chunked CE | 475.9 | 8,607 | **1,656 MiB** |
+| int8 head (dp4a), flat logits | 290.6 | 14,094 | 1,946 MiB |
+| int8 head replaced by chunked CE | 344.5 | 11,891 | **1,522 MiB** |
+
+Verdict: a capacity lever, not a speed lever. It removes 424-426 MiB (about 21%) on either path, but on
+the integer path it costs 18.6% of step time, because the head there is cheap dp4a and the chunked loss
+does the same matmul in fp32 twice (forward pass plus the backward recompute). Off by default. Making it a
+speed lever means routing the chunked head through the existing dp4a kernels, which is kernel work, not a
+flag.
+
+## The math testbed (`bench/mathlab.py`)
+
+A numpy implementation of the model's own forward, float64, with one arithmetic rule swapped per case, so
+arithmetic questions are answered in seconds instead of by training. `tests/test_mathlab.py` pins it to
+`trainer.model.TinyLM` on identical weights in float64 (agreement under 1e-9), so a variant measured here
+is a variant of the real forward.
+
+| case | max abs logit error | dCE vs float64 | multiplies per token |
+|---|---:|---:|---:|
+| float32 | 0 | 0 | 32,768 |
+| int8 activations | 0.0124 | -0.00017 | 32,768 |
+| ternary weights | 0.397 | +0.0201 | **0** |
+| static softmax shift | 8.6e-16 | 0 | 32,768 |
+| chunked CE | 0 | 0 | 32,768 |
+
+What it answers: whether a reformulation is exact, how large a quantisation error is at a fixed point, and
+how many multiplies a variant actually does (ternary weights make them zero, and that is the arithmetic
+floor for this model). What it cannot answer: whether a changed rule still trains to the same loss. A
+fixed-point error is an arithmetic fact; quality needs a run.
