@@ -32,12 +32,13 @@ model trained in torch is limited by the fp32 matmuls, not by the quantisation.
 | activations | int8 per token, absmax |
 | projections at inference | `dp4a` GEMMs (bit-exact against the torch reference) |
 | artifact | `model_ref_codes.npz`, **7.45 MiB**, mixed embedding (30% of rows at 8 bits, rest at 4) |
-| quality | **1.5042 nats / 0.5157 BPB**, ppl 4.50, top-1 60.94%, distinct-3 0.979 |
+| quality | **1.5050 nats / 0.5159 BPB**, ppl 4.50, top-1 60.93%, distinct-3 0.979 (`sha256_16 78943033c09321ed`) |
 | training | 94,000 steps, 385.25M tokens, ~12 h, 2.08 GB allocator |
 
 Protocol note that matters: the recorded 1.4888 / 1.4596 figures come from a 16-batch (65,536-token)
 evaluation with a 0.05-nat half-width. On 2,097,152 held-out tokens (batch s.e. 0.0002) the same
-weights score **1.5042**. The larger number is the honest one.
+weights score **1.5050** (0.5159 BPB). The larger number is the honest one, and `bench/score.py`
+now prints the protocol and the artifact hash with every row so a stale number cannot be quoted.
 
 ## 3. Compression frontier (what a byte costs)
 

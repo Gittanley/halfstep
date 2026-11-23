@@ -1000,6 +1000,17 @@ that needs the body.
   def optimum(alpha, a_coef, s_coef, d_tok, dref=DREF)  #:106  
   def main()  #:114  
 
+# bench/score.py (145 lines)
+  LN2 = ...  #:35
+  DEFAULT_SHARDS = ...  #:36
+  DEFAULT_JSON = ...  #:37
+  def bpb(nats, tok_per_byte)  #:40  
+  def nats_from_bpb(bits, tok_per_byte)  #:47  
+  def tokens_per_byte(shards, text=None)  #:52  
+  def sha(path, n=16)  #:77  
+  @torch.no_grad() def score(path, batches, tok_per_byte_value, dev, shard_dir)  #:82  
+  def main(argv=None)  #:110  
+
 # bench/sensitivity.py (102 lines)
   def one(rung, shard_dir, steps, seed, lr_scale=1.0, tail=50)  #:35  
   def paired(rung, shard_dir, steps, seeds, delta, tail=50)  #:49  
@@ -1497,6 +1508,15 @@ that needs the body.
   def test_floor_is_solved_exactly_on_the_base_pair()  #:28  
   def test_external_anchor_rejects_the_covering_number_beta()  #:35  
   def test_the_interior_optimum_moves_with_the_token_budget()  #:42  
+
+# tests/test_score.py (61 lines)
+  TINY_TPB = ...  #:14
+  def test_the_bpb_identity_reproduces_the_shipped_row(): # shipped artifact: 1.5042 nats on TinyStories, and the documented 0.5157 BPB  #:17  
+  def test_bpb_and_nats_invert_each_other()  #:23  
+  def test_a_denser_tokenizer_lowers_nats_per_token_but_not_bpb(): # 8 bits/token at 4 bytes/token and 6 bits/token at 3 bytes/token are the same text at the same cost  #:28  
+  def test_tokens_per_byte_comes_from_the_manifest(tmp_path)  #:33  
+  def test_a_mismatched_text_file_is_flagged_not_silently_converted(tmp_path, capsys)  #:43  
+  def test_no_byte_budget_is_an_error_not_a_guess(tmp_path)  #:54  
 
 # tests/test_share.py (48 lines)
   def _n(m)  #:17  

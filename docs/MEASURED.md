@@ -2347,3 +2347,39 @@ GEMMs are only 18.2 of the 62.8 ms; the per-row int8 scales are 37.9 ms, twice t
 because they are bandwidth-bound passes over q (T x hd) and the T x T probability matrix. Same lesson as
 the quantiser chain that cost 183 ms of a 376 ms step: a dp4a GEMM pays only when the quantisation is fused
 into the tensor's producer, and attention's producer is the softmax. Closed; no kernel written.
+
+## One command, one protocol, one JSON: `bench/score.py` (2026-11-23)
+
+A nat is only comparable inside one tokenizer; bits per byte is comparable across tokenizers, through an
+identity that costs nothing to check:
+
+```
+BPB = nats_per_token / (bytes_per_token * ln 2)
+```
+
+For TinyStories and the 8192 BPE that factor is **0.3428** (4.208 bytes/token, measured at
+0.237621 tok/byte). Reusing it on another corpus would be a silent 20-30% error, so `bench/score.py`
+reads tokens and bytes from the shard manifest, refuses to convert when the byte budget is unknown, and
+warns when `--text` disagrees with the size the shards were cut from.
+
+Measured with it, default draw 512 batches of 8 x 512 = 2,097,152 held-out tokens:
+
+| artifact | sha256_16 | MiB | nats | nats se | ppl | BPB | BPB se |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `model_ref_codes.npz` (shipped, 30% mask) | `78943033c09321ed` | 7.45 | **1.5050** | 0.0053 | 4.504 | **0.5159** | 0.0018 |
+| `model_ref_codes_int8.npz` (8 batches only) | `138eca68651ac718` | 8.86 | 1.4864 | 0.0404 | 4.421 | 0.5095 | 0.0139 |
+
+`bench/artifact_metrics.py --batches 512` on the same file agrees to the fourth decimal (1.5050 / 0.5159),
+so the recorded **1.5042** headline was 0.0008 stale: it belonged to an earlier revision of the same
+30%-mask design. The shipped quality row is now 1.5050 nats / 0.5159 BPB.
+
+Why the draw size is part of the result, in one row: the same artifact scores **1.4869 +- 0.0405** on 8
+batches and **1.5050 +- 0.0053** on 512. The coarse draw is not wrong, it is 7.6x wider, and the archived
+1.4888 / 1.4596 figures came from a 16-batch draw with a 0.05-nat half-width. A number without its
+`batches`, `tokens`, `corpus` and `tok_per_byte` is not a result.
+
+Closure: `logs/scores.jsonl` is the append-only ledger (gitignored); every row carries the artifact hash,
+so two rows can never be confused for the same file. `tests/test_score.py` pins the BPB identity (1.5042
+-> 0.5157, and its inverse), that a denser tokenizer lowers nats/token without moving BPB, that the
+conversion comes from the manifest, that a mismatched `--text` is flagged, and that a missing byte budget
+raises instead of guessing.

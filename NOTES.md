@@ -654,3 +654,12 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - `verify` is now a real gate: `_pytest_gate` parses the pytest summary (`PYTEST_SUM`), so the
   verdict is PASS: 283 passed, 0 failed instead of the meaningless "ran". `Job.gpu=False` on it,
   otherwise the runner's own lock deadlocks `tests/test_gpulock.py`.
+- bench/score.py -- the protocol is now an artifact of the measurement, not a memory. `BPB = nats /
+  (bytes/token) / ln2`; the factor 0.3428 is read from the shard manifest (0.237621 tok/byte on
+  TinyStories), and a corpus with no byte budget raises instead of borrowing it. Every row is one JSON
+  line with the artifact sha256_16, batches, tokens, corpus and tok/byte, appended to logs/scores.jsonl.
+  MEASURED on the shipped file: 512 batches = 2,097,152 tokens -> **1.5050 nats +-0.0053 / 0.5159 BPB**,
+  sha `78943033c09321ed`, and `bench/artifact_metrics --batches 512` agrees to 4 dp. So the recorded
+  1.5042 headline was 0.0008 stale (an earlier revision of the same 30% mask); REPORT.md and
+  docs/MEASURED.md now carry 1.5050. Same file at 8 batches reads 1.4869 +-0.0405 -- 7.6x wider, which
+  is why 1.4888/1.4596 were quotable for weeks. -- next action: quote only rows from logs/scores.jsonl.
