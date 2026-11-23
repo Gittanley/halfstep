@@ -506,6 +506,29 @@ item as pointless. Cost: 1 h to build, 7 min of GPU per arm, 3 arms.
 Why it is here and not in Tier 1: it cannot improve quality, only training VRAM, and the loss cannot
 testify to it without a run.
 
+### T9.5 Price a dp4a attention kernel before writing one, ~45 min, no new CUDA (measured 2026-11-23, NOT started)
+
+Attention is 251 ms of the 991 ms reference step and `bench/mathlab.py` prices it at **2.1e-05 nats** with
+int8 q/k/v (probabilities and v included), so the arithmetic is free and only the kernel is missing. dp4a
+is this card's strongest pipe: 9.48 T-MAC/s measured against 4.8 TFLOP/s fp32. The forward written by hand
+in fp32 (`trainer/csrc/attn_flash.cu`, FA2-style, 72 regs, 44 KB smem) was correct to 4.77e-07 and **2.2x
+slower** than SDPA (3.028 vs 1.370 ms), so a fused fp32 kernel is a settled loss and is not retried.
+
+Price it with kernels that already exist, no new `.cu`:
+
+1. `Q @ K^T` at `(B*H, T, hd) x (B*H, hd, T)`: T = 512, hd = 64, B*H = 16. `K = 64` is the shape dp4a is
+   worst at, because four k-steps cannot amortise the epilogue; the measured 4x8-tile rate at model shapes is
+   2.88 T-MAC/s, so use that rate, not the 9.48 peak.
+2. `P @ V` at `(B*H, T, T) x (B*H, T, hd)`: K = 512, the shape dp4a is best at.
+3. Add the causal-triangle saving by counting only the lower triangle (torch already skips it: causal 8.55 ms
+   versus dense 13.79), and compare the sum against SDPA's share of the step.
+
+Gate: priced below SDPA's attention time at the reference shapes, or the item closes with the reading. A
+`dP`/`dV` backward is a separate price and is not implied by this one; without it the kernel cannot train.
+
+Also worth noting in the reading: an exp on the FMA units instead of the SFU is FA4's idea and it measured
++0.0088 nats here (`(1+z/8)^8`), so the softmax stays on `exp2` and no polynomial is built.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
