@@ -768,6 +768,44 @@ within 0.005 nats of the shipped 1.5042.** That tolerates one label of quality l
 - Any combo that needs a shard rebuild (C4) is decided after C3 reports, never in parallel, because C3's
   number sets the quality budget C4 is spending against.
 
+## Tier 12: three architecture knobs on a real shard slice (priced 2026-11-23, NOT started)
+
+Scope: Muon (orthogonalised momentum), ReLU² instead of GELU in the FFN, and per-head q/k RMS norm,
+screened on 15M-25M tokens of the actual TinyStories shards rather than the wt2 subset. Two of the three
+already exist, which is why this is cheap: `trainer/loop.py:73` `Muon` ("orthogonalised momentum for 2D
+weights, AdamW for everything else"), `trainer/model.py:41` `qk_norm` (per-head RMS on q and k), and
+`ModelCfg.swiglu`. Only ReLU² is missing.
+
+Rung arithmetic: reference rung, int path, batch 8 x 512, measured 13,040 tok/s, so 15M tokens = 3,662 steps
+= **19 min per arm per seed** and 25M = 6,104 steps = 31 min.
+
+| stage | what | GPU | wall |
+|---|---|---:|---:|
+| T12.1 build | `ModelCfg.ffn = "gelu" | "relu2"` (square the ReLU of the 4x FFN, no new params), arm wiring in `bench/method_screen.py`, one test that ReLU² is a different function from GELU and keeps the param count | 0 | 30 min |
+| T12.2 Muon LR | Muon's update scale is not AdamW's. Micro sweep over lr 0.005 / 0.02 / 0.05 so the arm measures the optimizer rather than a mistuned LR | 6 min | 8 min |
+| T12.3 micro pre-screen | base / muon / relu2 at wt2 micro, 700 steps, 2 seeds: catches an implementation error before 4 h | 8 min | 10 min |
+| T12.4 main slice | base, muon, relu2, qk_norm x 3 paired seeds at 15M tokens | 3.8 h | 4.0 h |
+| T12.5 extension | the same four at 25M tokens, only for arms that cleared the gate at 15M | 6.2 h | 6.5 h |
+
+Gate: paired se at 15M with 3 seeds is 0.008-0.012 nats, so an arm is only worth a reference-scale run if it
+beats base by **>= 0.02 nats paired**. Below that it is recorded as a null at this horizon and retired. No arm
+is promoted on one seed.
+
+Two traps written down before launch:
+- A wrong Muon LR manufactures a fake null or a fake win. T12.2 exists for that reason: without it the arm
+  measures the schedule, not the optimizer.
+- `qk_norm`'s stated purpose is bounding attention logits so a **higher** LR is safe (its comment at
+  `trainer/model.py:41`). Screening it at the base LR therefore understates it by construction. If it lands
+  within 0.02 of base, one extension arm at 2x LR is the honest follow-up (19 min x 3 seeds) before the knob is
+  retired; that is the only LR interaction this tier buys.
+
+SwiGLU is deliberately NOT re-run: it is measured twice already (-0.0516 sd 0.0131 at micro 5 seeds, -0.0546
+sd 0.0064 at small 3 seeds) and its gain halves under the int path. ReLU² is the untested FFN, and comparing it
+against SwiGLU costs one extra 19-min arm per seed and buys a preference, not a decision.
+
+Ordering: T12.1 then T12.2 then T12.3 (46 min of GPU in total, and it is the only spend that can cancel the
+rest), then T12.4. Quotes are per launch; nothing here starts unasked.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
