@@ -605,4 +605,5 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   which swallows step 1; initial lo must be -30.
 - combo retrain is turnkey: `--rung reference --layers 4 --depth 8 --share-attn --int --act-ckpt
   --qat acts`, 13,902,848 params, 380 ms/step, 812 MiB, export 5.83 MiB with shared blocks stored once.
-
+- trainer/opt8.py: Adam8 wired as `--opt opt8`; measured 7,667 vs 10,373 tok/s, peak VRAM 846 vs 1,010 MiB at the reference rung -- capacity lever, +26% step cost from unfused encode/decode passes -- next: run the `opt8` arm only for a model whose fp32 state does not fit.
+- trainer/loop.py: `make_optimizer` gained the opt8 branch with a `shortcut:` note that its state does not round-trip through load_ckpt -- screening-only until save/load encodes it -- next: leave as is unless a long opt8 run is scheduled.

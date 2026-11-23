@@ -14,6 +14,7 @@ Deliberate choices:
   * Every source of randomness takes an explicit Generator, so a resumed run and a fresh run
     with the same seed produce identical trajectories.
 """
+
 import contextlib
 import math
 import warnings
@@ -21,6 +22,7 @@ from dataclasses import asdict, dataclass
 
 import torch
 
+from trainer.opt8 import Adam8
 from trainer.sources import as_source  # batch sampling lives with the data, not the loop
 
 
@@ -37,8 +39,8 @@ class TrainCfg:
     accum: int = 1
     seed: int = 0
     device: str = "cpu"
-    opt: str = "adamw"   # adamw | adamw_fused | lion | sgd
-    amp: str = "none"    # none | fp16: autocast matmuls. fp16 only, see _amp_context
+    opt: str = "adamw"  # adamw | adamw_fused | lion | sgd | opt8
+    amp: str = "none"  # none | fp16: autocast matmuls. fp16 only, see _amp_context
 
 
 def lr_at(step, cfg: TrainCfg) -> float:
@@ -131,8 +133,7 @@ def make_optimizer(model, cfg: TrainCfg):
     decay, no_decay = [], []
     for p in model.parameters():
         (decay if p.dim() >= 2 else no_decay).append(p)
-    groups = [{"params": decay, "weight_decay": cfg.weight_decay},
-              {"params": no_decay, "weight_decay": 0.0}]
+    groups = [{"params": decay, "weight_decay": cfg.weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
     if cfg.opt == "muon":
         return Muon(groups, lr=cfg.lr)
     if cfg.opt == "adamw_fused":
@@ -141,6 +142,11 @@ def make_optimizer(model, cfg: TrainCfg):
         return Lion(groups, lr=cfg.lr)
     if cfg.opt == "sgd":
         return torch.optim.SGD(groups, lr=cfg.lr, momentum=0.9, nesterov=True)
+    if cfg.opt == "opt8":
+        # shortcut: Adam8's state does not round-trip through load_ckpt, screening only,
+        # upgrade with an encode/decode pair in save_ckpt if an opt8 run ever needs resume
+
+        return Adam8(groups, lr=cfg.lr)
     return torch.optim.AdamW(groups, lr=cfg.lr)
 
 
@@ -161,7 +167,7 @@ def _amp_context(cfg: TrainCfg, dev):
 
 def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
     """One optimiser step with optional micro-batch accumulation."""
-    if loss_fn is None:                      # a DistributedDataParallel wrapper has no .loss
+    if loss_fn is None:  # a DistributedDataParallel wrapper has no .loss
         loss_fn = model.loss if hasattr(model, "loss") else model.module.loss
     x, y = batch
     model.train()
@@ -178,7 +184,7 @@ def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
     dev = next(model.parameters()).device
     scaled = scaler is not None and scaler.is_enabled()
     for i in offsets:
-        xb, yb = x[i:i + chunk].to(dev), y[i:i + chunk].to(dev)
+        xb, yb = x[i : i + chunk].to(dev), y[i : i + chunk].to(dev)
         with _amp_context(cfg, dev):
             out = model(xb)
             loss = loss_fn(out, yb) / len(offsets)
@@ -189,7 +195,7 @@ def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
         # one host sync per step, not one per chunk: .item() here stalled the device on every chunk
         total = loss.detach() if total is None else total + loss.detach()
     if scaled:
-        scaler.unscale_(opt)   # clipping must see true magnitudes, not the scaled ones
+        scaler.unscale_(opt)  # clipping must see true magnitudes, not the scaled ones
     gn = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
     if scaled:
         scaler.step(opt)
@@ -202,11 +208,16 @@ def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
 def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None):
     """The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
     order and is no longer the same run."""
-    torch.save({"model": model.state_dict(),
-                "opt": opt.state_dict(),
-                "step": step,
-                "cfg": asdict(cfg),
-                "source": source.state() if source is not None else None}, path)
+    torch.save(
+        {
+            "model": model.state_dict(),
+            "opt": opt.state_dict(),
+            "step": step,
+            "cfg": asdict(cfg),
+            "source": source.state() if source is not None else None,
+        },
+        path,
+    )
 
 
 def load_ckpt(path, model, opt=None, source=None):
@@ -221,8 +232,18 @@ def load_ckpt(path, model, opt=None, source=None):
     return blob["step"], blob["cfg"]
 
 
-def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None,
-        start_step=0, steps=None, opt=None):
+def run(
+    model,
+    data,
+    cfg: TrainCfg,
+    loss_fn=None,
+    log_every=10,
+    on_step=None,
+    source=None,
+    start_step=0,
+    steps=None,
+    opt=None,
+):
     """Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
     cfg.total_steps is the ABSOLUTE schedule horizon: the LR curve is defined against it, so
@@ -232,11 +253,14 @@ def run(model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, so
     Returns (history, optimizer, source) so a caller can checkpoint the data position."""
     dev = next(model.parameters()).device
     if dev.type == "cuda" and not torch.are_deterministic_algorithms_enabled():
-        warnings.warn("training on GPU without deterministic algorithms: repeated runs of this "
-                      "code differ (measured 0.038-0.066 in 60-200 step micro losses). Call "
-                      "trainer.determinism.enable() before comparing two arms.", stacklevel=2)
+        warnings.warn(
+            "training on GPU without deterministic algorithms: repeated runs of this "
+            "code differ (measured 0.038-0.066 in 60-200 step micro losses). Call "
+            "trainer.determinism.enable() before comparing two arms.",
+            stacklevel=2,
+        )
 
-    opt = opt or make_optimizer(model, cfg)   # a resumed run must keep its AdamW moments
+    opt = opt or make_optimizer(model, cfg)  # a resumed run must keep its AdamW moments
     scaler = torch.amp.GradScaler("cuda", enabled=cfg.amp == "fp16" and dev.type == "cuda")
     src = source or as_source(data, seed=cfg.seed)
     hist = []

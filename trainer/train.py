@@ -12,6 +12,7 @@ Resume:
     python -m trainer.train --rung micro --shards ... --steps 120 --resume ck.pt
 continues at the checkpointed step with the checkpointed data position and optimizer moments.
 """
+
 import argparse
 import dataclasses
 import os
@@ -39,8 +40,7 @@ def _build_eval(args, rung):
     """
     if not (args.eval_shards and args.eval_every):
         return None
-    return heldout_batches(args.eval_shards, args.eval_batches,
-                           rung.train.batch_size, rung.train.seq_len)
+    return heldout_batches(args.eval_shards, args.eval_batches, rung.train.batch_size, rung.train.seq_len)
 
 
 def _make_on_step(args, model, opt, ev, dev, train_cfg, source):
@@ -49,13 +49,13 @@ def _make_on_step(args, model, opt, ev, dev, train_cfg, source):
     Extracted from main() to keep it readable. `source` is the ShardSource, which advances in place
     during the run, so a checkpoint written mid-run records the position the run has reached.
     """
+
     def on_step(r):
         print("step %5d  loss %7.4f  lr %.2e" % (r["step"], r["loss"], r["lr"]))
         # on_step fires at the log interval, so trigger on the step number itself: evaluating at
         # (step + 1) meant a 20-step log interval with eval_every 20 could never fire at all.
         if ev is not None and r["step"] % args.eval_every == 0:
-            print("           val %7.4f  (held-out, %d batches)"
-                  % (eval_loss(model, ev, dev), len(ev)))
+            print("           val %7.4f  (held-out, %d batches)" % (eval_loss(model, ev, dev), len(ev)))
         if args.save_every and args.save and r["step"] % args.save_every == 0:
             path = "%s-%06d.pt" % (args.save, r["step"])
             save_ckpt(path, model, opt, r["step"], train_cfg, source=source)
@@ -66,26 +66,42 @@ def _make_on_step(args, model, opt, ev, dev, train_cfg, source):
 
 def _add_model_flags(ap):
     """Flags that change the model or its numerics, kept out of main() to stay readable."""
-    ap.add_argument("--experts", type=int, default=0,
-                    help="0 = dense MLP; N replaces the FFN with N full-width routed experts")
+    ap.add_argument(
+        "--experts", type=int, default=0, help="0 = dense MLP; N replaces the FFN with N full-width routed experts"
+    )
     ap.add_argument("--top-k", type=int, default=2, help="experts per token when --experts > 1")
     ap.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung default)")
-    ap.add_argument("--depth", type=int, default=0,
-                    help="layers applied in the body: depth > layers shares weights")
-    ap.add_argument("--int", action="store_true",
-                    help="integer dp4a forward, backward and tied head (1.37x measured, batch 8)")
-    ap.add_argument("--act-ckpt", action="store_true",
-                    help="gradient checkpointing: recompute activations, frees ~54%% VRAM")
-    ap.add_argument("--swiglu", action="store_true",
-                    help="gate*up FFN at 2/3 width; parameter count stays level")
-    ap.add_argument("--share-attn", action="store_true",
-                    help="one qkv+proj for all depths; measured null at -24.8%% block params")
-    ap.add_argument("--share-mlp", action="store_true",
-                    help="one FFN for all depths; measured +0.37 nats, so this is the control arm")
-    ap.add_argument("--rot", action="store_true",
-                    help="Hadamard rotation of the residual stream; forces norm=rms, which it needs")
-    ap.add_argument("--amp", default="none", choices=["none", "fp16"],
-                    help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)")
+    ap.add_argument("--depth", type=int, default=0, help="layers applied in the body: depth > layers shares weights")
+    ap.add_argument(
+        "--int", action="store_true", help="integer dp4a forward, backward and tied head (1.37x measured, batch 8)"
+    )
+    ap.add_argument(
+        "--act-ckpt", action="store_true", help="gradient checkpointing: recompute activations, frees ~54%% VRAM"
+    )
+    ap.add_argument("--swiglu", action="store_true", help="gate*up FFN at 2/3 width; parameter count stays level")
+    ap.add_argument(
+        "--share-attn", action="store_true", help="one qkv+proj for all depths; measured null at -24.8%% block params"
+    )
+    ap.add_argument(
+        "--share-mlp",
+        action="store_true",
+        help="one FFN for all depths; measured +0.37 nats, so this is the control arm",
+    )
+    ap.add_argument(
+        "--rot", action="store_true", help="Hadamard rotation of the residual stream; forces norm=rms, which it needs"
+    )
+    ap.add_argument(
+        "--amp",
+        default="none",
+        choices=["none", "fp16"],
+        help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)",
+    )
+    ap.add_argument(
+        "--opt",
+        default="",
+        choices=["", "adamw", "adamw_fused", "lion", "sgd", "opt8"],
+        help="optimizer; opt8 is the 8-bit-moment screening arm (trainer/opt8.py)",
+    )
 
 
 def _build_model(args, rung, dev):
@@ -117,8 +133,7 @@ def _report(hist, dt, rung, dev, world=1):
     """Throughput, peak memory and the loss span, printed once per run."""
     done = len(hist)
     toks = rung.train.batch_size * rung.train.seq_len * done * world
-    print("%d steps in %.1f s -> %.0f tok/s (advisory: torch reference loop)"
-          % (done, dt, toks / dt))
+    print("%d steps in %.1f s -> %.0f tok/s (advisory: torch reference loop)" % (done, dt, toks / dt))
     if dev.type == "cuda":
         print("peak VRAM %.0f MiB" % (torch.cuda.max_memory_allocated() / (1 << 20)))
     if hist:
@@ -131,6 +146,8 @@ def _train_cfg(rung, args, dev):
     over = {"total_steps": args.steps, "device": str(dev), "amp": args.amp}
     if args.batch:
         over["batch_size"] = args.batch
+    if args.opt:
+        over["opt"] = args.opt
     return rung.train.__class__(**{**rung.train.__dict__, **over})
 
 
@@ -145,29 +162,39 @@ def _parser():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", help="micro | small | reference")
     ap.add_argument("--shards", required=True, help="directory written by trainer.data.write_shards")
-    ap.add_argument("--steps", type=int, default=100,
-                    help="absolute schedule horizon; the LR curve is defined against it")
-    ap.add_argument("--until", type=int, default=None,
-                    help="stop at this absolute step (default: the horizon); used to split a run")
+    ap.add_argument(
+        "--steps", type=int, default=100, help="absolute schedule horizon; the LR curve is defined against it"
+    )
+    ap.add_argument(
+        "--until", type=int, default=None, help="stop at this absolute step (default: the horizon); used to split a run"
+    )
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--resume", default=None)
     ap.add_argument("--save", default=None)
     ap.add_argument("--device", default=None, help="default: cuda when available")
-    ap.add_argument("--no-deterministic", dest="deterministic", action="store_false",
-                    help="allow non-reproducible reductions (faster, and measurably noisy)")
-    ap.add_argument("--qat", default="none", choices=["none", "weights", "acts"],
-                    help="ternary weights ('weights') plus int8 activations ('acts'), STE")
+    ap.add_argument(
+        "--no-deterministic",
+        dest="deterministic",
+        action="store_false",
+        help="allow non-reproducible reductions (faster, and measurably noisy)",
+    )
+    ap.add_argument(
+        "--qat",
+        default="none",
+        choices=["none", "weights", "acts"],
+        help="ternary weights ('weights') plus int8 activations ('acts'), STE",
+    )
     ap.add_argument("--eval-shards", default=None, help="held-out shard dir for periodic evaluation")
     ap.add_argument("--eval-every", type=int, default=0, help="evaluate every N steps (0 = never)")
-    ap.add_argument("--save-every", type=int, default=0,
-                    help="write a checkpoint every N steps (0 = only at the end)")
-    ap.add_argument("--batch", type=int, default=0,
-                    help="batch size PER GPU/process (0 = rung default)")
-    ap.add_argument("--gpus", type=int, default=1,
-                    help="processes to launch under torchrun; >1 is data parallel")
+    ap.add_argument("--save-every", type=int, default=0, help="write a checkpoint every N steps (0 = only at the end)")
+    ap.add_argument("--batch", type=int, default=0, help="batch size PER GPU/process (0 = rung default)")
+    ap.add_argument("--gpus", type=int, default=1, help="processes to launch under torchrun; >1 is data parallel")
     ap.add_argument("--eval-batches", type=int, default=8)
-    ap.add_argument("--compile", action="store_true",
-                    help="torch.compile the training step: measured 1.155x here (needs triton on Windows)")
+    ap.add_argument(
+        "--compile",
+        action="store_true",
+        help="torch.compile the training step: measured 1.155x here (needs triton on Windows)",
+    )
     _add_model_flags(ap)
     ap.set_defaults(deterministic=True)
     return ap
@@ -178,16 +205,26 @@ _RDZV_PORT = "29601"
 
 def _ddp_worker(rank, world, argv):
     """One Windows worker: mp.spawn cannot pass the process group, only the environment."""
-    os.environ.update(RANK=str(rank), WORLD_SIZE=str(world), LOCAL_RANK=str(rank),
-                      MASTER_ADDR="127.0.0.1", MASTER_PORT=_RDZV_PORT)
+    os.environ.update(
+        RANK=str(rank), WORLD_SIZE=str(world), LOCAL_RANK=str(rank), MASTER_ADDR="127.0.0.1", MASTER_PORT=_RDZV_PORT
+    )
     main(argv)
 
 
 def _ddp_cmd(gpus, argv):
     """Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
     main(argv) directly, so sys.argv there holds the kernel's own options and no --shards."""
-    return [sys.executable, "-m", "torch.distributed.run", "--standalone",
-            "--nproc_per_node", str(gpus), "-m", "trainer.train", *argv]
+    return [
+        sys.executable,
+        "-m",
+        "torch.distributed.run",
+        "--standalone",
+        "--nproc_per_node",
+        str(gpus),
+        "-m",
+        "trainer.train",
+        *argv,
+    ]
 
 
 def _init_dist(gpus, cuda, argv=None):
@@ -209,8 +246,9 @@ def _init_dist(gpus, cuda, argv=None):
     if world > 1:
         if cuda:
             if local >= torch.cuda.device_count():
-                raise SystemExit("--gpus %d asked for device %d but only %d are visible"
-                                 % (gpus, local, torch.cuda.device_count()))
+                raise SystemExit(
+                    "--gpus %d asked for device %d but only %d are visible" % (gpus, local, torch.cuda.device_count())
+                )
             torch.cuda.set_device(local)
         torch.distributed.init_process_group("nccl" if cuda else "gloo")
     return rank, world, local
@@ -241,8 +279,7 @@ def main(argv=None):
     torch.manual_seed(0)
     model = _build_model(args, rung, dev)
     if args.qat != "none":
-        print("qat: %s (%d linear layers)"
-              % (args.qat, apply_qat(model, None if args.qat == "weights" else "token")))
+        print("qat: %s (%d linear layers)" % (args.qat, apply_qat(model, None if args.qat == "weights" else "token")))
     shards = Shards(args.shards)
     source = ShardSource(shards, seed=rung.train.seed)
     if world > 1:
@@ -257,8 +294,10 @@ def main(argv=None):
         print("resumed at step %d" % start)
 
     if rank == 0:
-        print("rung %s: %d params, %d shard tokens, device %s, world %d | trust: %s"
-              % (rung.name, n_params(model), shards.total_tokens, dev, world, rung.trust))
+        print(
+            "rung %s: %d params, %d shard tokens, device %s, world %d | trust: %s"
+            % (rung.name, n_params(model), shards.total_tokens, dev, world, rung.trust)
+        )
 
     t0 = time.perf_counter()
     if dev.type == "cuda":
@@ -269,10 +308,19 @@ def main(argv=None):
     train_model = _compile(model, args.compile)
     if world > 1:
         train_model = torch.nn.parallel.DistributedDataParallel(
-            train_model, device_ids=[local] if dev.type == "cuda" else None)
-    hist, opt, source = run(train_model, shards, train_cfg, log_every=args.log_every,
-                            steps=until - start, on_step=on_step,
-                            source=source, start_step=start, opt=opt)
+            train_model, device_ids=[local] if dev.type == "cuda" else None
+        )
+    hist, opt, source = run(
+        train_model,
+        shards,
+        train_cfg,
+        log_every=args.log_every,
+        steps=until - start,
+        on_step=on_step,
+        source=source,
+        start_step=start,
+        opt=opt,
+    )
     dt = time.perf_counter() - t0
 
     if rank == 0:

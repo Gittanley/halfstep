@@ -26,6 +26,8 @@ ARMS = {
     "lion_lr5": "lion_lr5",
     "lion_lr10": "lion_lr10",
     "sgd": {"opt": "sgd"},
+    # 8-bit moments: fp8 m + log2 v, 2.19 B/param, +26% step time at the reference rung
+    "opt8": {"opt": "opt8"},
     "lr2x": "lr2x",
     "lr_half": "lr_half",
     "wd0": {"weight_decay": 0.0},

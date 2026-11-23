@@ -2069,3 +2069,21 @@ The only pending run that changes what ships, made turnkey without adding a rung
 7.6 s = 10,709 tok/s, peak VRAM 812 MiB. Export round trip: 5.83 MiB, shared block weights stored once
 and restored as shared tensors.
 
+## Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)
+
+`trainer/opt8.py::Adam8` is now reachable from the trainer (`--opt opt8`, `TrainCfg.opt = "opt8"`,
+arm `opt8` in `bench/method_screen.py`). Reference rung, int path, act checkpointing, act QAT,
+0.385B shards, 20 steps, same seed:
+
+| optimizer | tok/s | peak VRAM |
+|---|---:|---:|
+| AdamW | 10,373 | 1,010 MiB |
+| Adam8 | **7,667** | **846 MiB** |
+
+-164 MiB is what 29,639,680 params x (8 - 2.19) B predicts, so the saving is real and not an
+allocator artefact. The 26% step cost is encode/decode: five unfused elementwise passes over both
+moments per step, plus the fp8 cast. It buys capacity, not speed, so it is worth carrying only for a
+model whose fp32 state would not fit -- at 29.6M the shipped training run already fits.
+
+Caveat written into `make_optimizer`: Adam8's state does not round-trip through `load_ckpt`, so this is
+a screening arm until a checkpointed opt8 run needs resume.
