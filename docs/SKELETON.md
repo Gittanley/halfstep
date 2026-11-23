@@ -491,6 +491,19 @@ that needs the body.
   def generated(model, sp, human, dev, new_tokens=140)  #:71  
   def main(argv=None)  #:81  
 
+# bench/attn_bound.py (131 lines)
+  CKPT = ...  #:28
+  BLOCKS = ...  #:29
+  BATCHES = ...  #:30
+  LOG2E = ...  #:31
+  def _load() -> TinyLM  #:34  
+  def _tokens(n: int, seq: int) -> torch.Tensor  #:41  
+  def _shift_stats(s_int: np.ndarray, qi: np.ndarray, ki: np.ndarray, sq: np.ndarray, sk: np.ndarray, hd: int)  #:48  
+  def _report(tag: str, d_bin: np.ndarray, mass: np.ndarray) -> None  #:65  
+  def _attn(model: TinyLM, tok: torch.Tensor) -> None  #:73  
+  def _ce(model: TinyLM, tok: torch.Tensor) -> None  #:97  
+  def main() -> None  #:118  
+
 # bench/batch_sweep.py (100 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30
@@ -927,6 +940,10 @@ that needs the body.
 
 # tests/conftest.py (8 lines)
   def pytest_sessionstart(session)  #:6  
+
+# tests/test_attn_bound.py (32 lines)
+  def test_score_bound_is_never_below_the_realised_maximum()  #:9  
+  def test_static_shift_reproduces_the_exact_softmax_when_the_range_allows_it()  #:25  
 
 # tests/test_attn_flash.py (37 lines)
   @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device") @pytest.mark.parametrize("shape", [(1, 1, 40), (1, 1, 512), (2, 2, 512), (8, 8, 512)]) def test_forward_matches_sdpa(shape)  #:12  

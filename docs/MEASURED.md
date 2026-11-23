@@ -1802,3 +1802,40 @@ This is the first time a closed-form derivation bought bytes on this artifact. T
 either ignored that QAT makes the scale part of the trained function or priced an effect the harness could
 not resolve. The one thing that made this one work is that the objective was stated as a loss change
 (`dL` in terms of `H`), not as a weight-error change, and the same `H` then priced the byte budget.
+
+## Can the online-softmax running max be removed? (`bench/attn_bound.py`)
+
+The question is arithmetic, not tuning: flash attention carries a running row max because fp32 scores have
+no known range, and that costs a compare, a select and an accumulator rescale per tile. Quantised scores
+do have a range, since the exact int32 score obeys Cauchy-Schwarz:
+
+    s = sum_i q_i k_i <= ||q||_2 * ||k||_2
+
+and both norms are known before the first MAC. A static shift `B = ||q||_2 * max_col ||k_col||_2 *
+(scale_q * scale_k) / sqrt(hd)` is mathematically identical to the max shift; it fails only when the
+exponent range needed, `D = (B - max) / ln 2` in binades, exceeds fp32's ~126.
+
+Measured on the shipped masters, 2 batches of 8 x 512 held-out tokens, exact int32 scores with the same
+per-token per-head int8 quantiser the kernels use:
+
+| site | D median | D p99 | D max | rows over 120 binades |
+|---|---:|---:|---:|---:|
+| attention, block 0 | 19.0 | 42.9 | 67.2 | 0 |
+| attention, block 3 | 99.0 | 279.1 | 345.3 | 9,888 of 65,536 |
+| attention, block 7 | 72.5 | 154.5 | 263.8 | 2,853 of 65,536 |
+| cross-entropy logits | 60.4 | 65.2 | 70.6 | 0 |
+
+Attention verdict: REJECTED. The global Cauchy-Schwarz bound is loose by up to 345 binades in the deep
+blocks because `||q||_2` varies by orders of magnitude between rows while the bound uses the batch-wide
+maximum `||k||_2`, so 15% of rows at block 3 cannot be shifted by any constant. The only admissible
+tighter bound is per tile, which is the running max flash already does, so there is no work to remove.
+The kernel rewrite this was gating is dropped before any CUDA was written.
+
+Cross-entropy verdict: ADMISSIBLE. Worst row needs 70.6 binades against a ~126-binade range, so a static
+shift replaces the max pass and the logit tensor can be consumed in chunks in one pass. The saving is
+memory and one pass over the 134 MB logit tensor (8 x 512 x 8192 fp32), not arithmetic: the max reduction
+is register-local in a chunked kernel. This is the specification for the deferred chunked cross-entropy
+item, not a measured speedup.
+
+Both readings come from one script and one forward pass per batch; the verdicts were obtained before the
+kernel work was priced, which is the order the standing rules ask for.
