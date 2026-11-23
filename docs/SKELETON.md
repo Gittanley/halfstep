@@ -1552,7 +1552,7 @@ that needs the body.
   def commits(limit=200)  #:16  
   def main()  #:32  
 
-# tools/jobs.py (516 lines)
+# tools/jobs.py (600 lines)
   LOG_DIR = ...  #:34
   RUNLOG = ...  #:35
   PAIRED = ...  #:37
@@ -1560,25 +1560,25 @@ that needs the body.
   LOSS_LINE = ...  #:39
   PYTEST_SUM = ...  #:40
   @dataclasses.dataclass class Job  #:44  
-    def minutes(self, seeds: int) -> float  #:60  
-    def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:63  
-  def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:80  
-  def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:88  
-  def _cuda() -> bool  #:312  
-  def _cuda_name() -> str  #:318  
-  def _lock_state() -> str  #:324  
-  def _size(path: pathlib.Path) -> int  #:335  
-  def _mem() -> tuple[int, int]  #:341  
-  def _stamp() -> str  #:347  
-  def _parse(text: str) -> dict[str, Any]  #:351  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:361  
-  def cmd_list() -> int  #:373  
-  def cmd_doctor() -> int  #:381  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:411  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:474  
-  def main(argv: list[str] | None = None) -> int  #:496  
+    def minutes(self, seeds: int) -> float  #:61  
+    def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:64  
+  def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:81  
+  def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:89  
+  def _cuda() -> bool  #:390  
+  def _cuda_name() -> str  #:396  
+  def _lock_state() -> str  #:402  
+  def _size(path: pathlib.Path) -> int  #:413  
+  def _mem() -> tuple[int, int]  #:419  
+  def _stamp() -> str  #:425  
+  def _parse(text: str) -> dict[str, Any]  #:429  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:439  
+  def cmd_list() -> int  #:451  
+  def cmd_doctor() -> int  #:459  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:489  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:558  
+  def main(argv: list[str] | None = None) -> int  #:580  
 
-# tools/kaggle_drive.py (239 lines)
+# tools/kaggle_drive.py (243 lines)
   ROOT = ...  #:23
   KAG = ...  #:24
   CODE_FILES = ...  #:25
@@ -1590,11 +1590,11 @@ that needs the body.
   def _bump(path, msg)  #:73  
   def upload(args)  #:91  
   def push(args)  #:122  
-  def push_probe(_args)  #:156  
-  def status(_args)  #:169  
-  def status_probe(_args)  #:174  
-  def fetch(args)  #:179  
-  def main()  #:188  
+  def push_probe(_args)  #:158  
+  def status(_args)  #:171  
+  def status_probe(_args)  #:176  
+  def fetch(args)  #:181  
+  def main()  #:190  
 
 # tools/kaggle_dry.py (71 lines)
   ROOT = ...  #:15

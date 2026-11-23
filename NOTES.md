@@ -643,3 +643,14 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - Holding the GPU lock inside the runner deadlocked `tests/test_gpulock.py`; `Job.gpu=False` on
   `verify` is the fix. `tests/test_ddp.py` is deselected from `verify` on this box only: Avast
   hijacks the hostname and gloo cannot bind (verified pre-existing in a worktree).
+- Kaggle route wired: `kaggle/kernel/train.py::train_argv` now passes `--share-attn` and
+  `--qat-emb4`, `tools/kaggle_drive.py push` grew both flags, and jobs `kaggle-ship-combo` /
+  `kaggle-ship-emb4` do upload --code-only then push (47,000 steps at global batch 16 = the same
+  385M tokens as 94,000 local steps). `Job.remote` makes `--dry` REFUSE those two: a push starts a
+  real run and `kaggle kernels` has no cancel subcommand. I found that by doing it: the first
+  `run kaggle-ship-combo --dry` actually pushed the 47,000-step combo kernel (it was QUEUED and
+  uncancellable), so the combo retrain is now running on Kaggle unasked. Result to be read from
+  `kaggle/out`, not from the training loss.
+- `verify` is now a real gate: `_pytest_gate` parses the pytest summary (`PYTEST_SUM`), so the
+  verdict is PASS: 283 passed, 0 failed instead of the meaningless "ran". `Job.gpu=False` on it,
+  otherwise the runner's own lock deadlocks `tests/test_gpulock.py`.

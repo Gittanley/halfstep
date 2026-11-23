@@ -88,6 +88,32 @@ One record in `JOBS` in `tools/jobs.py`:
 
 `{seeds}` and `{steps}` are substituted; `--dry` forces 20 steps and at most 2 seeds.
 
+## Kaggle: the long runs, 30 GPU-hours a week
+
+The two ship jobs are 20 h here and about 3.1 h on Kaggle's two T4s, so prefer Kaggle for anything
+over 3 h. `kaggle-ship-combo` and `kaggle-ship-emb4` upload the code dataset and push the kernel:
+
+```
+python -m tools.jobs run kaggle-ship-combo --yes     # upload code, push the kernel, print the slug
+python -m tools.kaggle_drive status                  # queued | running | complete
+python -m tools.kaggle_drive logs                     # the kernel's own output, tail it
+python -m tools.kaggle_drive fetch                    # exports into kaggle/out/
+```
+
+Then score what you fetched, never the training loss:
+
+```
+python -u -m bench.artifact_metrics kaggle/out/<file>.npz --batches 512
+```
+
+**These two jobs refuse `--dry`.** A push starts a real run immediately and the Kaggle CLI has no
+cancel command, so a dry run would spend 3 GPU-hours to test a typo. Test the local twin instead
+(`trainer.train` with the same flags for 20 steps, which is what `ship-combo --dry` does), then push.
+
+Before pushing, check the attached datasets are current: `upload --code-only` refreshes the code
+(`trainer/`, `bench/`, the `.cu` files) but never the 775 MB shard dataset. If `data/shards_full`
+changed, run `python -m tools.kaggle_drive upload` once, which takes about 20 minutes.
+
 ## When something goes wrong
 
 | symptom | cause | action |

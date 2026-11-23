@@ -53,6 +53,7 @@ class Job:
     next_pass: str = ""
     next_fail: str = ""
     gpu: bool = True
+    remote: bool = False  # a Kaggle push starts a real run; the CLI has no cancel, so never dry it
     dry_steps: int = 20
     dry_argv: list[str] = dataclasses.field(default_factory=list)
     block: Callable[[dict[str, Any]], tuple[str, bool]] | None = None
@@ -283,6 +284,83 @@ JOBS: dict[str, Job] = {
         next_fail="the depth-sharing table is wrong; do not ship, re-measure at 3 seeds",
         dry_steps=20,
     ),
+    "kaggle-ship-combo": Job(
+        name="kaggle-ship-combo",
+        what="the same check as ship-combo on 2x T4: 47,000 steps at global batch 16, about 3.1 h of the 30 GPU-h week",
+        stages=[
+            ["python", "-u", "-m", "tools.kaggle_drive", "upload", "--code-only"],
+            [
+                "python",
+                "-u",
+                "-m",
+                "tools.kaggle_drive",
+                "push",
+                "--rung",
+                "reference",
+                "--layers",
+                "4",
+                "--depth",
+                "8",
+                "--share-attn",
+                "--int",
+                "--gpus",
+                "2",
+                "--batch",
+                "8",
+                "--act-ckpt",
+                "--qat",
+                "acts",
+                "--steps",
+                "47000",
+            ],
+        ],
+        tokens_per_seed=385.25e6,
+        rate=120000.0,
+        gpu=False,
+        remote=True,
+        gate=(
+            "the kernel log's final val must land within 0.01 of the local +0.0191 penalty; "
+            "then fetch the export and score it on the 512-batch protocol"
+        ),
+        next_pass="save_compressed(emb_bits=8) -> 5.83 MiB from the fetched checkpoint; score 512 batches; ship",
+        next_fail="the depth-sharing table is wrong; do not ship, re-measure at 3 seeds",
+        dry_steps=200,
+    ),
+    "kaggle-ship-emb4": Job(
+        name="kaggle-ship-emb4",
+        what="C1/T10.1: the same model trained through its 4-bit embedding grid, 47,000 steps on 2x T4, about 3.1 h",
+        stages=[
+            ["python", "-u", "-m", "tools.kaggle_drive", "upload", "--code-only"],
+            [
+                "python",
+                "-u",
+                "-m",
+                "tools.kaggle_drive",
+                "push",
+                "--rung",
+                "reference",
+                "--qat-emb4",
+                "--int",
+                "--gpus",
+                "2",
+                "--batch",
+                "8",
+                "--act-ckpt",
+                "--qat",
+                "acts",
+                "--steps",
+                "47000",
+            ],
+        ],
+        tokens_per_seed=385.25e6,
+        rate=120000.0,
+        gpu=False,
+        remote=True,
+        gate="the fetched artifact must land within 0.005 nats of 1.5042 on the 512-batch protocol",
+        next_pass="save_compressed(emb_bits=4) -> 6.82 MiB with no mask; ship it",
+        next_fail="keep the mix30 mask and the 7.45 MiB file; record the null in the Tier 10 ledger",
+        dry_steps=200,
+    ),
     "verify": Job(
         name="verify",
         what="the whole check: ruff plus the fast test subset",
@@ -417,6 +495,12 @@ def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> i
     )
     for stage in job.cmd(seeds, steps, dry):
         print("stage    %s" % " ".join(stage))
+    if dry and job.remote:
+        print(
+            "\ndry refused: a remote job would launch a real kernel and the CLI cannot cancel it. "
+            "Check the code on the local twin instead, or push by hand."
+        )
+        return 0
     if not dry and not yes:
         print("\nnot started: pass --yes to pay %.1f minutes, or --dry to check the command for 1 minute." % minutes)
         return 2

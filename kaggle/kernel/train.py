@@ -8,6 +8,7 @@ Runs headless via `kaggle kernels push`. Inputs are three attached datasets:
   tinystories-valid    disjoint shards for held-out evaluation
 Checkpoints and stdout land in /kaggle/working, which `kaggle kernels output` retrieves.
 """
+
 import pathlib
 import shutil
 import subprocess
@@ -37,8 +38,9 @@ def find_code():
             return d
     for d in dirs_holding("train.py"):
         return d
-    raise SystemExit("no code dataset attached; input tree: %s"
-                     % sorted(str(p) for p in INPUT.rglob("*") if p.is_file())[:10])
+    raise SystemExit(
+        "no code dataset attached; input tree: %s" % sorted(str(p) for p in INPUT.rglob("*") if p.is_file())[:10]
+    )
 
 
 def find_shard_sets():
@@ -49,12 +51,13 @@ def find_shard_sets():
         if n:
             cands.append((n, d))
     if not cands:
-        raise SystemExit("no shard dataset attached; input tree: %s"
-                         % sorted(str(p) for p in INPUT.rglob("*") if p.is_file())[:10])
+        raise SystemExit(
+            "no shard dataset attached; input tree: %s" % sorted(str(p) for p in INPUT.rglob("*") if p.is_file())[:10]
+        )
     cands.sort(reverse=True)
     train = cands[0][1]
     valid = cands[1][1] if len(cands) > 1 else None
-    print("shard sets: %s" % [(n // 10 ** 6, str(d)) for n, d in cands], flush=True)
+    print("shard sets: %s" % [(n // 10**6, str(d)) for n, d in cands], flush=True)
     return train, valid
 
 
@@ -74,12 +77,11 @@ def ensure_trainer_package(code_dir):
     pkg.mkdir(parents=True, exist_ok=True)
     for f in code_dir.glob("*.py"):
         shutil.copy2(f, pkg / f.name)
-    for f in code_dir.rglob("*.cu*"):   # .cu and .cuh; a missing header fails nvcc, not Python
+    for f in code_dir.rglob("*.cu*"):  # .cu and .cuh; a missing header fails nvcc, not Python
         (pkg / "csrc").mkdir(exist_ok=True)
         shutil.copy2(f, pkg / "csrc" / f.name)
     (pkg / "__init__.py").touch()
-    print("rebuilt trainer package from %d loose modules in %s" % (len(list(pkg.glob("*.py"))), code_dir),
-          flush=True)
+    print("rebuilt trainer package from %d loose modules in %s" % (len(list(pkg.glob("*.py"))), code_dir), flush=True)
     return WORK
 
 
@@ -96,8 +98,7 @@ def build_int_lib(pkg_root, sm):
         return False
     src = pathlib.Path(pkg_root) / "trainer" / "csrc" / "intgemm.cu"
     out = pathlib.Path(pkg_root) / "trainer" / "csrc" / "intgemm.so"
-    cmd = [nvcc, "-O3", "-std=c++17", "-arch=sm_%d%d" % sm, "-shared", "-Xcompiler", "-fPIC",
-           "-o", str(out), str(src)]
+    cmd = [nvcc, "-O3", "-std=c++17", "-arch=sm_%d%d" % sm, "-shared", "-Xcompiler", "-fPIC", "-o", str(out), str(src)]
     print("building %s" % " ".join(cmd), flush=True)
     r = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if r.returncode != 0:
@@ -108,16 +109,25 @@ def build_int_lib(pkg_root, sm):
     return True
 
 
-def train_argv(cfg, shards, valid):
+def train_argv(cfg, shards, valid):  # noqa: PLR0912
     """The trainer command line for this config. Split out of main() to stay under the linter's
     branch limit; every option here is optional in the trainer, so an unset key simply drops."""
-    argv = ["--rung", cfg["rung"],
-            "--shards", str(shards),
-            "--steps", str(cfg["steps"]),
-            "--qat", cfg["qat"],
-            "--log-every", str(cfg["log_every"]),
-            "--save", str(WORK / "ck.pt"),
-            "--save-every", str(cfg["save_every"])]
+    argv = [
+        "--rung",
+        cfg["rung"],
+        "--shards",
+        str(shards),
+        "--steps",
+        str(cfg["steps"]),
+        "--qat",
+        cfg["qat"],
+        "--log-every",
+        str(cfg["log_every"]),
+        "--save",
+        str(WORK / "ck.pt"),
+        "--save-every",
+        str(cfg["save_every"]),
+    ]
     if cfg.get("eval_every"):
         if valid is None:
             raise SystemExit("eval_every set but only one shard dataset is attached")
@@ -132,6 +142,10 @@ def train_argv(cfg, shards, valid):
         argv += ["--act-ckpt"]
     if cfg.get("depth"):
         argv += ["--layers", str(cfg["layers"]), "--depth", str(cfg["depth"])]
+    if cfg.get("share_attn"):
+        argv += ["--share-attn"]
+    if cfg.get("qat_emb4"):
+        argv += ["--qat-emb4"]
     if cfg.get("deterministic", True) is False:
         argv += ["--no-deterministic"]
     if cfg.get("until"):
@@ -153,6 +167,7 @@ def main():
     cfg = CFG
     if cfg.get("int"):
         import torch as _t
+
         prop = _t.cuda.get_device_properties(0) if _t.cuda.is_available() else None
         if prop is None or not build_int_lib(code, (prop.major, prop.minor)):
             raise SystemExit("int was requested but the nvcc build failed; see the error above")
@@ -178,7 +193,7 @@ def main():
             load_ckpt(ck, model)
             out = WORK / ("model." + cfg["export"])
             export_save(model, out, cfg["export"])
-            print("exported %s (%.1f MB)" % (out, out.stat().st_size / 2 ** 20), flush=True)
+            print("exported %s (%.1f MB)" % (out, out.stat().st_size / 2**20), flush=True)
     print("done; outputs in /kaggle/working", flush=True)
 
 

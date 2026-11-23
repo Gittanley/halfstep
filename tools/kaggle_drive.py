@@ -145,6 +145,8 @@ def push(args):
             "gpus": args.gpus,
             "layers": args.layers,
             "depth": args.depth,
+            "share_attn": args.share_attn,
+            "qat_emb4": args.qat_emb4,
         }
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
@@ -219,6 +221,8 @@ def main():
     pu.add_argument("--act-ckpt", action="store_true", help="gradient checkpointing")
     pu.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung default)")
     pu.add_argument("--depth", type=int, default=0, help="block applications (0 = layers)")
+    pu.add_argument("--share-attn", action="store_true", help="one qkv+proj shared by every depth")
+    pu.add_argument("--qat-emb4", action="store_true", help="train the tied embedding on its 4-bit grid")
     pu.add_argument(
         "--deterministic",
         action="store_true",
