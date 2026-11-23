@@ -375,7 +375,7 @@ Build: none (`--tokens 8.6e6 --wide`). Cost: the recorded 9-run sweep at 8.6M to
 Lowest priority of the three: its likely answer changes no decision, because no planned run depends on
 extrapolating N* past 70M.
 
-### T8.4 F2b: where does repetition stop paying? 45 min
+### T8.4 F2b: repetition still pays at 3 passes - RUN, compute law holds (2026-11-23)
 
 Opened by F2, which found 1-2 passes interchangeable with fresh tokens at equal compute and measured no
 saturation. Question: at what pass count does the second-order cost appear? A 3-pass arm is the cheapest
@@ -390,6 +390,15 @@ worth buying if the result lands within 0.02 of 2.1278.
 Build: none. `python -u -m bench.repeat_probe --steps-per-pass 2929 --passes 3 --seeds 1` (draws 12M
 once and replays it three times; ~45 min at the measured 13,160 tok/s). This is the only cheap extension of
 the axis, and its answer prices a Kaggle second epoch honestly.
+
+Measured, reference rung, int path, batch 8 x 512, 12.0M tokens drawn once and replayed: 1 pass 2.4241
+(15.2 min) | 2 passes 2.1278 (29.7 min) | **3 passes 2.0128 (46.1 min, 13,040 tok/s)**. The compute-law
+prediction was below 2.10 and the overfitting prediction at or above 2.13: the arm landed 0.087 under the
+first and 0.117 under the second, so the compute law holds through three passes over a 12M subset and the
+second-order cost has still not appeared. Consequence for scheduling: another epoch over the same shards is
+worth its tokens up to at least three passes at this corpus size, which prices a Kaggle second epoch (0.385B
+tokens, ~3.1 h) as a real gain rather than a repetition risk. Nothing here says what a fourth pass does; the
+next point on the axis costs 61 min and is not opened.
 
 ### T8.5 Ordering and standing rules
 

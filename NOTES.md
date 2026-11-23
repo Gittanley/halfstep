@@ -622,3 +622,5 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - Cause: v stored in its own log2 domain; exact-zero grads (absent embedding rows) make a group span 30 decades. Group 16/32/128 all gave 0.612 -> the limit is range, not granularity.
 - Fix (2 lines, no bytes): encode sqrt(v), square after decode. 0.612 -> 0.018, cos 0.99983, delta 167.14 vs 167.29. Reference step 6,877 tok/s / 847 MiB vs AdamW 10,373 / 1,010.
 - Lesson: a lossy optimizer state must be judged on real gradients. The quadratic has no zeros, so a 61% update error scored 0.999.
+- Adam8 quality arm (micro/wt2, 3 paired seeds, 700 steps): base 5.5282 | opt8 5.4699, paired -0.0583 (se 0.0621) = null inside the 0.2 gate. Throughput 43.5k -> 30.8k (-29%). Verdict: keep as OOM rescue for >reference models, AdamW stays default.
+- F2b done: 3 passes over a fixed 12.0M stream = 2.0128 (46.1 min) vs 2 passes 2.1278, 1 pass 2.4241. Pre-registered: <2.10 compute law, >=2.13 overfitting -> compute law holds, no repetition cost at 3 passes. A fourth pass costs 61 min, not opened.

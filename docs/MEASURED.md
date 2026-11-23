@@ -2050,6 +2050,23 @@ quantised table. Zero of 45,568 master rows are affected, so no existing artifac
 test: `tests/test_export.py::test_exporting_a_loaded_artifact_is_exact` (byte sizes equal, logits
 bit-identical).
 
+## Repetition at three passes: the compute law still holds (2026-11-23)
+
+`python -u -m bench.repeat_probe --steps-per-pass 2929 --passes 3 --seeds 1`, reference rung, int path,
+batch 8 x 512, a fixed 12.0M-token stream drawn once and replayed three times:
+
+| passes | tokens of compute | val | wall |
+|---:|---:|---:|---:|
+| 1 | 12.0M | 2.4241 | 15.2 min |
+| 2 | 24.0M | 2.1278 | 29.7 min |
+| 3 | 36.0M | **2.0128** | 46.1 min |
+| 24.0M fresh, once | 24.0M | 2.1252 | 31.0 min |
+
+The pre-registered predictions were below 2.10 if loss tracks compute and at or above 2.13 if the model had
+begun overfitting the subset. 2.0128 is 0.087 under the first and 0.117 under the second, so repetition is
+still free at three passes and the `B*D**-beta` term stays retired. The 24.0M-fresh row is what makes the
+second row a tie rather than a repetition penalty: same compute, same loss, to 0.0026 nats.
+
 ## The 8-bit optimizer state, now built
 
 `trainer/opt8.py::Adam8` stores m as fp8 e4m3 with one scale per 64 elements and v as 8 bits over the
@@ -2088,6 +2105,14 @@ pre-fix encoder measures 2.06 with the square applied twice and 0.61 with it rem
 
 Lesson recorded: an optimizer whose state is lossy must be judged on real gradients. The quadratic had
 no zeros, so a 61%-of-the-update error scored 0.999.
+
+Quality arm, 2026-11-23 (`python -u -m bench.method_screen --rung micro --arms base opt8 --steps 700
+--seeds 3`, wt2 micro, int path, 3 paired seeds): base 5.5282, opt8 5.4699, paired **-0.0583 (se
+0.0621)** -- a null inside the 0.2 gate, i.e. no measurable regression. Throughput 43.5k -> 30.8k
+tok/s (-29%). So the verdict on Adam8 is settled on all three axes: same loss to the harness's
+resolution, 16% less VRAM, 29-34% slower. It is an out-of-memory rescue for models above the reference
+rung, not a default; at 150M+ params its 1.09 GB saved on 2.97 GB of state is what decides whether a run
+fits, and fusing the encode/decode into one kernel would remove the step cost.
 
 ## combo retrain: dry run and export verified
 
