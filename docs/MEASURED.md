@@ -1563,6 +1563,22 @@ out. Scaling a block sets `u = eps * w` in every entry, a fully coherent directi
 not average out and are 17x the diagonal. This is the same reason the loss-law fit failed to transfer
 (structural changes are coherent; see "The loss as an attackable law").
 
+The same numbers as a byte-budget menu (predicted nats per MB of payload saved), which is the ordering a
+Lagrange allocation would use:
+
+| move | nats | MB saved | nats/MB |
+|---|---:|---:|---:|
+| emb 8 -> 4 bits | 0.01572 | 2.00 | **0.00786** |
+| pos 8 -> 4 bits | 0.00114 | 0.12 | 0.00912 |
+| pos 8 -> 3 bits | 0.00444 | 0.19 | 0.02367 |
+| emb 8 -> 3 bits | 0.08765 | 2.50 | 0.03506 |
+| emb 8 -> 2 bits | 0.69547 | 3.00 | 0.23182 |
+
+Blocks are already ternary, so this menu is exhausted at ~3.7 MiB saved. Note what the bound does not see:
+emb 4 bits is the cheapest byte in the model by this arithmetic and still does not ship, because the
+coherence harness measured distinct-3 0.979 -> 0.879 and a twice-repeated 5-gram at the same loss cost.
+A loss-only bound cannot price that, and should not be asked to.
+
 Verdict: bit-width and per-tensor allocation questions can be priced arithmetically with this bound, and
 structural questions (depth sharing, folded gains, reparameterisations) cannot - they stay empirical. The
 bound also cannot see quality damage that is not in the loss, which is why the 4-bit embedding still does

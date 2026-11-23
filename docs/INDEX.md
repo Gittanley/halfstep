@@ -65,7 +65,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
 
-## docs/MEASURED.md (1569 lines, 88.1 KB)
+## docs/MEASURED.md (1585 lines, 88.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
