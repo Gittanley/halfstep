@@ -1008,7 +1008,7 @@ is the only version of the claim that says "depth at test time is cheaper than p
 equal-token control proves nothing because it spent twice the compute to do it. If equal-token wins but
 equal-compute loses, the item is closed as compute-heavy rather than capacity-cheap.
 
-### T13.12 The checker bench: the reusable verifier everything else needs (priced 2026-11-23, NOT started)
+### T13.8 The checker bench: the reusable verifier everything else needs (priced 2026-11-23, NOT started)
 
 Why it is its own item: T13.9 (keep the answer that passes) and T13.3 (use passes as the RL reward) are the
 same machinery wearing two hats. Building it once, as a library rather than inside an experiment script, is
@@ -1048,7 +1048,7 @@ a metric must see a known positive before its null is believed.
 
 ### T13.11 Ordering and kill conditions
 
-Order: T13.12 checker bench (1 day, no GPU) -> T13.1 (2 h) -> T13.10 build+arms (5 h GPU, no ship risk) ->
+Order: T13.8 checker bench (1 day, no GPU) -> T13.1 (2 h) -> T13.10 build+arms (5 h GPU, no ship risk) ->
 T13.7a probe then T13.7 if the probe holds -> T13.9 once a fixed-buffer decode loop exists -> T13.2 (weeks of
 quota) -> T13.3 (one round) -> T13.4/T13.5 only if rent is approved -> T13.6 in parallel with whichever of
 those is running, because it is CPU-side coding.
@@ -1078,5 +1078,5 @@ Everything above 190M params is gated on T13.6 (a pipelined tensor-core GEMM) or
 ceiling arithmetic in T13.0 is what says so. T13.7 is the endpoint that arithmetic allows: 147M params
 on 3B tokens in 8 weeks of quota, gated on a 9-minute probe and on beating an equal-quota 60M control.
 T13.9 and T13.10 are the two items that could make a 147M competitive on procedural benchmarks; both are
-priced and neither is started. T13.12 is the checker bench that T13.9 and T13.3 both consume, costs no GPU,
+priced and neither is started. T13.8 is the checker bench that T13.9 and T13.3 both consume, costs no GPU,
 and therefore goes first.
