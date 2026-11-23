@@ -812,6 +812,18 @@ and total post-hoc slack is <= 0.005 nats = 0.0017 BPB. Below about 6.3 MiB arch
 quantisation (0.0118 vs 0.018-0.038 nats/MiB), and above that the mask curve is already at its corner. Cheap
 nats beyond this point come from compute (the 3-pass law) or tokens, not from the file.
 
+### T11.6 Symbolic search on a measured target - RUN, closed: the optimum is real, the prediction is not (2026-11-23)
+
+`bench/symbolic.py` keeps the PySR search and replaces the invented target with the measured one: per row,
+the ternary scale that minimises `0.5 * sum_i H_ii (gamma*q_i - w_i)^2`, Fisher on 32 held-out batches, PySR
+fitted on 80% of 45,056 rows and reported on the other 20%. Stages `build` / `fit` / `price`.
+
+Measured: the damage-optimal multiplier is 1.6-2.0x the shipped absmean (damage left 80.03 total), but four
+cheap row statistics explain only **R2 0.178** of it, and deploying either form costs nats -
+constant 1.7137 **+0.1018 +- 0.0009**, searched form **+0.0237 +- 0.0004** at 128 batches, against a gate of
+`paired <= -0.0010`. Closed: the diagonal bound ranks arms and cannot serve as an objective, and bit
+allocation cannot be predicted from row statistics either, so the embedding mask stays a measured sweep.
+
 ## Tier 12: three architecture knobs on a real shard slice (priced 2026-11-23, NOT started)
 
 Scope: Muon (orthogonalised momentum), ReLU^2 instead of GELU in the FFN, and per-head q/k RMS norm,

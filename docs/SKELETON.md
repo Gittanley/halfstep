@@ -1037,6 +1037,21 @@ that needs the body.
   def bench(f, n=10)  #:18  
   def main()  #:26  
 
+# bench/symbolic.py (229 lines)
+  CKPT = ...  #:33
+  SHIP = ...  #:34
+  TABLE = ...  #:35
+  OUT = ...  #:36
+  GRID = ...  #:37
+  FEATS = ...  #:38
+  GATE = ...  #:39
+  def _rows(w, h)  #:42  
+  def build(batches=32, seed=12345)  #:57  
+  def fit(niterations=40, parsimony=0.002, seed=0)  #:109  
+  def _load_eq()  #:158  
+  def price(batches=128, device=None, const=None)  #:166  
+  def main(argv=None)  #:212  
+
 # bench/sysmodel.py (258 lines)
   NAT_PER_BPB = ...  #:29
   DEFLATE = ...  #:30

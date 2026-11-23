@@ -672,3 +672,10 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   a sub-0.005 arm must be scored at 512 batches. test_mathlab pins codebook-beats-uniform-on-L2.
   -- next action: the only cheap post-hoc lever with real upside is fitting the DEPLOYED scales
   (block gammas + embedding row steps) on train shards, then scoring valid; ~1 h build + 15 min GPU.
+2026-11-23 symbolic -- PySR on a MEASURED target (bench/symbolic.py): per-row damage-optimal ternary gamma is
+  1.6-2.0x absmean (median per tensor 1.70 qkv / 1.90-2.00 proj / 1.60-1.90 w1 / 1.80 w2, damage left 80.03)
+  but 4 cheap row features explain only R2 0.178 of it; deploying either the constant (1.7137) or the searched
+  form costs +0.1018 / +0.0237 nats paired at 128 batches vs gate -0.0010. Diagonal bound ranks, cannot price.
+  Also closes "predict bit allocation from row stats": the mask must be a measured sweep.
+  -- next action: T11.5 fit-the-deployed-scales is still the only cheap post-hoc lever; everything else is
+  compute or tokens.

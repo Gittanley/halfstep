@@ -2411,3 +2411,37 @@ Two things this settles:
 Limit, stated: this testbed draws 1,024 tokens, so a 0.001-nat effect is not resolvable here; anything
 under 0.005 on this table is a tie, and both rows above are therefore "not better", not "measured worse".
 Settling a sub-0.005 arm needs the 512-batch protocol (paired se 0.0001).
+
+## Symbolic search on a measured target (T11.6, 2026-11-23)
+
+`bench/symbolic.py` replaces the invented target in `mutate/optimize_bitnet.py` with one measured on the
+shipped model. Per row of every block tensor the target is the ternary scale `gamma` that minimises the
+diagonal-Fisher damage `0.5 * sum_i H_ii (gamma*q_i - w_i)^2`, searched on a 21-point grid around the row
+absmean; the Fisher is accumulated on 32 held-out batches and PySR is fitted on 80% of the rows and reported
+on the other 20%. 45,056 rows.
+
+**The textbook optimum is 1.6-2.0x the shipped scale.** Median best multiplier per tensor: qkv 1.70,
+proj 1.90-2.00, w1 1.60-1.90, w2 1.80. The damage absmean leaves on the table sums to 80.03 over the table,
+which is why this objective looked promising.
+
+**PySR cannot predict which rows want it.** Four cheap features (absmean, absmax, std, zero fraction) explain
+only R2 0.178 of the per-row optimum: frontier cost 3 `absmax + 1.505` R2 0.021, cost 7
+`std/absmean * 1.3118` R2 0.133, cost 17 `((std/absmean)/0.6657 + absmax) - ((absmax + 8.1946)*std)` R2 0.178.
+So the per-row optimum is mostly not a function of the row's own shape statistics.
+
+**Both arms lose nats** (128-batch protocol, paired, same batches):
+
+| form | nats | paired vs shipped |
+|---|---:|---:|
+| shipped absmean | 1.5353 | - |
+| constant 1.7137 (R2-best cost-1 equation) | 1.6371 | **+0.1018 +- 0.0009** |
+| searched form, R2 0.178 | 1.5590 | **+0.0237 +- 0.0004** |
+
+Gate was `paired <= -0.0010`, so both fail by 24-100x. The fitted form is less bad than the constant only
+because its predictions sit near 1.0 for most rows.
+
+Verdict: the diagonal bound is a valid *ranking* instrument and an invalid *objective*. Minimising
+`0.5*sum H_ii dw^2` is not minimising the loss once the model was trained through QAT, which is the same
+mechanism that made the closed-form `gamma*` cost +2.2 nats deployed (third independent confirmation).
+The 0.178 R2 also closes the cheaper idea underneath it: bit allocation cannot be predicted from row
+statistics, so the embedding mask has to come from a measured sweep, as `bench/fisher_quant.py` does.
