@@ -965,6 +965,44 @@ compared at equal compute rather than at equal tokens, because at fixed quota th
 Arms to register in `bench/method_screen.py`: `n147_d3b` and `n060_d735b` (the latter exists only as the
 control). Kaggle twin: `--gpus 2 --batch 8 --int --act-ckpt --qat acts` with the larger `d/layers/ffn`.
 
+### T13.8 The checker bench: the reusable verifier everything else needs (priced 2026-11-23, NOT started)
+
+Why it is its own item: T13.9 (keep the answer that passes) and T13.3 (use passes as the RL reward) are the
+same machinery wearing two hats. Building it once, as a library rather than inside an experiment script, is
+the difference between one day of work and three copies of the same regex. It also costs no GPU, so it can
+be built while a training arm runs.
+
+What it is: `bench/checker.py` plus a task registry. One task is
+`(name, list of prompts, list of references, verifier)`, and `verifier(answer_text, reference) -> bool`
+is mechanical in every case that matters here:
+
+| verifier | used for | rule |
+|---|---|---|
+| numeric exact | GSM8K, MATH | normalise (strip units, commas, `$`, trailing period), compare the last number in the text to the reference, tolerance 1e-6 |
+| expression equivalence | MATH | optional, only if sympy is already installed; otherwise fall back to numeric |
+| unit tests | code tasks | write the answer to a temp dir, run the task's tests in a subprocess with a hard timeout, no network, pass = exit 0 |
+| rule match | rewrite/format tasks | the task carries a callable; no learned reward model anywhere |
+
+API kept deliberately small so RL and eval share it: `load_task(name, n)`; `score(samples, references, ks)`
+returning pass@1, coverage (any sample right), and majority-vote accuracy per k in `ks`. Samples are plain
+text lists, so the bench does not know or care whether they came from a 147M model or a 1B one.
+
+Constraints, all learned the hard way in this repo: no new dependency (sympy only if present; the repo has
+numpy, torch, pytest, sentencepiece); every subprocess has a timeout and a temp working directory; seeding
+is explicit and a re-run reproduces the same sample set; results are written to `logs/checker-<task>.json`
+so a number can be traced to the run that produced it.
+
+Data: GSM8K test (1,319 items, about 1 MB of JSONL) and a MATH slice. Downloaded once by hand into `data/`,
+which is already gitignored, because Kaggle kernels run without network. `data/` is 4.2 GB already; this
+adds a few MB and no tracked bytes.
+
+Cost: one day of build, zero GPU. Then T13.9's screen is 5 GPU-h and T13.3's rollouts reuse the same tasks.
+
+Gate for the checker itself, and it must be met before anything downstream trusts a number: a self-test on
+known input - one correct and one wrong sample for each verifier kind, scoring 1.0 and 0.0 respectively, and
+a code task whose sample fails a real test must be scored as a failure. This is the repo's standing rule that
+a metric must see a known positive before its null is believed.
+
 ### T13.9 Search plus a checker: the item that decides the 150M claim (priced 2026-11-23, NOT started)
 
 What it tests: whether a 147M model, allowed many tries and told which try is right, reaches the accuracy of a
@@ -1007,44 +1045,6 @@ Gate: loops 2 must beat the equal-compute control (loops 1 on 7.5M tokens) by `>
 is the only version of the claim that says "depth at test time is cheaper than parameters"; beating the
 equal-token control proves nothing because it spent twice the compute to do it. If equal-token wins but
 equal-compute loses, the item is closed as compute-heavy rather than capacity-cheap.
-
-### T13.8 The checker bench: the reusable verifier everything else needs (priced 2026-11-23, NOT started)
-
-Why it is its own item: T13.9 (keep the answer that passes) and T13.3 (use passes as the RL reward) are the
-same machinery wearing two hats. Building it once, as a library rather than inside an experiment script, is
-the difference between one day of work and three copies of the same regex. It also costs no GPU, so it can
-be built while a training arm runs.
-
-What it is: `bench/checker.py` plus a task registry. One task is
-`(name, list of prompts, list of references, verifier)`, and `verifier(answer_text, reference) -> bool`
-is mechanical in every case that matters here:
-
-| verifier | used for | rule |
-|---|---|---|
-| numeric exact | GSM8K, MATH | normalise (strip units, commas, `$`, trailing period), compare the last number in the text to the reference, tolerance 1e-6 |
-| expression equivalence | MATH | optional, only if sympy is already installed; otherwise fall back to numeric |
-| unit tests | code tasks | write the answer to a temp dir, run the task's tests in a subprocess with a hard timeout, no network, pass = exit 0 |
-| rule match | rewrite/format tasks | the task carries a callable; no learned reward model anywhere |
-
-API kept deliberately small so RL and eval share it: `load_task(name, n)`; `score(samples, references, ks)`
-returning pass@1, coverage (any sample right), and majority-vote accuracy per k in `ks`. Samples are plain
-text lists, so the bench does not know or care whether they came from a 147M model or a 1B one.
-
-Constraints, all learned the hard way in this repo: no new dependency (sympy only if present; the repo has
-numpy, torch, pytest, sentencepiece); every subprocess has a timeout and a temp working directory; seeding
-is explicit and a re-run reproduces the same sample set; results are written to `logs/checker-<task>.json`
-so a number can be traced to the run that produced it.
-
-Data: GSM8K test (1,319 items, about 1 MB of JSONL) and a MATH slice. Downloaded once by hand into `data/`,
-which is already gitignored, because Kaggle kernels run without network. `data/` is 4.2 GB already; this
-adds a few MB and no tracked bytes.
-
-Cost: one day of build, zero GPU. Then T13.9's screen is 5 GPU-h and T13.3's rollouts reuse the same tasks.
-
-Gate for the checker itself, and it must be met before anything downstream trusts a number: a self-test on
-known input - one correct and one wrong sample for each verifier kind, scoring 1.0 and 0.0 respectively, and
-a code task whose sample fails a real test must be scored as a failure. This is the repo's standing rule that
-a metric must see a known positive before its null is believed.
 
 ### T13.11 Ordering and kill conditions
 
