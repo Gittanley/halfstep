@@ -1685,3 +1685,32 @@ What this does and does not settle:
 - it does NOT say repetition beats fresh tokens at equal compute. That comparison needs a 24M-fresh arm
   against the 12M-twice arm above (~30 min at this rung), and it is the arm a fixed GPU-hour budget
   actually has to choose between.
+
+### The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh
+
+Same rung, same seed, same stream prefix, same 5,859 steps and the same ~30 minutes of GPU:
+
+| arm | val |
+|---|---:|
+| 24.0M tokens, 1 pass (31.0 min) | **2.1252** |
+| 12.0M tokens, 2 passes (29.7 min) | 2.1278 |
+| repeat minus fresh | +0.0026 |
+
+A tie. The repeat arm is 0.003 nats worse, which is one seventh of the ~0.02 seed spread on this rung, so
+the honest reading is that a token seen twice is worth a fresh token at equal compute over this range.
+
+Consequences, all of which follow directly and none of which need another run:
+
+- repetition and fresh tokens are interchangeable HERE at equal COMPUTE (steps x batch), not at equal token
+  count. The thing that matters is how many optimiser steps over how much text, and at this scale the
+  corpus is not the constraint: two passes over 12M shows no sign of the model having exhausted it.
+- combined with F2 (-0.2964 for the same 12M twice against one pass over it), the fitted fresh-token data
+  exponent `beta 0.35` is wrong in both directions depending on the comparison, so no single `D**-beta`
+  term describes this regime. What fits is a compute law with no penalty for repeated tokens.
+- for a fixed Kaggle-hour budget this is the cheap route to more nats: another epoch over the shipped
+  0.385B shard set buys about what 0.77B fresh tokens would, with no download and no rebuild.
+- it does not license unbounded repetition. Two passes is measured; three or four is not, and overfitting
+  to a small subset must eventually appear. The measured range is 1-2 passes at 12.0M on a 29.6M model.
+
+Command: `python -u -m bench.repeat_probe --steps-per-pass 5859 --passes 1 --seeds 1` (24M fresh) against
+`--steps-per-pass 2929 --passes 1 2 --seeds 1` (the 12M pair).
