@@ -755,7 +755,9 @@ Candidate combinations, each with the run it needs and its gate:
 | C4 = C3 + vocab 4096 | ~3.0-3.2 MiB | unknown | shard rebuild + the same retrain | <= +0.005 over C3 |
 
 Decision rule, recorded so the answer is not re-argued per run: **pick the smallest file whose measured total is
-within 0.005 nats of the shipped 1.5042.** That tolerates one label of quality loss at 0.3428 BPB/nat
+within 0.005 nats of the shipped **1.5050** (measured 2026-11-23 by `bench/score.py`, artifact
+sha256_16 `78943033c09321ed`, 512 batches = 2,097,152 held-out tokens; the older 1.5042 belongs to an
+earlier revision of the same mask and is retired). That tolerates one label of quality loss at 0.3428 BPB/nat
 (= 0.0017 BPB) and is 25x the 512-batch protocol's s.e., so it cannot be satisfied by noise.
 
 ### T11.4 What kills this tier
@@ -767,6 +769,48 @@ within 0.005 nats of the shipped 1.5042.** That tolerates one label of quality l
   what it did before this tier existed.
 - Any combo that needs a shard rebuild (C4) is decided after C3 reports, never in parallel, because C3's
   number sets the quality budget C4 is spending against.
+
+### T11.5 Post-hoc experiments on the shipped file: one closed, one priced (measured 2026-11-23)
+
+Before spending a retrain, the artifact itself was attacked directly. Every scale in it today is *derived*
+(absmean for block gammas, absmax for embedding rows and the positional table, least squares where tried);
+none was ever *fitted* against the loss. Two questions were priced at that boundary.
+
+**Closed: the 4-bit grid is not beaten by the optimal quantiser.** `bench/mathlab.py --case real_emb_cb`
+(real weights, real tokens, float64 forward, the low 5,735 rows):
+
+| arm on the low rows | nats vs shipped | file |
+|---|---:|---:|
+| shipped uniform absmax 4-bit | **-0.00000** (void check, exact) | - |
+| per-row 16-level Lloyd-Max codebook, fp16 levels | +0.00503 | +183 KB |
+| per-row 16-level Lloyd-Max codebook, fp32 levels | +0.00503 | +367 KB |
+| uniform 8-bit on the low rows (mask deleted) | +0.00251 | +1.40 MiB |
+
+The better quantiser is the worse model: Lloyd minimises per-row L2, absmax keeps the row maximum, and the
+embedding rows feed a linear readout whose sensitivity follows that maximum.
+`tests/test_mathlab.py::test_a_fitted_codebook_reconstructs_better_than_a_uniform_grid` pins the mechanism.
+No codebook, no format change, no new `meta_*` key. Stated limit: the testbed draws 1,024 tokens, so this
+table resolves only effects above ~0.005; both rows are "not better", not quantified losses.
+
+**Priced, NOT built: fit the deployed scales on train shards.** ~50,000 of the 29,639,680 parameters are
+scales (45,568 block-row gammas plus 8,192 embedding row steps). Hold the codes fixed, make the scales the
+only trainable tensors, take 200 Adam steps on `data/shards_full` batches, export, then score
+`data/shards_valid` with `bench/score.py --batches 512`. Cost: ~1 h build (a `--freeze codes` path reusing
+`trainer/q158.py` encode/decode) plus **15 min GPU** per arm.
+
+| item | value |
+|---|---|
+| upside | -0.001..-0.003 nats expected (0.0003-0.001 BPB) |
+| gate | paired delta <= -0.0010 at 512 batches vs the shipped file (10x the protocol s.e.) |
+| verdict source | `data/shards_valid` ONLY; fitting on the eval set would be training on the test set |
+| kill condition | a fit that is worse on valid than the derived scales closes the axis for good, because it would mean the derivation is already a local optimum of the loss, not of reconstruction |
+| why it can work at all | the derived scales minimise weight error; the loss is not weight error (the gamma* derivation cost +2.2 nats deployed for exactly this reason) |
+| interaction | if C1/C3 ever run, re-fit their scales afterwards; a fitted scale and a retrained code are not additive |
+
+**Axis statement, so this is not reopened:** the quantisation knob is converged at 0.0025 nats/MiB (30% kept)
+and total post-hoc slack is <= 0.005 nats = 0.0017 BPB. Below about 6.3 MiB architecture is cheaper than
+quantisation (0.0118 vs 0.018-0.038 nats/MiB), and above that the mask curve is already at its corner. Cheap
+nats beyond this point come from compute (the 3-pass law) or tokens, not from the file.
 
 ## Tier 12: three architecture knobs on a real shard slice (priced 2026-11-23, NOT started)
 
