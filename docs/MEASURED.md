@@ -2050,6 +2050,43 @@ quantised table. Zero of 45,568 master rows are affected, so no existing artifac
 test: `tests/test_export.py::test_exporting_a_loaded_artifact_is_exact` (byte sizes equal, logits
 bit-identical).
 
+## Where the 1,026 ms step actually goes (2026-11-23)
+
+`torch.profiler`, 3 steps, reference rung, int path, batch 32 x 512, checkpointing, determinism on, median
+kernel time per step. This was taken to answer "what local performance is left", and the answer is that
+almost none of it is in scheduling:
+
+| kernel | ms/step | share |
+|---|---:|---:|
+| fmha cutlass **backward** (SDPA mem-efficient) | 65.1 | 6.3% |
+| dp4a forward GEMM (all projections) | 53.5 | 5.2% |
+| dp4a dW | 33.6 | 3.3% |
+| dp4a dX | 26.2 | 2.6% |
+| fmha cutlass **forward** | 22.8 | 2.2% |
+| vectorized fill (`torch.zeros`) | 21.0 | 2.0% |
+| activation quantiser (`qacts_rows4`) | 16.9 | 1.6% |
+| volta sgemm (embedding/head remainder) | 14.0 | 1.4% |
+| weight quantiser (`qfixed4`) | 10.2 | 1.0% |
+| GELU | 8.5 | 0.8% |
+| `qmax_rows4` (absmax pass) | 8.1 | 0.8% |
+| everything else | ~18 | 1.8% |
+| **sum** | **1,025.9** | |
+
+Attention is 87.9 ms (8.6%) and the three dp4a GEMMs are 113.3 ms (11.1%). The int path has already moved
+the arithmetic into the cheapest form this card has; what is left is attention backward and memory traffic.
+A custom fused attention backward would have to beat cutlass' `sm75` kernel, and the measured attempt at the
+forward (3.03 ms against SDPA's 1.37) says it would not.
+
+The only local win in the list that is free of accuracy risk is the 21 ms of `torch.zeros` fills, worth 2%,
+and it is launch overhead on `trainer/inttorch.py:78` (`smax = torch.zeros(1, ...)` per quantiser call, ~100
+calls a step) rather than bandwidth: a scalar fill cannot cost 0.2 ms. Fusing the zeroing into the atomic
+pass costs a kernel change in `trainer/csrc/intop.cu` for 2% of the step.
+
+Conclusion recorded for the record: there is no 1.5x left locally from kernels or scheduling. The remaining
+levers reduce FLOPs instead -- GQA (fewer k/v heads), a shorter context, or fewer layers at equal parameter
+count -- and every one of those trades measured nats for speed, so they belong in the quality screens, not in
+a perf pass.
+
 ## Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)
 
 `bench/data_path.py` (new) measured the two local-speed items that were never priced.
