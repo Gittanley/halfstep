@@ -2059,7 +2059,35 @@ with 14 decades of curvature: 0.990 (lower is a tie at this step count), against
 signed log2 encoder for m and divergence for uint8 of sqrt(v). Two bugs were found building it: the
 initial v state must decode to ~0 (a zero code with span 1 decodes to 1.0 and swallows the first step),
 and m needs mantissa bits, not a pure log code, because its magnitude range inside a group is wide.
-Arms not yet run, so this is a priced option.
+The quadratic was misleading in the way that matters. On the real model's gradients, measured by
+`bench/opt8_fidelity.py` (one batch from the small rung, the true gradients held fixed, 30 steps),
+the first build tracked fp32 AdamW to rel L2 0.555 / cosine 0.844 and a delta norm 0.70x AdamW's:
+a 30% wrong update, where the quadratic said 0.999. Replacing both encoders with identity in the same
+code path gave rel 1.5e-07 / cosine 1.000000, so the algorithm matches torch exactly and the error was
+entirely the v encoder.
+
+Cause: v was stored in its own log2 domain, and real gradients contain exact zeros (embedding rows
+absent from the batch). A 64-wide group then spans ~30 decades, so each uint8 code carries ~24% error
+in v, 11% in sqrt(v). Group size changed nothing (rel 0.612 at 16, 32 and 128 alike) -- the limit is
+the range, not the granularity. Storing sqrt(v) halves that range, and the update consumes sqrt(v)
+anyway: rel L2 0.612 -> 0.018, cosine 0.809 -> 0.99983, delta norm 1.6714e+02 vs AdamW's 1.6729e+02.
+The fix is two lines in `trainer/opt8.py::step` (encode `v.sqrt()`, square after decode) and no bytes.
+
+| steps | rel L2 | cosine | Adam8 delta norm | AdamW delta norm |
+|---:|---:|---:|---:|---:|
+| 1 | 4.43e-03 | 0.999990 | 5.5726 | 5.5720 |
+| 3 | 1.05e-02 | 0.999945 | 16.718 | 16.714 |
+| 10 | 1.83e-02 | 0.999833 | 55.723 | 55.732 |
+| 30 | 2.27e-02 | 0.999742 | 167.14 | 167.29 |
+
+On the real reference step the optimizer costs what it did: 20 steps at `--int --act-ckpt --qat acts`
+measures 6,877 tok/s and 847 MiB, against AdamW's 10,373 tok/s and 1,010 MiB -- 163 MiB (16%) less
+VRAM for a 34% slower step. It stays a capacity lever, but it is no longer a correctness question.
+`tests/test_opt8.py::test_a_sparse_gradient_stream_is_tracked` pins the sparse case (rel < 0.10; the
+pre-fix encoder measures 2.06 with the square applied twice and 0.61 with it removed).
+
+Lesson recorded: an optimizer whose state is lossy must be judged on real gradients. The quadratic had
+no zeros, so a 61%-of-the-update error scored 0.999.
 
 ## combo retrain: dry run and export verified
 

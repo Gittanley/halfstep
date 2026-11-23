@@ -616,3 +616,9 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - Bug met: `torch.randn(..., generator=g)` with a CPU generator on device="cuda" raises `Expected a 'cuda' device type for generator but found 'cpu'` -> build the generator with `device="cuda"`.
 - ruff ARG004 on an autograd Function whose weight arg exists only to return its gradient: rename to `_w`; `apply()` is positional so nothing else changes.
 - T9.5 closed: dp4a attention forward priced 62.8 ms all-in vs SDPA 14.07 ms forward (4.5x slower). GEMMs are 18.2 of it; per-row int8 scales for q and P are 37.9. Do not write an attention kernel; attention stays SDPA.
+
+## Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)
+- bench/opt8_fidelity.py (real grads, fixed, 30 steps): first build rel L2 0.555 / cos 0.844, delta 0.70x AdamW. Identity encoders in the same path: 1.5e-07 / 1.000000 -> algorithm exact, encoder wrong.
+- Cause: v stored in its own log2 domain; exact-zero grads (absent embedding rows) make a group span 30 decades. Group 16/32/128 all gave 0.612 -> the limit is range, not granularity.
+- Fix (2 lines, no bytes): encode sqrt(v), square after decode. 0.612 -> 0.018, cos 0.99983, delta 167.14 vs 167.29. Reference step 6,877 tok/s / 847 MiB vs AdamW 10,373 / 1,010.
+- Lesson: a lossy optimizer state must be judged on real gradients. The quadratic has no zeros, so a 61% update error scored 0.999.

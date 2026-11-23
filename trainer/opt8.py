@@ -39,7 +39,13 @@ def dec_f8(code, s, n, group):
 
 
 def enc_log(t, group):
-    """One uint8 over the group's log2 range plus two fp32 per group. For v, which is positive."""
+    """One uint8 over the group's log2 range plus two fp32 per group. For sqrt(v), which is positive.
+
+    The sqrt domain is not cosmetic: the update consumes sqrt(v), and real gradients contain exact zeros
+    (embedding rows absent from the batch), which spread a group's log2 range over 30 decades and leave
+    ~12% error per code. Halving the range first measured rel L2 0.612 -> 0.018 against AdamW on the real
+    model's gradients (bench/opt8_fidelity.py).
+    """
     a, n = _flat(t.clamp_min(0.0), group)
     lg = torch.log2(a.clamp_min(1e-30))
     lo = lg.amin(dim=1, keepdim=True)
@@ -87,7 +93,7 @@ class Adam8(torch.optim.Optimizer):
                 t = st["t"]
                 n = p.numel()
                 m = dec_f8(*st["m"][:2], n, g).reshape(p.shape)
-                v = dec_log(*st["v"][:3], n, g).reshape(p.shape)
+                v = dec_log(*st["v"][:3], n, g).reshape(p.shape).square()
                 gr = p.grad
                 m.mul_(b1).add_(gr, alpha=1 - b1)
                 v.mul_(b2).addcmul_(gr, gr, value=1 - b2)
@@ -96,7 +102,7 @@ class Adam8(torch.optim.Optimizer):
                 denom = (v / (1 - b2**t)).sqrt().add_(pg["eps"])
                 p.addcdiv_(m, denom, value=-pg["lr"] / (1 - b1**t))
                 st["m"] = enc_f8(m.reshape(-1), g)
-                st["v"] = enc_log(v.reshape(-1), g)
+                st["v"] = enc_log(v.clamp_min(0.0).sqrt().reshape(-1), g)
         return loss
 
     def state_bytes(self):

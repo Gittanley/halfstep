@@ -1,6 +1,9 @@
-"""The 8-bit optimizer state has to survive curvature spanning decades, which is what the log2
-domain buys. A toy quadratic is enough: fp32 Adam's v spans 14 decades on it, and the sqrt-domain
-encoder measured a 1.032x error where the log2 encoder measures 1.0004x."""
+"""The 8-bit optimizer state has to survive curvature spanning decades, which is what a log domain buys.
+
+A toy quadratic is enough for the magnitudes: fp32 Adam's v spans 14 decades on it. Sparse gradients are
+the harder case and the one that caught a real bug: exact zeros (embedding rows absent from a batch)
+spread a group's log2 range over 30 decades, so v stored in its own domain lost 61% of the update.
+`test_a_sparse_gradient_stream_is_tracked` pins the sqrt-domain encoder that fixed it."""
 
 import torch
 
@@ -32,3 +35,22 @@ def test_the_state_is_two_bytes_per_parameter_against_eights():
     n = 4096
     assert o8.state_bytes() <= 2.2 * n
     assert o8.state_bytes() < 0.3 * 8 * n
+
+def test_a_sparse_gradient_stream_is_tracked():
+    """Half the entries sit at exactly zero, as an embedding's do. Storing v in its own log domain
+    measured rel L2 0.61 against AdamW here; storing sqrt(v) measures 0.02."""
+    g = torch.Generator().manual_seed(0)
+    grad = torch.randn(4096, generator=g) * torch.logspace(-6, 0, 4096)
+    grad[torch.randperm(4096, generator=g)[:2048]] = 0.0
+    w0 = torch.zeros(4096)
+    deltas = []
+    for cls in (lambda p: torch.optim.AdamW(p, lr=1e-3, weight_decay=0.01),
+                lambda p: Adam8(p, lr=1e-3, weight_decay=0.01)):
+        w = torch.nn.Parameter(w0.clone())
+        o = cls([w])
+        for _ in range(20):
+            w.grad = grad.clone()
+            o.step()
+        deltas.append((w.detach() - w0).reshape(-1))
+    rel = float((deltas[1] - deltas[0]).norm() / deltas[0].norm())
+    assert rel < 0.10, rel

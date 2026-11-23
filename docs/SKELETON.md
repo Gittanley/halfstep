@@ -376,19 +376,19 @@ that needs the body.
     def __init__(self, d, ffn, n_experts, top_k=2, shared=True)  #:29  
     def forward(self, x)  #:38  Returns (out, aux). aux is the Switch-style load-balance term, 1.0 when routing is uniform.
 
-# trainer/opt8.py (108 lines) -- trainer/opt8.py -- Adam with both moments stored in 8 bits per element.
+# trainer/opt8.py (114 lines) -- trainer/opt8.py -- Adam with both moments stored in 8 bits per element.
   F8 = ...  #:18
   F8_MAX = ...  #:19
   def _flat(t, group)  #:22  
   def enc_f8(t, group)  #:30  One fp8 code plus one fp32 scale per group. For m, whose small entries must survive.
   def dec_f8(code, s, n, group)  #:37  
-  def enc_log(t, group)  #:41  One uint8 over the group's log2 range plus two fp32 per group. For v, which is positive.
-  def dec_log(code, lo, span, n, group)  #:51  
-  class Adam8(torch.optim.Optimizer)  #:56  AdamW whose moments are 8-bit codes; the parameters themselves stay fp32.
-    def __init__(self, params, lr=1e-3, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01, group=64)  #:59  
-    def _state(self, p)  #:63  
-    @torch.no_grad() def step(self, closure=None)  #:77  
-    def state_bytes(self)  #:102  Bytes of optimizer state actually held, against fp32 Adam's 8 per parameter.
+  def enc_log(t, group)  #:41  One uint8 over the group's log2 range plus two fp32 per group. For sqrt(v), which is positive.
+  def dec_log(code, lo, span, n, group)  #:57  
+  class Adam8(torch.optim.Optimizer)  #:62  AdamW whose moments are 8-bit codes; the parameters themselves stay fp32.
+    def __init__(self, params, lr=1e-3, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01, group=64)  #:65  
+    def _state(self, p)  #:69  
+    @torch.no_grad() def step(self, closure=None)  #:83  
+    def state_bytes(self)  #:108  Bytes of optimizer state actually held, against fp32 Adam's 8 per parameter.
 
 # trainer/q158.py (159 lines) -- trainer/q158.py -- ternary (BitNet b1.58) 2-bit codec.
   CODES_PER_BYTE = ...  #:15
@@ -870,6 +870,17 @@ that needs the body.
   def one(rung, shard_dir, steps, seed, tail=50, device="cuda", eval_batches=None)  #:34  
   def summarise(rows, tail)  #:52  
   def main(argv=None)  #:62  
+
+# bench/opt8_fidelity.py (95 lines)
+  def _grads(rung="small", dev="cuda")  #:27  
+  def _run(ws, gs, opt_name, steps, lr)  #:43  
+  class _Holder  #:53  
+    def __init__(self, params)  #:56  
+    def parameters(self)  #:59  
+  class _Cfg  #:63  
+    def __init__(self, opt, lr)  #:64  
+  def report(ws, gs, steps, lr=1.5e-3)  #:70  
+  def main(argv=None)  #:80  
 
 # bench/pack_price.py (81 lines)
   ART = ...  #:19
@@ -1413,10 +1424,11 @@ that needs the body.
   def dataclasses_replace(cfg, **kw)  #:26  
   def test_mtp_block_gets_gradient_and_does_not_leak_across_forwards()  #:32  
 
-# tests/test_opt8.py (34 lines)
-  def _run(seed=0, steps=20)  #:10  
-  def test_eight_bit_moments_track_fp32_adam_on_curvature_spanning_fourteen_decades()  #:25  
-  def test_the_state_is_two_bytes_per_parameter_against_eights()  #:30  
+# tests/test_opt8.py (56 lines)
+  def _run(seed=0, steps=20)  #:13  
+  def test_eight_bit_moments_track_fp32_adam_on_curvature_spanning_fourteen_decades()  #:28  
+  def test_the_state_is_two_bytes_per_parameter_against_eights()  #:33  
+  def test_a_sparse_gradient_stream_is_tracked()  #:39  
 
 # tests/test_pack.py (130 lines)
   ROOT = ...  #:14
