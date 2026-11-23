@@ -104,8 +104,8 @@ def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]]
 JOBS: dict[str, Job] = {
     "t15.6-ref": Job(
         name="t15.6-ref",
-        what="the boundary-aware STE surrogate (a=0.5, -0.0637 nats at micro) at the rung that ships: "
-        "wt2 reference, 3 epochs, 3 paired seeds (T15.6)",
+        what="the boundary STE surrogate and the grad rule, alone and combined (-28.9% steps at micro), "
+        "at the rung that ships: wt2 reference, 3 epochs, 3 seeds, 4 arms (T15.6b/d)",
         stages=[
             [
                 "python",
@@ -116,6 +116,7 @@ JOBS: dict[str, Job] = {
                 "reference",
                 "--rules",
                 "adam",
+                "grad",
                 "--boundary",
                 "0.5",
                 "--seeds",
@@ -128,9 +129,10 @@ JOBS: dict[str, Job] = {
         ],
         tokens_per_seed=8.2e6,
         rate=18400.0,
-        gate="promote at <= -0.05 nats paired vs adam (reference gate ~0.05)",
-        next_pass="train the shipping candidate with boundary=0.5 and confirm the artifact scores better on "
-        "the 512-batch protocol before any export change",
+        gate="promote the combination at <= -0.05 nats paired vs adam, and it must beat both single arms; "
+        "a tie with grad alone retires the boundary surrogate at scale",
+        next_pass="train the shipping candidate with the winning combination and confirm the artifact scores "
+        "better on the 512-batch protocol before any export change",
         next_fail="record it, close T15.6 at the reference rung, keep flat STE",
         block=_paired_gate(0.05, "adam"),
     ),

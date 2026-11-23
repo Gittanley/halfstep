@@ -1055,7 +1055,7 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (124 lines)
+# bench/rule_screen.py (125 lines)
   RUNGS = ...  #:27
   RULES = ...  #:28
   def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None)  #:31  
@@ -1696,7 +1696,7 @@ that needs the body.
   def commits(limit=200)  #:16  
   def main()  #:32  
 
-# tools/jobs.py (724 lines)
+# tools/jobs.py (726 lines)
   LOG_DIR = ...  #:34
   RUNLOG = ...  #:35
   PAIRED = ...  #:37
@@ -1708,20 +1708,20 @@ that needs the body.
     def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:64  
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:81  
   def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:89  
-  def _cuda() -> bool  #:485  
-  def _cuda_name() -> str  #:491  
-  def _lock_state() -> str  #:497  
-  def _size(path: pathlib.Path) -> int  #:508  
-  def _mem() -> tuple[int, int]  #:514  
-  def _stamp() -> str  #:520  
-  def _parse(text: str) -> dict[str, Any]  #:524  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:534  
-  def cmd_list() -> int  #:546  
-  def cmd_doctor() -> int  #:554  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:584  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:653  
-  def cmd_next() -> int  #:686  
-  def main(argv: list[str] | None = None) -> int  #:701  
+  def _cuda() -> bool  #:487  
+  def _cuda_name() -> str  #:493  
+  def _lock_state() -> str  #:499  
+  def _size(path: pathlib.Path) -> int  #:510  
+  def _mem() -> tuple[int, int]  #:516  
+  def _stamp() -> str  #:522  
+  def _parse(text: str) -> dict[str, Any]  #:526  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:536  
+  def cmd_list() -> int  #:548  
+  def cmd_doctor() -> int  #:556  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:586  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:655  
+  def cmd_next() -> int  #:688  
+  def main(argv: list[str] | None = None) -> int  #:703  
 
 # tools/kaggle_drive.py (243 lines)
   ROOT = ...  #:23

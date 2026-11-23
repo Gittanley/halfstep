@@ -86,18 +86,19 @@ def main():
     eval_batches = heldout_batches(args.val, 32, rung.train.batch_size, rung.model.ctx)
 
     res = {}
-    arms = [(r, None) for r in args.rules]
-    arms += [("adam_bnd%g" % a, (a, args.boundary_s)) for a in args.boundary]
-    for rule, boundary in arms:
-        res[rule] = [
-            run(RUNGS[args.rung], s, args.steps, "adam" if boundary else rule, args.train, eval_batches, dev,
-                boundary=boundary)
+    # `--boundary` adds one arm per (rule, amplitude) rather than replacing the plain arm: the controls
+    # have to come from the same run to stay paired.
+    arms = [(r, None, r) for r in args.rules]
+    arms += [(f"{r}_bnd{a:g}", (a, args.boundary_s), r) for a in args.boundary for r in args.rules]
+    for label, boundary, rule in arms:
+        res[label] = [
+            run(RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev, boundary=boundary)
             for s in range(args.seeds)
         ]
-        vals = [r["val"] for r in res[rule]]
+        vals = [r["val"] for r in res[label]]
         print(
-            "%-5s val %.4f (mean of %d) %.0f s/arm"
-            % (rule, np.mean(vals), len(vals), np.mean([r["sec"] for r in res[rule]]))
+            "%-13s val %.4f (mean of %d) %.0f s/arm"
+            % (label, np.mean(vals), len(vals), np.mean([r["sec"] for r in res[label]]))
         )
 
     base = res.get("adam", [])
@@ -108,7 +109,7 @@ def main():
     print("control final train loss %.4f" % target)
     for rule, runs in res.items():
         st = [steps_to(r["curve"], target) for r in runs]
-        line = "%-9s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
+        line = "%-13s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
         if base and rule != "adam":
             d, sd, se = paired([r["val"] for r in base], [r["val"] for r in runs])
             line += " | paired vs adam: mean %+.4f sd %.4f se %.4f" % (d.mean(), sd, se)

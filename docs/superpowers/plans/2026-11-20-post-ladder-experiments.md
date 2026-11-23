@@ -1372,6 +1372,14 @@ rather than treating every element alike.
 - T15.6a (next, if wanted): width sweep `s` in {0.15, 0.25, 0.5} at a=0.5, 2 extra arms, ~7 min.
 - T15.6b (the rung test, registered as job `t15.6-ref`): wt2 reference, 3 epochs, 3 paired seeds, ~96 min.
   Gate <= -0.05 nats. Only this can justify training a shipping candidate with `boundary=0.5`.
+- **T15.6c Result, the combination (measured, 16 min):** `grad` and `boundary=0.5` stack almost additively.
+  One invocation, same seeds, one control: adam 5.4050 / 634 steps | grad 5.3169 / 518 (-0.0881) | boundary
+  5.3439 / 536 (-0.0612) | **both 5.2662 / 451 = -28.9% steps, paired -0.1389 se 0.0103**. Sum of parts
+  -0.1493, so 93% kept. Per-step cost +17%, so the honest wall-clock claim is **1.20x**, not 1.41x.
+- T15.6d (registered as job `t15.6-ref`, extended to four arms): the reference-rung test now compares adam,
+  grad, boundary, and the combination in one run -- 4 arms x 3 seeds at 8.2M tokens, **~2 h**. Gate: the
+  combination must beat both single arms and beat adam by <= -0.05 nats; a tie between combo and `grad`
+  alone means the boundary surrogate is redundant at scale and only `grad` ships.
 
 - **T15.1a instrumentation (build, no GPU):** log flip rate every 25 steps instead of once per arm:
   `bench/qat_screen.py` already computes `code_change_rate` from `code_snapshot`; add a windowed list to the

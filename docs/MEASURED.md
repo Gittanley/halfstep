@@ -2553,6 +2553,32 @@ Head block, reference shapes: the tied head's three matmuls are 39% of the step'
 1,026 ms step (3.9%)** - they are the only big GEMMs and run at GEMM speed. A 42.7x MAC cut there is worth
 at most 3.8% of step time, which fails the page-head arm's own gate before it is launched.
 
+## The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)
+
+The boundary STE surrogate changes the gradient that reaches the master; the T14.3 `grad` rule changes the
+step taken from the moments. They were measured separately, so this run puts all four arms in one
+invocation -- same seeds, same data order, one control -- on wt2 micro, 700 steps, 3 seeds, AdamW base:
+
+| arm | val | steps-to-target | paired vs adam | per-seed deltas |
+|---|---:|---:|---|---|
+| adam | 5.4050 | 634 | - | - |
+| grad | 5.3169 | 518 (-18.3%) | -0.0881, se 0.0079 | -0.0927, -0.0989, -0.0727 |
+| boundary a=0.5 | 5.3439 | 536 (-15.5%) | -0.0612, se 0.0117 | -0.0668, -0.0781, -0.0386 |
+| **grad + boundary** | **5.2662** | **451 (-28.9%)** | **-0.1389, se 0.0103** | -0.1495, -0.1488, -0.1182 |
+
+Additivity: the two single-arm deltas sum to -0.1493 against a measured -0.1389, so the combination keeps
+**93% of the sum** -- they act on different parts of the update, as the mechanism predicted, with a small
+overlap. All three seeds improved on both arms, so this is not one lucky seed.
+
+Cost of the combination: 77 s per arm against 66 s for plain AdamW (**+17% per step**, the boundary
+multiplier adds an `exp` per linear and the `grad` rule an extra term in the normaliser). Steps to reach the
+control's target loss: 634 x 66 s = 41,844 s-min against 451 x 77 s = 34,727, so the wall-clock saving is
+**1.20x**, not the 1.41x that the step count alone suggests. Quote 1.20x.
+
+Not established: the reference rung, and whether either arm's amplitude is still optimal once combined (the
+two effects could share a saturating term at larger scale). Everything here is training-time only; the
+8.86 MiB artifact and its 1.5050 nats are untouched.
+
 ## The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)
 
 Flat straight-through gives a weight sitting at a switching threshold the same gradient as one deep inside
