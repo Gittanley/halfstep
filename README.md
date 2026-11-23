@@ -4,7 +4,8 @@
 and a numeric gate.
 
 Measured results for the integer training stack (rates, VRAM, compression, quality
-screens, and what is still open) are collected in [docs/MEASURED.md](docs/MEASURED.md).
+screens, and what is still open) are collected in [docs/PAPER.md (the write-up)
+docs/MEASURED.md](docs/MEASURED.md).
 
 Ten standalone programs that answer: **how much arithmetic per second can this
 GPU do?** Five tiers measure floating point, five measure integer. Each tier
