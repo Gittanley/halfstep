@@ -2110,6 +2110,20 @@ so `T x T` work per head is unchanged, and only the k/v projection and its bandw
 of the step, which is what the n_kv=2 row shows. GQA is therefore a **parameter** lever (-3.7M at n_kv=2,
 -12.5%) with unmeasured quality, not a speed lever.
 
+GQA also lowers peak VRAM, by less than the parameter count implies:
+
+| n_kv | params | peak MiB, batch 8 | peak MiB, batch 32 |
+|---:|---:|---:|---:|
+| 8 | 29,639,680 | 1,820 | 2,249 |
+| 4 | 27,542,528 | 1,790 | 2,221 |
+| 2 | 26,493,952 | **1,745** | **2,207** |
+| 1 | 25,969,664 | 1,722 | 2,201 |
+
+n_kv=2 is -75 MiB at batch 8 and -42 MiB at batch 32 (reference rung, int path, 5 steps, AdamW fp32
+state). Weights + gradients + Adam m/v for 3.7M fewer parameters is 59 MiB on paper, so the measured
+75 MiB also carries the smaller k/v projection activations. It is a real saving and still 12x too
+small to move the 4 GB batch wall.
+
 **bf16 / fp16 attention - slower.**
 
 | attention dtype | ms/step | tok/s |
