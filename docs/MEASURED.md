@@ -2608,9 +2608,12 @@ norm ratio) is required before the rule can be credited with more than a schedul
 
 Two controls on the T14.3 winner, both 700 steps, 3 paired seeds, same protocol as the screen.
 
-1. **Update-norm-matched learning rate.** On the dump, the `grad` rule's update RMS is 1.078x Adam's
-   (mean absolute ratio 1.080). AdamW at 1.08x LR scores val **5.4193**, i.e. +0.0087 versus plain AdamW
-   (5.4106) -- a bigger step is slightly worse here, so the rule's -0.0885 cannot be a schedule change.
+1. **Update-norm-matched learning rate.** The ratio was estimated two ways. On the dump, the `grad`
+   rule's update RMS is 1.078x Adam's (mean absolute ratio 1.080). Measured on the training trajectory
+   itself (mean per-step |dw| over the last 100 of 200 steps, both rules trained), it is **1.152x**. AdamW
+   at 1.08x scores val **5.4193** and at 1.152x **5.4143**, against plain AdamW 5.4106 -- a larger step is
+   slightly worse both times, so the rule's -0.0885 (and -0.092 against the better-matched control) is not
+   a step-size or schedule effect.
 2. **Coefficient sweep** of `c` in `(mh + c g) / sqrt(vh + (g/b)^2)`, b fixed at 4.2017:
 
 | c | val (3 seeds) |
