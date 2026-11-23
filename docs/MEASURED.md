@@ -2579,3 +2579,27 @@ searched *modification* is worth training with. It does not show that any modifi
 that needs a paired arm, and an offline fit cannot stand in for one. Next candidates, each scored by the
 T14.3 gate (>=30% fewer steps to a fixed loss, 3 paired seeds, wt2 micro): gradient-augmented normaliser,
 clipped normaliser, exponent on the trust ratio, per-element momentum/gradient mix.
+
+## Four searched update rules, trained with (T14.3 screen, 2026-11-23)
+
+`bench/rule_screen.py`, micro rung, ternary QAT (acts token), WikiText-2, 700 steps, 3 paired seeds, same
+data order per seed. Control is AdamW through the same `RuleAdamW` class, which reproduces
+`torch.optim.AdamW` to 1.19e-07 -- so a difference is the rule, not the plumbing. 66-69 s per arm,
+18 min total.
+
+| rule | update | val (3 seeds) | paired diff vs adam (se) | steps to control's final loss |
+|---|---|---:|---:|---:|
+| adam | `mh / sqrt(vh)` | 5.4106 | - | 635 |
+| grad | `(mh + 0.1119 g) / sqrt(vh + (g/4.2017)^2)` | **5.3221** | **-0.0885 (0.0114)** | **521 (-18.0%)** |
+| clip | `clamp(mh / sqrt(vh), -1, 1)` | 5.4101 | -0.0005 (0.0047) | 634 |
+| tag | `sign(u) * abs(u)^0.75` | 5.4468 | +0.0362 (0.0025) | never |
+| mix | `0.5 mh/sqrt(vh) + 0.5 sign(g)` | 5.8539 | +0.4433 (0.0074) | never |
+
+The PySR form is the only rule that helps: 18% fewer steps and 7.8 standard errors of held-out loss. It
+does not clear the 30% gate, so no reference run follows yet. Clipping the normalised update is exactly
+null, the fractional power costs, and mixing in the raw gradient sign costs a lot -- the gain is
+specifically the gradient term inside the normaliser, not a broader smoothing or sharpening.
+
+Open question before any further arm: the `grad` rule's update has a larger magnitude than Adam's, so part
+of the gain may be a higher effective learning rate. An LR-matched control (AdamW at the measured update-
+norm ratio) is required before the rule can be credited with more than a schedule change.

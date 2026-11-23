@@ -1,0 +1,102 @@
+"""Train with each candidate update rule and compare final held-out loss and steps-to-target.
+
+An offline fit cannot price a step, so every rule here is trained with, at equal steps, equal data order
+and paired seeds. The primary read is steps to reach the control's final training loss, because the T14.3
+gate is stated in steps; the held-out loss at equal steps is the secondary read and decides ties.
+
+    python -m bench.rule_screen --rung micro --steps 700 --seeds 3 --train data/shards_wt2
+"""
+
+import argparse
+import json
+import pathlib
+import time
+
+import numpy as np
+import torch
+
+from bench.qat_screen import paired
+from trainer.configs import LADDER
+from trainer.data import Shards
+from trainer.eval import eval_loss, heldout_batches
+from trainer.loop import TrainCfg, lr_at, train_step
+from trainer.model import TinyLM
+from trainer.qat import apply_qat
+from trainer.steopt import RuleAdamW
+
+RUNGS = {r.name: r for r in LADDER}
+RULES = ["adam", "grad", "clip", "tag", "mix"]
+
+
+def run(rung, seed, steps, rule, train_dir, eval_batches, device):
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    model = TinyLM(rung.model).to(device)
+    apply_qat(model, acts="token")  # ternary weights, int8 acts: the rule acts on STE gradients
+    cfg = rung.train
+    cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps})
+    opt = RuleAdamW([p for p in model.parameters() if p.requires_grad], rule=rule, lr=cfg.lr, betas=(0.9, 0.95))
+    shards = Shards(train_dir)
+    gen = np.random.default_rng(seed)
+    curve, t0 = [], time.perf_counter()
+    for step in range(steps):
+        for g in opt.param_groups:
+            g["lr"] = lr_at(step, cfg)
+        x, y = shards.batch(cfg.batch_size, cfg.seq_len, gen)
+        out = train_step(model, opt, (torch.from_numpy(x), torch.from_numpy(y)), cfg)
+        curve.append(out["loss"])
+    dt = time.perf_counter() - t0
+    return {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}
+
+
+def steps_to(curve, target):
+    """First step whose 25-step mean reaches `target`; the full length when it never does."""
+    c = np.convolve(np.asarray(curve), np.ones(25) / 25, mode="valid")
+    hit = np.nonzero(c <= target)[0]
+    return int(hit[0]) if len(hit) else len(curve)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
+    ap.add_argument("--rules", nargs="+", default=RULES, choices=RULES)
+    ap.add_argument("--steps", type=int, default=700)
+    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--train", default="data/shards_wt2")
+    ap.add_argument("--val", default="data/shards_wt2_valid")
+    ap.add_argument("--out", default="logs/rule_screen.json")
+    args = ap.parse_args()
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    rung = RUNGS[args.rung]
+    eval_batches = heldout_batches(args.val, 32, rung.train.batch_size, rung.model.ctx)
+
+    res = {}
+    for rule in args.rules:
+        res[rule] = [
+            run(RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev) for s in range(args.seeds)
+        ]
+        vals = [r["val"] for r in res[rule]]
+        print(
+            "%-5s val %.4f (mean of %d) %.0f s/arm"
+            % (rule, np.mean(vals), len(vals), np.mean([r["sec"] for r in res[rule]]))
+        )
+
+    base = res.get("adam", [])
+    target = float(np.mean([np.mean(r["curve"][-50:]) for r in base])) if base else float("inf")
+    print("control final train loss %.4f" % target)
+    for rule in args.rules:
+        st = [steps_to(r["curve"], target) for r in res[rule]]
+        line = "%-5s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
+        if base and rule != "adam":
+            d, sd, se = paired([r["val"] for r in base], [r["val"] for r in res[rule]])
+            line += " | paired val diff %+.4f (se %.4f)" % (d.mean(), se)
+        print(line)
+    pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(args.out).write_text(
+        json.dumps({"rung": args.rung, "steps": args.steps, "target": target, "runs": res}, indent=1), encoding="utf-8"
+    )
+    print("wrote %s" % args.out)
+
+
+if __name__ == "__main__":
+    main()

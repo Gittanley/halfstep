@@ -1199,6 +1199,12 @@ normalise, sqrt, powers, min/max).
   see the rule; what is unmeasured is whether any modification trains faster. Next: screen four
   candidates (gradient-augmented normaliser, clipped normaliser, trust-ratio exponent, momentum/gradient
   mix) at ~1.5 min per seed, 3 paired seeds per candidate = **~20 min GPU plus build**.
+- Screen result (2026-11-23, 700 steps, 3 paired seeds): only the gradient-augmented normaliser helps,
+  **val 5.3221 vs 5.4106 paired -0.0885 (se 0.0114), 521 vs 635 steps = -18.0%**; clip is null; the
+  fractional power and the sign mixture cost. **Gate not cleared (18% < 30%)**, so no reference arm.
+  Required before crediting the rule: an update-norm-matched LR control, because the win may be a
+  larger effective step. Then, if it survives, tune the coefficient `c` in `(mh + c g)` (3-4 arms,
+  ~14 min).
 
 ### T14.4 Softmax / normalisation: CLOSED by measurement (2026-11-23)
 

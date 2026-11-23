@@ -315,22 +315,23 @@ that needs the body.
   def pack_all(w)  #:215  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
   def int_linear(x, w, dw_int=False, packed=None)  #:221  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
-# trainer/loop.py (278 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
-  @dataclass class TrainCfg  #:30  
-  def lr_at(step, cfg: TrainCfg) -> float  #:46  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
-  def newton_schulz5(g, steps=5)  #:55  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
-  class Muon(torch.optim.Optimizer)  #:73  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
-    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999))  #:80  
-    @torch.no_grad() def step(self)  #:84  
-  class Lion(torch.optim.Optimizer)  #:109  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
-    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:112  
-    @torch.no_grad() def step(self)  #:116  
-  def make_optimizer(model, cfg: TrainCfg)  #:132  
-  def _amp_context(cfg: TrainCfg, dev)  #:153  Autocast context for mixed precision.
-  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:168  One optimiser step with optional micro-batch accumulation.
-  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:208  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
-  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:223  
-  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:235  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
+# trainer/loop.py (280 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
+  @dataclass class TrainCfg  #:31  
+  def lr_at(step, cfg: TrainCfg) -> float  #:47  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
+  def newton_schulz5(g, steps=5)  #:56  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
+  class Muon(torch.optim.Optimizer)  #:74  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
+    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999))  #:81  
+    @torch.no_grad() def step(self)  #:85  
+  class Lion(torch.optim.Optimizer)  #:110  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
+    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:113  
+    @torch.no_grad() def step(self)  #:117  
+  _OPTS = ...  #:135
+  def make_optimizer(model, cfg: TrainCfg)  #:144  
+  def _amp_context(cfg: TrainCfg, dev)  #:155  Autocast context for mixed precision.
+  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:170  One optimiser step with optional micro-batch accumulation.
+  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:210  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
+  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:225  
+  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:237  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
 # trainer/loss.py (169 lines) -- Cross entropy without the logit tensor.
   CHUNK = ...  #:20
@@ -479,6 +480,17 @@ that needs the body.
     def state(self)  #:101  
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
+
+# trainer/steopt.py (73 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
+  def _grad(g, mh, vh): # the PySR form: gradient inside both the numerator and the denominator  #:16  
+  def _clip(_g, mh, vh)  #:20  
+  def _tag(_g, mh, vh): # fractional power on the trust ratio keeps its sign, compresses its spread  #:24  
+  def _mix(g, mh, vh)  #:29  
+  def _adam(_g, mh, vh)  #:33  
+  RULES = ...  #:37
+  class RuleAdamW(torch.optim.Optimizer)  #:40  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
+    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1)  #:43  
+    @torch.no_grad() def step(self, closure=None)  #:50  
 
 # trainer/train.py (344 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
@@ -1041,6 +1053,13 @@ that needs the body.
   def static_scales(model, batches, device)  #:45  
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
+
+# bench/rule_screen.py (102 lines)
+  RUNGS = ...  #:27
+  RULES = ...  #:28
+  def run(rung, seed, steps, rule, train_dir, eval_batches, device)  #:31  
+  def steps_to(curve, target)  #:52  
+  def main()  #:59  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  

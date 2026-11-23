@@ -24,6 +24,7 @@ import torch
 
 from trainer.opt8 import Adam8
 from trainer.sources import as_source  # batch sampling lives with the data, not the loop
+from trainer.steopt import RuleAdamW
 
 
 @dataclass
@@ -39,7 +40,7 @@ class TrainCfg:
     accum: int = 1
     seed: int = 0
     device: str = "cpu"
-    opt: str = "adamw"  # adamw | adamw_fused | lion | sgd | opt8
+    opt: str = "adamw"  # adamw | adamw_fused | lion | sgd | opt8 | rule_<name> (trainer/steopt.py)
     amp: str = "none"  # none | fp16: autocast matmuls. fp16 only, see _amp_context
 
 
@@ -129,25 +130,26 @@ class Lion(torch.optim.Optimizer):
                 p.add_(update, alpha=-g["lr"])
 
 
+# shortcut: Adam8's state does not round-trip through load_ckpt, screening only,
+# upgrade with an encode/decode pair in save_ckpt if an opt8 run ever needs resume
+_OPTS = {
+    "muon": lambda g, c: Muon(g, lr=c.lr),
+    "adamw_fused": lambda g, c: torch.optim.AdamW(g, lr=c.lr, fused=True),
+    "lion": lambda g, c: Lion(g, lr=c.lr),
+    "sgd": lambda g, c: torch.optim.SGD(g, lr=c.lr, momentum=0.9, nesterov=True),
+    "opt8": lambda g, c: Adam8(g, lr=c.lr),
+}
+
+
 def make_optimizer(model, cfg: TrainCfg):
     decay, no_decay = [], []
     for p in model.parameters():
         (decay if p.dim() >= 2 else no_decay).append(p)
     groups = [{"params": decay, "weight_decay": cfg.weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
-    if cfg.opt == "muon":
-        return Muon(groups, lr=cfg.lr)
-    if cfg.opt == "adamw_fused":
-        return torch.optim.AdamW(groups, lr=cfg.lr, fused=True)
-    if cfg.opt == "lion":
-        return Lion(groups, lr=cfg.lr)
-    if cfg.opt == "sgd":
-        return torch.optim.SGD(groups, lr=cfg.lr, momentum=0.9, nesterov=True)
-    if cfg.opt == "opt8":
-        # shortcut: Adam8's state does not round-trip through load_ckpt, screening only,
-        # upgrade with an encode/decode pair in save_ckpt if an opt8 run ever needs resume
-
-        return Adam8(groups, lr=cfg.lr)
-    return torch.optim.AdamW(groups, lr=cfg.lr)
+    if cfg.opt.startswith("rule_"):
+        return RuleAdamW(groups, rule=cfg.opt.removeprefix("rule_"), lr=cfg.lr)
+    make = _OPTS.get(cfg.opt)
+    return make(groups, cfg) if make else torch.optim.AdamW(groups, lr=cfg.lr)
 
 
 def _amp_context(cfg: TrainCfg, dev):
