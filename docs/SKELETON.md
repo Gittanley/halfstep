@@ -859,12 +859,12 @@ that needs the body.
   def _fmt(v)  #:1040  
   def main(argv=None) -> None  #:1048  
 
-# bench/method_screen.py (195 lines)
+# bench/method_screen.py (203 lines)
   RUNGS = ...  #:22
   ARMS = ...  #:23
-  RELATIVE = ...  #:100
-  def resolve(arm, cfg)  #:139  
-  def main()  #:146  
+  RELATIVE = ...  #:108
+  def resolve(arm, cfg)  #:147  
+  def main()  #:154  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18

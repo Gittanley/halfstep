@@ -94,6 +94,14 @@ ARMS = {
     "int_b8": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "_steps": 1400},
     # one more doubling of updates at the same token budget (2800 x 4 x 256): where does it stop paying?
     "int_b4": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 4, "_steps": 2800},
+    # GQA at reference scale, 15M tokens at batch 8 x 512 (3,662 steps) against a matched base.
+    # It is a parameter lever, not a speed one (+75 MiB less VRAM at batch 8, step time unchanged),
+    # so the only open question is what the -3.7M parameters (-12.5%) cost in nats.
+    "int_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "_steps": 3662},
+    "gqa2_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "n_kv": 2,
+                 "_steps": 3662},
+    "gqa4_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "n_kv": 4,
+                 "_steps": 3662},
 }
 
 

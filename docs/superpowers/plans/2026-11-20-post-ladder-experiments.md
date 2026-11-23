@@ -812,10 +812,26 @@ Both are quality decisions, not performance ones, and both are already priced.
 
 GQA at `n_kv=2` buys **-3.7M parameters (-12.5%)** for nats that were never measured: the step time
 does not move (1,031.9 ms against 1,047.2), because every query head still multiplies its own k and v.
-One arm settles it: reference rung, int path, batch 8 x 512, 15M tokens = 3,662 steps, about
-**19 min per seed**, 3 paired seeds against base. Gate: promote only at >= 0.02 nats paired, and note
-that GQA also changes the artifact (a smaller embedding-triple is not implied; the saving is inside the
-blocks), so it would need its own `save_compressed` measurement.
+### T12.6 GQA at reference scale, 3 seeds (priced 2026-11-23, arms built, NOT started)
+
+Measured already, so only quality is open: n_kv=2 keeps params at 26,493,952 (-12.5%), leaves the step
+time where it was (1,031.9 ms against 1,047.2) and lowers peak VRAM by 75 MiB at batch 8 (1,820 -> 1,745).
+
+Arms are registered in `bench/method_screen.py`: `int_15m` (base), `gqa2_15m`, `gqa4_15m`, all at
+reference rung, int path, batch 8 x 512, `_steps` 3,662 = 15M tokens. Cost: 15M / 15,385 tok/s =
+**975 s = 16.3 min per arm per seed**; three paired seeds against `int_15m` is **~50 min of GPU**
+(more if `gqa4_15m` is included, 16.3 min per seed).
+
+```
+python -u -m bench.method_screen --rung reference --arms int_15m gqa2_15m --seeds 1 2 3 --steps 3662
+```
+
+Gate: promote only at **>= 0.02 nats paired** and never on one seed. On a null, record the number and
+close the item - GQA then stays a flag that is off.
+
+If it wins, the artifact needs its own measurement: GQA shrinks the blocks, not the embedding, so the
+saving shows up in the block half of the file (5.05 MB of the 7.81 MB) and `save_compressed` has to be
+re-run and scored on the 512-batch protocol before any claim about bytes.
 
 The combo retrain (`layers 4, depth 8, share_attn`) is the only run that changes what ships:
 13,902,848 params, 5.83 MiB at emb8, measured **+0.0191 nats** at reference scale, about 3.1 h on Kaggle

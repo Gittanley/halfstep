@@ -203,6 +203,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (839 lines, 53.3 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (855 lines, 54.1 KB)
   (history; outline omitted - grep the file if you need it)
 
