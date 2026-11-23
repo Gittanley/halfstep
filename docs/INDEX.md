@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (665 lines, 67.9 KB)
+## NOTES.md (674 lines, 68.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2385 lines, 138.0 KB)
+## docs/MEASURED.md (2413 lines, 139.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -171,6 +171,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   dp4a inside the chunked head (T9.2, 2026-11-23)  #:2307
   A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2328
   One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2351
+  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2387
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

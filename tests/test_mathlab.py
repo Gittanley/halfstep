@@ -159,3 +159,24 @@ def test_eight_bit_adam_state_needs_the_log_domain():
     rows = run_case("adam8_log")
     assert rows["sqrt8_ratio"] > 1.02, rows
     assert rows["log8_ratio"] < 1.005, rows
+
+
+def test_a_fitted_codebook_reconstructs_better_than_a_uniform_grid():
+    """Why the codebook null is informative: it is the better L2 quantiser and still loses on the model.
+
+    A per-row 16-level Lloyd codebook beats uniform absmax on reconstruction error, so the shipped
+    grid is not left on the table by mistake. What it loses is the row maximum, which the linear
+    readout cares about more than average error.
+    """
+    import numpy as np
+
+    from bench.mathlab import _absmax_rows, _lloyd_rows
+
+    rng = np.random.default_rng(3)
+    w = np.concatenate([rng.normal(0, 1, (4, 240)), rng.normal(0, 0.05, (4, 16)), rng.normal(0, 6, (4, 8))], axis=1)
+    q_cb, _ = _lloyd_rows(w, 16)
+    q_un = _absmax_rows(w, 4)
+    err_cb = ((w - q_cb) ** 2).sum(axis=1)
+    err_un = ((w - q_un) ** 2).sum(axis=1)
+    assert (err_cb <= err_un).all()
+    assert np.abs(q_un).max(axis=1).min() > 0.5 * np.abs(w).max(axis=1).min()

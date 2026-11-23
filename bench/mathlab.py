@@ -49,6 +49,7 @@ CASES = (
     "real_bits2",
     "real_rank",
     "real_emb_bits",
+    "real_emb_cb",
     "adam8_log",
 )
 
@@ -1001,6 +1002,57 @@ def _case_adam8_log():
     return rows
 
 
+def _absmax_rows(w, bits=4):
+    top = 2 ** (bits - 1) - 1
+    step = np.abs(w).max(axis=1, keepdims=True) / top
+    step = np.maximum(step, 1e-30)
+    return np.clip(np.rint(w / step), -top, top) * step
+
+
+def _lloyd_rows(w, levels=16, iters=20):
+    """Per-row 1-D Lloyd-Max codebook: the optimal scalar quantiser at that bit width."""
+    lo, hi = w.min(axis=1, keepdims=True), w.max(axis=1, keepdims=True)
+    q = lo + (hi - lo) * (np.arange(levels)[None, :] + 0.5) / levels
+    for _ in range(iters):
+        edge = (q[:, 1:] + q[:, :-1]) / 2
+        idx = (w[:, :, None] > edge[:, None, :]).sum(axis=2).clip(0, levels - 1)
+        cnt = np.zeros_like(q)
+        tot = np.zeros_like(q)
+        np.add.at(cnt, (np.arange(w.shape[0])[:, None], idx), 1.0)
+        np.add.at(tot, (np.arange(w.shape[0])[:, None], idx), w)
+        q = np.where(cnt > 0, tot / np.maximum(cnt, 1.0), q)
+        q = np.sort(q, axis=1)
+    edge = (q[:, 1:] + q[:, :-1]) / 2
+    idx = (w[:, :, None] > edge[:, None, :]).sum(axis=2).clip(0, levels - 1)
+    return np.take_along_axis(q, idx, axis=1), q
+
+
+def _case_real_emb_cb():
+    """Is the shipped 4-bit low-row grid the best 4-bit grid? Uniform absmax vs a per-row 16-level codebook."""
+    p, idx = real()
+    with np.load(ART, allow_pickle=False) as z:
+        hi = z["meta_emb_hi"].astype(np.int64)
+    m = master_params()["emb"]
+    rows, d = m.shape
+    lo_rows = np.setdiff1d(np.arange(rows), hi)
+    rest = 5_086_719
+    base_lo = (rows - hi.size) * d * 4 / 8
+    out = {"case": "real_emb_cb", "rows_hi": str(hi.size)}
+    arms = {
+        "ship_absmax": (_absmax_rows(m[lo_rows], 4), 0),
+        "cb16_fp16lvl": (_lloyd_rows(m[lo_rows], 16)[0], (rows - hi.size) * 16 * 2),
+        "cb16_fp32lvl": (_lloyd_rows(m[lo_rows], 16)[0], (rows - hi.size) * 16 * 4),
+        "uniform8": (_absmax_rows(m[lo_rows], 8), (rows - hi.size) * d * 4 / 8),
+    }
+    for name, (e_lo, extra) in arms.items():
+        e = p["emb"].copy()
+        e[lo_rows] = e_lo
+        dce, _ = _real_dce({**p, "emb": e}, idx)
+        size = rest + base_lo + extra
+        out[name] = "dCE:%+.5f MiB:%.2f" % (dce, size / 2**20)
+    return out
+
+
 CASES_FN = {
     "fp32": lambda: _logit_case("fp32"),
     "int8": lambda: _logit_case("int8", acts="int8", weights="int8"),
@@ -1027,6 +1079,7 @@ CASES_FN = {
     "real_int8": _case_real_int8,
     "real_repair": _case_real_repair,
     "real_bits2": _case_real_bits2,
+    "real_emb_cb": _case_real_emb_cb,
     "real_rank": _case_real_rank,
     "real_emb_bits": _case_real_emb_bits,
     "adam8_log": _case_adam8_log,

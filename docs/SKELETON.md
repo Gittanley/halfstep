@@ -779,85 +779,88 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathlab.py (1059 lines)
+# bench/mathlab.py (1112 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
-  def init_params(seed=0)  #:56  
-  def _ln(x, g, b)  #:79  
-  def _gelu(x)  #:85  
-  def _q_acts(x, bits=8)  #:91  
-  def _ln_nogain(x, eps=1e-5)  #:98  
-  def _pow2_acts(x, bits=8)  #:105  
-  def _gelu_tanh(x)  #:114  
-  def _exp_poly(z, n=8)  #:119  
-  def _q_chan(x, bits=8)  #:124  
-  def _q_sr(x, bits=8, rng=None)  #:134  
-  def _asym_ternary(w)  #:146  
-  def _q_fp8(x, exp_bits=4, man_bits=3)  #:155  
-  def _deq_rows(x, bits=8)  #:165  
-  def _cast(x, kind)  #:171  
-  def _q_block(w, bits=4, group=32)  #:183  
-  def _ternary(w)  #:195  
-  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:202  
-  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:226  
-  def ce(logits, target, chunk=0)  #:267  
-  def hadamard(d)  #:284  
-  def _inputs(seed=0)  #:291  
-  def _logit_case(name, **kw)  #:298  
-  def _case_chunked()  #:316  
-  def _case_fold()  #:324  
-  def _attn_inputs()  #:350  
-  def _softmax_attn(q, k, v)  #:365  
-  def _favor_attn(q, k, v, m, seed=0)  #:373  
-  def _fake_attn(t, hd, seed=8)  #:400  
-  def _rel(got, ref)  #:407  
-  def _case_favor()  #:411  
-  def _case_attnin8()  #:437  
-  def _case_act_bits()  #:455  
-  def _case_w_bits()  #:465  
-  def _case_emb_block()  #:477  
-  def _case_resid()  #:506  
-  def _case_group_scale()  #:516  
-  def _case_act_chan()  #:535  
-  def _case_asym()  #:546  
-  def _case_ce_prec()  #:571  
-  def _case_rot_q()  #:584  
-  def _case_ef_sr()  #:608  
-  def _case_fp8_resid()  #:632  
-  def _case_approx()  #:647  
-  def _case_bfp()  #:657  
-  ART = ...  #:673
-  CKPT = ...  #:674
-  REAL = ...  #:675
-  _R = ...  #:676
-  def set_shapes(s)  #:679  
-  def _int_tab(z, bits, name)  #:685  
-  def artifact_params(path=ART)  #:699  
-  def master_params(path=CKPT)  #:731  
-  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:749  
-  def real()  #:754  
-  _REAL_KW = ...  #:765
-  def _real_loss(p, idx)  #:768  
-  def _real_dce(p, idx)  #:773  
-  def _ls_rows(w, bits=8, iters=3)  #:778  
-  def _tensor_rows(w, bits=8)  #:791  
-  def _levels(w, n)  #:798  
-  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:809  
-  def _case_real_head()  #:818  
-  def _case_real_int8()  #:844  
-  _BLK_KEYS = ...  #:857
-  def _flat(p)  #:860  
-  def _unflat(p, d)  #:868  
-  def _row_scale(p, s)  #:877  
-  def _case_real_repair()  #:882  
-  def _case_real_bits2()  #:915  
-  def _case_real_rank()  #:932  
-  def _case_real_emb_bits()  #:944  
-  def _case_adam8_log()  #:964  
-  CASES_FN = ...  #:1004
-  def run_case(name: str) -> dict  #:1036  
-  def _fmt(v)  #:1040  
-  def main(argv=None) -> None  #:1048  
+  def init_params(seed=0)  #:57  
+  def _ln(x, g, b)  #:80  
+  def _gelu(x)  #:86  
+  def _q_acts(x, bits=8)  #:92  
+  def _ln_nogain(x, eps=1e-5)  #:99  
+  def _pow2_acts(x, bits=8)  #:106  
+  def _gelu_tanh(x)  #:115  
+  def _exp_poly(z, n=8)  #:120  
+  def _q_chan(x, bits=8)  #:125  
+  def _q_sr(x, bits=8, rng=None)  #:135  
+  def _asym_ternary(w)  #:147  
+  def _q_fp8(x, exp_bits=4, man_bits=3)  #:156  
+  def _deq_rows(x, bits=8)  #:166  
+  def _cast(x, kind)  #:172  
+  def _q_block(w, bits=4, group=32)  #:184  
+  def _ternary(w)  #:196  
+  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:203  
+  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:227  
+  def ce(logits, target, chunk=0)  #:268  
+  def hadamard(d)  #:285  
+  def _inputs(seed=0)  #:292  
+  def _logit_case(name, **kw)  #:299  
+  def _case_chunked()  #:317  
+  def _case_fold()  #:325  
+  def _attn_inputs()  #:351  
+  def _softmax_attn(q, k, v)  #:366  
+  def _favor_attn(q, k, v, m, seed=0)  #:374  
+  def _fake_attn(t, hd, seed=8)  #:401  
+  def _rel(got, ref)  #:408  
+  def _case_favor()  #:412  
+  def _case_attnin8()  #:438  
+  def _case_act_bits()  #:456  
+  def _case_w_bits()  #:466  
+  def _case_emb_block()  #:478  
+  def _case_resid()  #:507  
+  def _case_group_scale()  #:517  
+  def _case_act_chan()  #:536  
+  def _case_asym()  #:547  
+  def _case_ce_prec()  #:572  
+  def _case_rot_q()  #:585  
+  def _case_ef_sr()  #:609  
+  def _case_fp8_resid()  #:633  
+  def _case_approx()  #:648  
+  def _case_bfp()  #:658  
+  ART = ...  #:674
+  CKPT = ...  #:675
+  REAL = ...  #:676
+  _R = ...  #:677
+  def set_shapes(s)  #:680  
+  def _int_tab(z, bits, name)  #:686  
+  def artifact_params(path=ART)  #:700  
+  def master_params(path=CKPT)  #:732  
+  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:750  
+  def real()  #:755  
+  _REAL_KW = ...  #:766
+  def _real_loss(p, idx)  #:769  
+  def _real_dce(p, idx)  #:774  
+  def _ls_rows(w, bits=8, iters=3)  #:779  
+  def _tensor_rows(w, bits=8)  #:792  
+  def _levels(w, n)  #:799  
+  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:810  
+  def _case_real_head()  #:819  
+  def _case_real_int8()  #:845  
+  _BLK_KEYS = ...  #:858
+  def _flat(p)  #:861  
+  def _unflat(p, d)  #:869  
+  def _row_scale(p, s)  #:878  
+  def _case_real_repair()  #:883  
+  def _case_real_bits2()  #:916  
+  def _case_real_rank()  #:933  
+  def _case_real_emb_bits()  #:945  
+  def _case_adam8_log()  #:965  
+  def _absmax_rows(w, bits=4)  #:1005  
+  def _lloyd_rows(w, levels=16, iters=20)  #:1012  
+  def _case_real_emb_cb()  #:1030  
+  CASES_FN = ...  #:1056
+  def run_case(name: str) -> dict  #:1089  
+  def _fmt(v)  #:1093  
+  def main(argv=None) -> None  #:1101  
 
 # bench/method_screen.py (205 lines)
   RUNGS = ...  #:22
@@ -1417,7 +1420,7 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
 
-# tests/test_mathlab.py (161 lines)
+# tests/test_mathlab.py (182 lines)
   def _load(p, model)  #:14  
   def test_testbed_forward_matches_the_real_model_in_float64()  #:30  
   def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out()  #:42  
@@ -1435,6 +1438,7 @@ that needs the body.
   def test_per_channel_scales_do_not_beat_per_token_scales()  #:126  
   def test_the_artifact_loads_into_the_real_forward()  #:133  
   def test_eight_bit_adam_state_needs_the_log_domain()  #:157  
+  def test_a_fitted_codebook_reconstructs_better_than_a_uniform_grid()  #:164  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  

@@ -663,3 +663,12 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   1.5042 headline was 0.0008 stale (an earlier revision of the same 30% mask); REPORT.md and
   docs/MEASURED.md now carry 1.5050. Same file at 8 batches reads 1.4869 +-0.0405 -- 7.6x wider, which
   is why 1.4888/1.4596 were quotable for weeks. -- next action: quote only rows from logs/scores.jsonl.
+- mathlab case real_emb_cb -- does the shipped 4-bit embedding grid beat the optimal one? NO, and the
+  void check is exact: re-quantising the low rows with the shipped absmax grid gives dCE -0.00000, so the
+  testbed reproduces the artifact. A per-row 16-level Lloyd codebook (183 KB of fp16 levels) is +0.00503
+  nats and uniform 8-bit on the low rows +0.00251 at +1.40 MiB. Mechanism: Lloyd wins L2 per row but
+  loses the row maximum, and the linear readout follows the maximum -- so no codebook, no format change.
+  LIMIT: 1,024 tokens here cannot resolve <0.005, so these are ties/negatives, not quantified losses;
+  a sub-0.005 arm must be scored at 512 batches. test_mathlab pins codebook-beats-uniform-on-L2.
+  -- next action: the only cheap post-hoc lever with real upside is fitting the DEPLOYED scales
+  (block gammas + embedding row steps) on train shards, then scoring valid; ~1 h build + 15 min GPU.

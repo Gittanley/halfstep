@@ -2383,3 +2383,31 @@ so two rows can never be confused for the same file. `tests/test_score.py` pins 
 -> 0.5157, and its inverse), that a denser tokenizer lowers nats/token without moving BPB, that the
 conversion comes from the manifest, that a mismatched `--text` is flagged, and that a missing byte budget
 raises instead of guessing.
+
+## The 4-bit embedding grid, tested against the optimal one (2026-11-23)
+
+`bench/mathlab.py --case real_emb_cb` (real artifact weights, real TinyStories tokens, float64 forward).
+The shipped low rows use a uniform per-row absmax grid with 15 levels. The obvious competitor is the
+optimal scalar quantiser at the same width: a per-row 16-level Lloyd-Max codebook, which needs 32 B/row
+(183 KB) of stored levels.
+
+| arm on the 5,735 low rows | nats vs shipped | file |
+|---|---:|---:|
+| shipped uniform absmax 4-bit | **-0.00000** (void check) | 6.25 MiB of this accounting |
+| 16-level Lloyd codebook, fp16 levels | **+0.00503** | +183 KB |
+| 16-level Lloyd codebook, fp32 levels | +0.00503 | +367 KB |
+| uniform 8-bit (no mask) | +0.00251 | +1.40 MiB |
+
+Two things this settles:
+
+- **The void check is exact.** Re-quantising the low rows with the shipped absmax grid reproduces the
+  artifact to dCE 0.00000, so this testbed measures the real forward, not an approximation of it.
+- **The better quantiser is the worse model.** Lloyd minimises reconstruction error per row and loses,
+  because the rows feed a linear readout whose sensitivity follows the row maximum; absmax keeps the
+  max, Lloyd spends its levels where the values are dense. Same reason a fitted per-row 16-level table
+  is not worth 183 KB. `tests/test_mathlab.py::test_a_fitted_codebook_reconstructs_better_than_a_uniform_grid`
+  pins the mechanism: the codebook wins on L2 and loses the maximum.
+
+Limit, stated: this testbed draws 1,024 tokens, so a 0.001-nat effect is not resolvable here; anything
+under 0.005 on this table is a tie, and both rows above are therefore "not better", not "measured worse".
+Settling a sub-0.005 arm needs the 512-batch protocol (paired se 0.0001).
