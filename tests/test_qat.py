@@ -4,6 +4,7 @@ The point of these is that the screen must quantise exactly as the exported form
 implementation, not two that drift.
 """
 import numpy as np
+import pytest
 import torch
 import torch.nn as nn
 
@@ -214,3 +215,25 @@ def test_absmax_ste_passes_a_gradient_through_the_rounding():
     w = torch.randn(8, 16, requires_grad=True)
     absmax_ste(w, 4).sum().backward()
     assert w.grad is not None and float(w.grad.abs().sum()) > 0.0
+
+def test_boundary_surrogate_changes_only_the_gradient():
+    from trainer.qat import ternary_boundary, ternary_ste
+
+    torch.manual_seed(0)
+    w = torch.randn(32, 32, requires_grad=True)
+    flat = ternary_ste(w)
+    bnd = ternary_boundary(w, 0.5, 0.25)
+    assert torch.equal(flat.detach(), bnd.detach()), "the forward value must be exactly the ternary grid"
+    g_flat = torch.autograd.grad(flat.sum(), w, retain_graph=True)[0]
+    g_bnd = torch.autograd.grad(bnd.sum(), w, retain_graph=True)[0]
+    ratio = g_bnd / g_flat
+    assert abs(ratio.mean().item() - 1.0) < 1e-5, "row normalisation must keep the mean gradient scale at 1"
+    assert ratio.max().item() > 1.0 and ratio.min().item() < 1.0, "energy must move, not just scale"
+
+
+def test_boundary_amplitude_above_one_is_rejected():
+    from trainer.qat import ternary_boundary
+
+    w = torch.randn(8, 8)
+    with pytest.raises(ValueError, match="boundary amplitude"):
+        ternary_boundary(w, 1.5)

@@ -102,6 +102,38 @@ def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]]
 
 
 JOBS: dict[str, Job] = {
+    "t15.6-ref": Job(
+        name="t15.6-ref",
+        what="the boundary-aware STE surrogate (a=0.5, -0.0637 nats at micro) at the rung that ships: "
+        "wt2 reference, 3 epochs, 3 paired seeds (T15.6)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "reference",
+                "--rules",
+                "adam",
+                "--boundary",
+                "0.5",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/rule_boundary_ref.json",
+            ]
+        ],
+        tokens_per_seed=8.2e6,
+        rate=18400.0,
+        gate="promote at <= -0.05 nats paired vs adam (reference gate ~0.05)",
+        next_pass="train the shipping candidate with boundary=0.5 and confirm the artifact scores better on "
+        "the 512-batch protocol before any export change",
+        next_fail="record it, close T15.6 at the reference rung, keep flat STE",
+        block=_paired_gate(0.05, "adam"),
+    ),
     "t14.3-horizon": Job(
         name="t14.3-horizon",
         what="the PySR gradient-augmented update rule over 3 epochs of wt2 micro: does -18% steps "

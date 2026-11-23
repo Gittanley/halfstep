@@ -2553,6 +2553,30 @@ Head block, reference shapes: the tied head's three matmuls are 39% of the step'
 1,026 ms step (3.9%)** - they are the only big GEMMs and run at GEMM speed. A 42.7x MAC cut there is worth
 at most 3.8% of step time, which fails the page-head arm's own gate before it is launched.
 
+## The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)
+
+Flat straight-through gives a weight sitting at a switching threshold the same gradient as one deep inside
+its cell. `trainer/qat.py::ternary_boundary(w, a, s)` scales the backward pass by
+`k = 1 + a*(2*exp(-((|w|/gamma - 0.5)/s)^2) - 1)`, then divides each row by its own mean so the mean
+gradient scale stays exactly 1: the arm redistributes gradient energy toward thresholds, it does not cut
+the learning rate. Forward value is bit-identical to `ternary_ste`, so codes and the exporter are untouched.
+
+Measured on wt2 micro, 700 steps, 3 paired seeds, ternary weights + int8 acts, AdamW throughout (s = 0.25):
+
+| arm | val | steps-to-target | paired vs adam |
+|---|---:|---:|---|
+| adam | 5.4073 | 634 | - |
+| **boundary a=0.5** | **5.3436** | **534 (-15.8%)** | **-0.0637, sd 0.0158, se 0.0091** |
+| boundary a=1.0 | 5.3717 | 555 (-12.5%) | -0.0356, sd 0.0074, se 0.0043 |
+
+Cost 13.5 min for the three arms, 67-75 s per arm. All three seeds moved in a=0.5 (-0.0777, -0.0407,
+-0.0727 against their own controls). The 0.5 amplitude wins and the larger one is worse, so the effect peaks
+inside the swept range rather than at its edge.
+
+Not established: whether it holds at the reference rung (every other effect here moved with rung), and it is
+untested in combination with the T14.3 `grad` update rule -- both act on the same gradient/step and could be
+substitutes. 8.86 MiB artifact unchanged: this changes training only.
+
 ## The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)
 
 `bench/ste_dump.py` dumps what a real run's optimiser actually saw and applied, because a synthetic

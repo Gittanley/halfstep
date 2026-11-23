@@ -1324,6 +1324,17 @@ one-vector.
 - What must differ from the offline fit: the objective is measured loss drop, never agreement with AdamW.
 - Cost: **~1.5 h build + ~2 h GPU** for a 10-candidate population x 3 seeds x 3.5 min. Gate: <= -0.05 nats
   at micro, then T14.3c's reference test before any credit.
+- **T15.3a harness (build, no GPU):** `bench/rule_search.py` -- a policy is a function
+  `update(g, m, v, w, step_frac) -> dw` of 15-30 lines, not a scalar. Score = mean loss drop over the FIRST
+  K=50 steps of a 700-step micro run (cheap, no eval), then re-score the top 3 over the full 700 with 3
+  seeds. Population 10, one mutation parent, 3 generations = 30 short scores (30 x 50 steps x 70 ms =
+  **~2 min**) plus 3 x 3 full arms (**~10 min**). This is the whole reason it is affordable: short-horizon
+  screening is 20x cheaper than full arms.
+- **T15.3b population run:** the loop above, gate <= -0.05 nats paired at micro; winner then takes T14.3c's
+  reference test. Kill condition: if no candidate beats `grad` (-0.0637 with T15.6, -0.0885 alone) after 3
+  generations, record the Pareto front and stop -- the update family is mined out.
+- Interaction to handle, not ignore: T15.6's boundary surrogate and the `grad` rule both act on the same
+  gradient, so a candidate that assumes flat STE must be scored WITH `boundary=0.5` once T15.6b lands.
 
 ### T15.4 SMT proof of integer bounds - CLOSED as a lever
 
@@ -1341,7 +1352,7 @@ shape, so a proof buys no time and no nats. Keep the numbers, skip the prover.
 The one surviving variant is T11.5 (fit the deployed gammas with codes fixed, 200 Adam steps): 1 h build +
 15 min GPU, gate <= -0.0010.
 
-### T15.6 Boundary-aware STE backward surrogate - LIVE, cheapest untested idea here
+### T15.6 Boundary-aware STE backward surrogate - MEASURED, pays at micro
 
 Idea: multiply the STE gradient by `k(w/gamma, code)`, concentrating gradient near the switching boundary
 rather than treating every element alike.
@@ -1351,6 +1362,25 @@ rather than treating every element alike.
 - Shape to try first (one line, no search): `k = 1 + a * (1 - tanh(((w/gamma) - 0.5)^2 / s))`.
 - Cost: **~15 min build + ~10 min GPU** (a in {0.5, 1.0} x 3 seeds at 700 steps), gate <= -0.05 nats. A
   PySR fit of `k` from the existing dump is a second step only if the hand-shaped version moves.
+- **Result (built and run, 13.5 min):** `trainer/qat.py::ternary_boundary(w, a=0.5, s=0.25)`, backward
+  scaled by `1 + a*(2*exp(-((|w|/gamma - 0.5)/s)^2) - 1)` and normalised per row so the mean gradient scale
+  stays exactly 1. wt2 micro, 700 steps, 3 paired seeds, AdamW throughout: adam 5.4073 / 634 steps to target
+  | **a=0.5 5.3436 / 534 steps (-15.8%), paired -0.0637 sd 0.0158 se 0.0091** | a=1.0 5.3717 / 555,
+  paired -0.0356 se 0.0043. Forward value bit-identical to flat STE, so codes and the exporter are
+  untouched. Tests: `tests/test_qat.py::test_boundary_surrogate_changes_only_the_gradient`,
+  `::test_boundary_amplitude_above_one_is_rejected`.
+- T15.6a (next, if wanted): width sweep `s` in {0.15, 0.25, 0.5} at a=0.5, 2 extra arms, ~7 min.
+- T15.6b (the rung test, registered as job `t15.6-ref`): wt2 reference, 3 epochs, 3 paired seeds, ~96 min.
+  Gate <= -0.05 nats. Only this can justify training a shipping candidate with `boundary=0.5`.
+
+- **T15.1a instrumentation (build, no GPU):** log flip rate every 25 steps instead of once per arm:
+  `bench/qat_screen.py` already computes `code_change_rate` from `code_snapshot`; add a windowed list to the
+  arm output (`curve_flip`). Prerequisite for both T15.1 and T15.7; ~20 min.
+- **T15.1b schedule arms:** fit `d(flip)/dt = f(flip, grad_norm, lr)` (PySINDy, degree 2, on one 2000-step
+  micro log = **~4 min GPU**), integrate the schedule that holds flip rate on the curve that scored best,
+  then train it against cosine: 2 arms x 3 seeds at 700 steps = **~8 min GPU**. Gate <= -0.05 nats.
+- Kill condition: the lr *shape* axis has already lost twice (`lr2x` +0.4098, `lr_half` -0.0524), so a null
+  here closes flip-rate control in writing rather than leaving it to be re-proposed.
 
 ### T15.7 Dynamic lr/wd coupled to flip rate - same experiment as T15.1
 

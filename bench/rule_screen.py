@@ -28,11 +28,13 @@ RUNGS = {r.name: r for r in LADDER}
 RULES = ["adam", "grad", "clip", "tag", "mix"]
 
 
-def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None):
+def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None,
+        boundary=None):
     torch.manual_seed(seed)
     np.random.seed(seed)
     model = TinyLM(rung.model).to(device)
-    apply_qat(model, acts="token")  # ternary weights, int8 acts: the rule acts on STE gradients
+    # ternary weights, int8 acts: the rule acts on STE gradients. `boundary` swaps only the backward curve
+    apply_qat(model, acts="token", boundary=boundary)
     cfg = rung.train
     cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps, "lr": cfg.lr * lr_scale})
     opt = RuleAdamW(
@@ -74,6 +76,9 @@ def main():
     ap.add_argument("--lr-scale", type=float, default=1.0, help="multiplies cfg.lr; the LR-matched control")
     ap.add_argument("--grad-c", type=float, default=None, help="coefficient of g in the grad rule")
     ap.add_argument("--grad-b", type=float, default=None, help="scale of g inside the sqrt of the grad rule")
+    ap.add_argument("--boundary", nargs="+", type=float, default=[], metavar="A",
+                    help="ternary STE boundary multipliers: one arm per amplitude A (T15.6)")
+    ap.add_argument("--boundary-s", type=float, default=0.25, help="width of the threshold bump")
     ap.add_argument("--out", default="logs/rule_screen.json")
     args = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -81,9 +86,13 @@ def main():
     eval_batches = heldout_batches(args.val, 32, rung.train.batch_size, rung.model.ctx)
 
     res = {}
-    for rule in args.rules:
+    arms = [(r, None) for r in args.rules]
+    arms += [("adam_bnd%g" % a, (a, args.boundary_s)) for a in args.boundary]
+    for rule, boundary in arms:
         res[rule] = [
-            run(RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev) for s in range(args.seeds)
+            run(RUNGS[args.rung], s, args.steps, "adam" if boundary else rule, args.train, eval_batches, dev,
+                boundary=boundary)
+            for s in range(args.seeds)
         ]
         vals = [r["val"] for r in res[rule]]
         print(
@@ -97,11 +106,11 @@ def main():
     ref = base or res[args.rules[0]]
     target = float(np.mean([np.mean(r["curve"][-50:]) for r in ref]))
     print("control final train loss %.4f" % target)
-    for rule in args.rules:
-        st = [steps_to(r["curve"], target) for r in res[rule]]
-        line = "%-5s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
+    for rule, runs in res.items():
+        st = [steps_to(r["curve"], target) for r in runs]
+        line = "%-9s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
         if base and rule != "adam":
-            d, sd, se = paired([r["val"] for r in base], [r["val"] for r in res[rule]])
+            d, sd, se = paired([r["val"] for r in base], [r["val"] for r in runs])
             line += " | paired vs adam: mean %+.4f sd %.4f se %.4f" % (d.mean(), sd, se)
         print(line)
     pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
