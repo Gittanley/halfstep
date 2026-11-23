@@ -216,10 +216,76 @@ __global__ void qfixed4_kernel(const float * __restrict__ x, const float * __res
     }
 }
 
+// Four rows per block, 64 threads per row. The one-block-per-row form launched M tiny blocks (a
+// 2048x512 weight is 2048 blocks of 8 KB each) and measured 8.1 ms of a 1,026 ms step; this reads
+// the same bytes with a quarter of the blocks. The old form also stopped after 8*blockDim floats,
+// which silently under-read any row wider than 8192 -- this one covers all of N.
+template <int RB>
+__global__ void qmax_rows_multi_kernel(const float * __restrict__ x, const float * __restrict__ gamma,
+                                       float * __restrict__ s_max, int M, int N)
+{
+    const int per_row = blockDim.x / RB;
+    const int wid = threadIdx.x / per_row;
+    const int lane = threadIdx.x % per_row;
+    const int row = blockIdx.x * RB + wid;
+    if (row >= M) return;
+    const int n4 = N >> 2;
+    const float4 *xr = reinterpret_cast<const float4 *>(x + (size_t)row * N);
+    const float4 *gr = gamma ? reinterpret_cast<const float4 *>(gamma) : nullptr;
+    float mx = 0.f;
+    for (int i = lane; i < n4; i += per_row) {
+        float4 v = xr[i];
+        if (gr) {
+            const float4 g = gr[i];
+            v.x *= g.x; v.y *= g.y; v.z *= g.z; v.w *= g.w;
+        }
+        mx = fmaxf(mx, fmaxf(fmaxf(fabsf(v.x), fabsf(v.y)), fmaxf(fabsf(v.z), fabsf(v.w))));
+    }
+    #pragma unroll
+    for (int off = 16; off > 0; off >>= 1)
+        mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, off));
+    __shared__ float smem[RB * (256 / 32)];
+    const int wsub = threadIdx.x >> 5;
+    if ((threadIdx.x & 31) == 0) smem[wsub] = mx;
+    __syncthreads();
+    if (lane == 0) {
+        const int w0 = wid * (per_row >> 5);
+        float m = 0.f;
+        for (int w = w0; w < w0 + (per_row >> 5); w++) m = fmaxf(m, smem[w]);
+        atomicMax((int *)s_max, __float_as_int(m > 0.f ? m / 127.f : 1.f));
+    }
+}
+
+template <int RB>
+__global__ void qfixed_rows_multi_kernel(const float * __restrict__ x, const float * __restrict__ d_scale,
+                                         signed char * __restrict__ q, float * __restrict__ s, int M, int N)
+{
+    const float scale = *d_scale;
+    const float inv = scale > 0.f ? 1.f / scale : 0.f;
+    const int per_row = blockDim.x / RB;
+    const int wid = threadIdx.x / per_row;
+    const int lane = threadIdx.x % per_row;
+    const int row = blockIdx.x * RB + wid;
+    if (row >= M) return;
+    const int n4 = N >> 2;
+    const float4 *xr = reinterpret_cast<const float4 *>(x + (size_t)row * N);
+    int *qw = reinterpret_cast<int *>(q + (size_t)row * N);
+    if (lane == 0) s[row] = scale;
+    for (int i = lane; i < n4; i += per_row) {
+        const float4 v = xr[i];
+        int c0 = __float2int_rn(v.x * inv), c1 = __float2int_rn(v.y * inv);
+        int c2 = __float2int_rn(v.z * inv), c3 = __float2int_rn(v.w * inv);
+        c0 = max(-127, min(127, c0)); c1 = max(-127, min(127, c1));
+        c2 = max(-127, min(127, c2)); c3 = max(-127, min(127, c3));
+        qw[i] = (c0 & 0xff) | ((c1 & 0xff) << 8) | ((c2 & 0xff) << 16) | ((c3 & 0xff) << 24);
+    }
+}
+
 EXPORT int intqmax_dev(const float *d_x, const float *d_gamma, float *d_s_max, int M, int N)
 {
     if (M <= 0 || N <= 0 || !d_x || !d_s_max) return 1;
-    if ((N & 3) == 0) qmax_rows4_kernel<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
+    if ((N & 3) == 0 && M >= 4) qmax_rows_multi_kernel<4><<<(M + 3) / 4, 256>>>(d_x, d_gamma, d_s_max, M, N);
+    else if ((N & 3) == 0) qmax_rows4_kernel<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
     else              qmax_rows_scalar<<<M, 256>>>(d_x, d_gamma, d_s_max, M, N);
     return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }
@@ -228,7 +294,8 @@ EXPORT int intqfixed_dev(const float *d_x, const float *d_scale, signed char *d_
                          int M, int N)
 {
     if (M <= 0 || N <= 0 || !d_x || !d_q || !d_scale) return 1;
-    if ((N & 3) == 0) qfixed4_kernel<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
+    if ((N & 3) == 0 && M >= 4) qfixed_rows_multi_kernel<4><<<(M + 3) / 4, 256>>>(d_x, d_scale, d_q, d_s, M, N);
+    else if ((N & 3) == 0) qfixed4_kernel<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
     else              qfixed_scalar<<<M, 256>>>(d_x, d_scale, d_q, d_s, M, N);
     return cudaGetLastError() == cudaSuccess ? 0 : 4;
 }

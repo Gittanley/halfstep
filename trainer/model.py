@@ -39,6 +39,7 @@ class ModelCfg:
     norm: str = "layer"  # layer | rms; RMSNorm drops the mean subtraction and its bias
     depth: int = 0  # 0 = layers; > layers reuses blocks cyclically at equal compute
     qk_norm: bool = False  # RMS-normalise q and k per head; bounds logits so a higher LR is safe
+    n_kv: int = 0  # key/value heads; 0 or heads = plain MHA, < heads = grouped-query attention
     n_experts: int = 0  # 0 = dense MLP; >1 replaces it with top-k routed full-width experts
     top_k: int = 2  # experts used per token (active params = top_k / n_experts of the FFN)
     moe_aux: float = 0.01  # load-balance loss weight; 0 disables the router term
@@ -67,14 +68,14 @@ class Block(nn.Module):
         super().__init__()
         d, hd = cfg.d, cfg.d // cfg.heads
         self.heads, self.hd = cfg.heads, hd
+        # 0 k/v heads means plain multi-head attention: every head has its own keys and values
+        self.n_kv = cfg.n_kv or cfg.heads
+        if cfg.n_kv and cfg.d % cfg.n_kv:
+            raise ValueError("d_model must divide by n_kv")
         self.checkpoint = cfg.checkpoint
         norm = nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm
         self.ln1, self.ln2 = norm(d), norm(d)
-        if cfg.share_attn and share_from is not None:
-            self.qkv, self.proj = share_from.qkv, share_from.proj
-        else:
-            self.qkv = nn.Linear(d, 3 * d, bias=False)
-            self.proj = nn.Linear(d, d, bias=False)
+        self._attn(cfg, d, hd, share_from)
         if share_from is not None and cfg.share_mlp:
             # One FFN for every depth: 2/3 of a block's parameters with the attention left distinct.
             self.w1, self.w2 = share_from.w1, share_from.w2
@@ -98,6 +99,25 @@ class Block(nn.Module):
         if cfg.qk_norm:
             shared = cfg.share_attn and share_from is not None and hasattr(share_from, "qn")
             self.qn, self.kn = (share_from.qn, share_from.kn) if shared else (nn.RMSNorm(hd), nn.RMSNorm(hd))
+
+    def _attn(self, cfg, d, hd, share_from):
+        """Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA."""
+        shared = cfg.share_attn and share_from is not None
+        if self.n_kv != self.heads:
+            kvd = self.n_kv * hd
+            if shared:
+                self.q, self.kv = share_from.q, share_from.kv
+            else:
+                self.q = nn.Linear(d, d, bias=False)
+                self.kv = nn.Linear(d, 2 * kvd, bias=False)
+            self.gqa = True
+        elif shared:
+            self.qkv = share_from.qkv
+            self.gqa = False
+        else:
+            self.qkv = nn.Linear(d, 3 * d, bias=False)
+            self.gqa = False
+        self.proj = share_from.proj if shared else nn.Linear(d, d, bias=False)
 
     def forward(self, x):
         if self.checkpoint and self.training:
@@ -140,10 +160,14 @@ class Block(nn.Module):
     def _qkv(self, x):
         """(q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied."""
         B, T, D = x.shape
-        q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
+        if self.n_kv == self.heads:
+            q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
+        else:
+            q = self._lin(self.ln1(x), self.q)
+            k, v = self._lin(self.ln1(x), self.kv).split(self.n_kv * self.hd, dim=2)
         q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
-        k = k.view(B, T, self.heads, self.hd).transpose(1, 2)
-        v = v.view(B, T, self.heads, self.hd).transpose(1, 2)
+        k = k.view(B, T, self.n_kv, self.hd).transpose(1, 2)
+        v = v.view(B, T, self.n_kv, self.hd).transpose(1, 2)
         if self.qk_norm:
             q, k = self.qn(q), self.kn(k)
         return q, k, v
@@ -163,14 +187,14 @@ class Block(nn.Module):
         """
         q, k, v = self._qkv(x)
         if past is None:
-            y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            y = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=self.gqa)
         else:
             if x.shape[1] != 1:
                 raise ValueError("cached attention takes one new position at a time")
             k = torch.cat([past[0], k], dim=2)
             v = torch.cat([past[1], v], dim=2)
             # every cached key is at or before the new position, so no mask is needed
-            y = F.scaled_dot_product_attention(q, k, v, is_causal=False)
+            y = F.scaled_dot_product_attention(q, k, v, is_causal=False, enable_gqa=self.gqa)
         return self._finish(x, y), (k, v)
 
     def cached_static(self, x, kb, vb, offset):
@@ -190,12 +214,12 @@ class Block(nn.Module):
         kb.index_copy_(2, off, k)
         vb.index_copy_(2, off, v)
         allow = torch.arange(kb.shape[2], device=x.device)[None, :] <= off
-        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow)
+        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow, enable_gqa=self.gqa)
         return self._finish(x, y)
 
     def _fwd(self, x):
         q, k, v = self._qkv(x)
-        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=self.gqa)
         return self._finish(x, y)
 
 
@@ -292,7 +316,8 @@ class TinyLM(nn.Module):
     def new_cache(self, batch=1, ctx=None):
         """Fixed-size K/V buffers for `forward_cached_static`, one per depth step."""
         ctx = ctx or self.cfg.ctx
-        shape = (batch, self.cfg.heads, ctx, self.cfg.d // self.cfg.heads)
+        kv_heads = self.cfg.n_kv or self.cfg.heads
+        shape = (batch, kv_heads, ctx, self.cfg.d // self.cfg.heads)
         return [
             (
                 torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),

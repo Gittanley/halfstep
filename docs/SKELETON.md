@@ -123,7 +123,7 @@ that needs the body.
   __global__ void adamw_kernel(...  #:183
   __global__ void ce_kernel(...  #:198
 
-# trainer/csrc/intgemm.cu (480 lines)
+# trainer/csrc/intgemm.cu (547 lines)
   int get(...  #:40
   int copy_in(...  #:46
   int copy_out(...  #:50
@@ -135,12 +135,17 @@ that needs the body.
   int *qw = reinterpret_cast<int *>(...  #:207
   int c0 = __float2int_rn(...  #:211
   int c2 = __float2int_rn(...  #:212
-  __global__ void qacts_rows_scalar(...  #:240
-  int iv = __float2int_rn(...  #:270
-  __global__ void qacts_rows4_kernel(...  #:276
-  int *qw = reinterpret_cast<int *>(...  #:317
-  int c0 = __float2int_rn(...  #:321
-  int c2 = __float2int_rn(...  #:322
+  __global__ void qmax_rows_multi_kernel(...  #:224
+  __global__ void qfixed_rows_multi_kernel(...  #:260
+  int *qw = reinterpret_cast<int *>(...  #:272
+  int c0 = __float2int_rn(...  #:276
+  int c2 = __float2int_rn(...  #:277
+  __global__ void qacts_rows_scalar(...  #:307
+  int iv = __float2int_rn(...  #:337
+  __global__ void qacts_rows4_kernel(...  #:343
+  int *qw = reinterpret_cast<int *>(...  #:384
+  int c0 = __float2int_rn(...  #:388
+  int c2 = __float2int_rn(...  #:389
 
 # trainer/csrc/inttrain.cu (449 lines)
   static int alloc_dev(...  #:66
@@ -340,35 +345,36 @@ that needs the body.
   def chunked_ce8(x, w, target, chunk=CHUNK)  #:155  `chunked_ce` with the head matmuls on the int8 dp4a kernels. CUDA only; falls back otherwise.
   def chunked_ce8_loss(out, targets, w, cfg)  #:164  Adapter with the same contract as `model.head_nll`, for the flat head only.
 
-# trainer/model.py (390 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (415 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:54  
-  class Block(nn.Module)  #:65  
-    def __init__(self, cfg, share_from=None)  #:66  
-    def forward(self, x)  #:102  
-    def _lin(self, x, m)  #:107  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:125  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _qkv(self, x)  #:140  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:151  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:157  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:176  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:196  
-  class TinyLM(nn.Module)  #:202  
-    def __init__(self, cfg: ModelCfg)  #:203  
-    @staticmethod def _init(m)  #:242  
-    def _embed(self, idx, offset=0)  #:246  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:252  
-    def _lnf(self, x)  #:261  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
-    def head_weights(self)  #:268  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:276  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:283  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:292  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:304  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:311  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:339  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:351  
-  def head_nll(out, targets, cfg: ModelCfg)  #:368  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:389  
+    def __post_init__(self)  #:55  
+  class Block(nn.Module)  #:66  
+    def __init__(self, cfg, share_from=None)  #:67  
+    def _attn(self, cfg, d, hd, share_from)  #:103  Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA.
+    def forward(self, x)  #:122  
+    def _lin(self, x, m)  #:127  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:145  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _qkv(self, x)  #:160  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:175  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:181  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:200  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:220  
+  class TinyLM(nn.Module)  #:226  
+    def __init__(self, cfg: ModelCfg)  #:227  
+    @staticmethod def _init(m)  #:266  
+    def _embed(self, idx, offset=0)  #:270  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:276  
+    def _lnf(self, x)  #:285  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:292  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:300  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:307  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:316  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:329  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:336  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:364  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:376  
+  def head_nll(out, targets, cfg: ModelCfg)  #:393  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:414  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -1374,10 +1380,11 @@ that needs the body.
   @cuda def test_int8_dx_matches_the_quantised_fp32_gradient()  #:119  
   @cuda def test_integer_path_survives_gradient_checkpointing()  #:134  
 
-# tests/test_kv_cache.py (60 lines)
+# tests/test_kv_cache.py (91 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  
   def test_cached_generation_reproduces_greedy_text()  #:26  
   def test_static_cache_matches_the_uncached_forward()  #:46  
+  def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path()  #:63  
 
 # tests/test_loop.py (228 lines)
   CFG = ...  #:18

@@ -59,7 +59,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (629 lines, 64.4 KB)
+## NOTES.md (630 lines, 64.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -70,7 +70,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T9.2 int8 chunked head: measured, not a speed win  #:614
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
 
-## docs/MEASURED.md (2281 lines, 132.2 KB)
+## docs/MEASURED.md (2335 lines, 135.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -159,14 +159,15 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The low rows are already at the right bit depth (2026-11-23)  #:2024
   Re-exporting a loaded artifact was not idempotent (fixed)  #:2043
   Where the 1,026 ms step actually goes (2026-11-23)  #:2053
-  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2090
-  Repetition at three passes: the compute law still holds (2026-11-23)  #:2118
-  The 8-bit optimizer state, now built  #:2135
-  combo retrain: dry run and export verified  #:2182
-  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2190
-  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2209
-  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2239
-  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2260
+  Three more speed items measured, one kept for correctness (2026-11-23)  #:2090
+  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2144
+  Repetition at three passes: the compute law still holds (2026-11-23)  #:2172
+  The 8-bit optimizer state, now built  #:2189
+  combo retrain: dry run and export verified  #:2236
+  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2244
+  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2263
+  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2293
+  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2314
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

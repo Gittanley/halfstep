@@ -58,3 +58,34 @@ def test_static_cache_matches_the_uncached_forward():
             step = model.forward_cached_static(idx[:, t : t + 1], cache, t)
             full = model(idx[:, : t + 1])[:, -1]
             assert torch.allclose(full, step[:, -1], atol=1e-5), f"position {t}"
+
+
+def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path():
+    """n_kv < heads: fewer k/v projections, same shapes downstream, and the cache still agrees.
+
+    GQA does not reduce attention's arithmetic (every query head still multiplies its own k/v), so
+    the measured step time was unchanged at n_kv 4/2/1 -- it is a parameter lever, and this test
+    only protects the wiring: parameter count, shape, and cache agreement.
+    """
+    import dataclasses
+
+    import torch
+
+    from trainer.configs import get
+    from trainer.model import TinyLM
+
+    base = get("micro").model
+    mha = TinyLM(base)
+    gqa = TinyLM(dataclasses.replace(base, n_kv=max(1, base.heads // 2)))
+    assert sum(p.numel() for p in gqa.parameters()) < sum(p.numel() for p in mha.parameters())
+    assert gqa.blocks[0].n_kv == max(1, base.heads // 2)
+
+    x = torch.randint(0, base.vocab, (2, 3))
+    full = gqa(x)
+    assert full.shape == (2, 3, base.vocab) and torch.isfinite(full).all()
+
+    first, past = gqa.forward_cached(x[:, :1], None, 0)
+    assert first.shape == (2, 1, base.vocab)
+    second, _ = gqa.forward_cached(x[:, 1:2], past, 1)
+    assert torch.allclose(first[:, 0], full[:, 0], atol=1e-5)
+    assert torch.allclose(second[:, 0], full[:, 1], atol=1e-5)

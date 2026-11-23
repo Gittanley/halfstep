@@ -2087,6 +2087,60 @@ levers reduce FLOPs instead -- GQA (fewer k/v heads), a shorter context, or fewe
 count -- and every one of those trades measured nats for speed, so they belong in the quality screens, not in
 a perf pass.
 
+## Three more speed items measured, one kept for correctness (2026-11-23)
+
+Everything below was measured at the shipped step (reference rung, int path, batch 32 x 512,
+checkpointing, determinism on, median of 7 steps after 2 warm-up steps; baseline 1,047.2 ms /
+15,645 tok/s). The point of the round was "do all the local performance that exists", so each item
+is recorded whether or not it won.
+
+**Grouped-query attention (`ModelCfg.n_kv`) - built, no speed, keep as a parameter lever.** One `q`
+projection plus one narrower `kv` projection, `enable_gqa` through all four SDPA call sites, and the
+K/V cache shapes follow `n_kv`:
+
+| n_kv | params | ms/step | tok/s |
+|---:|---:|---:|---:|
+| 8 (plain MHA) | 29,639,680 | 1,047.2 | 15,645 |
+| 4 | 27,542,528 | 1,048.8 | 15,622 |
+| 2 | 26,493,952 | 1,031.9 | 15,878 |
+| 1 | 25,969,664 | 1,050.6 | 15,595 |
+
+The reason is structural, not an implementation miss: every query head still multiplies its own k and v,
+so `T x T` work per head is unchanged, and only the k/v projection and its bandwidth shrink - about 2%
+of the step, which is what the n_kv=2 row shows. GQA is therefore a **parameter** lever (-3.7M at n_kv=2,
+-12.5%) with unmeasured quality, not a speed lever.
+
+**bf16 / fp16 attention - slower.**
+
+| attention dtype | ms/step | tok/s |
+|---|---:|---:|
+| fp32 (baseline) | 1,044.0 | 15,693 |
+| bf16 | 1,522.4 | 10,762 |
+| fp16 | 1,236.7 | 13,248 |
+
+Casting q/k/v at the attention boundary pays a conversion on both sides and drops cutlass' sm75 kernel
+for a slower path; there are no tensor cores here for the cast to reach. Closed.
+
+**Four-row quantiser kernels - neutral on the step, kept for a latent bug.** `intqmax_dev` and
+`intqfixed_dev` launched one block per row (a 2048x512 weight is 2048 blocks of 8 KB); the new
+`qmax_rows_multi_kernel<4>` / `qfixed_rows_multi_kernel<4>` give each block four rows with 64 threads
+each. Per-call time was unchanged (qmax 0.059 ms at 2048x512, qfixed 0.034) and the step did not move
+(1,051.2 ms), because that 18.3 ms in the profile is ~140 launches of small work, not one slow kernel.
+It stays because the old form stopped after `8 * blockDim` floats, silently under-reading any row wider
+than 8,192.
+
+**Chunked int8 head does not rescue a larger batch.** batch 40 with the chunked head: 1,564.0 ms /
+13,094 tok/s at 3,354 MiB with checkpointing, and 5,757.2 ms / 3,557 tok/s at 8,161 MiB without. The
+memory saving does not buy a bigger batch; the card thrashes exactly as it does without it.
+
+**The `torch.zeros` fills in the earlier profile were cold-start.** A repeat profile after warmup shows
+**0.0 ms** of fill kernels in a step (814.2 ms fwd+bwd+opt against 805.0 fwd+bwd). The 21 ms reading came
+from the first step's allocator zeroing, so it was never a per-step cost.
+
+What that leaves: 2.7% of launch gaps (CUDA graphs measured them and did not pay), and nothing else above
+1% except attention and the dp4a GEMMs, which are already the fast paths on this chip. The remaining
+levers reduce FLOPs (GQA, shorter context, fewer layers) and each trades measured nats.
+
 ## Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)
 
 `bench/data_path.py` (new) measured the two local-speed items that were never priced.
