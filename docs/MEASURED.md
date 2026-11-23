@@ -2502,3 +2502,15 @@ tied head, 134.2 M-MAC each (logits 64x256 @ 256x8192, its input gradient, its p
 of the whole step. The FFN and projection matmuls are 16.8 M-MAC each. So the head is the single largest
 arithmetic block, and `trainer/head_factor.py` already measures a two-level (page + offset) head at 42.7x
 fewer MACs on training NLL; it is a training-only saving with its quality at scale still unmeasured.
+
+Two rewrite passes run on the dump and are reported with the same file, because "is there cheaper
+equivalent math in this graph" is a question about the graph, not about an arm:
+
+| pass | result |
+|---|---|
+| common-subexpression elimination | 28 duplicate expressions, **0 matmul MACs** (they are views and getitems) |
+| reassociation of chained matmuls | no chain where the other order is cheaper |
+
+So the traced step has no redundant matmul arithmetic and no free reassociation win: 1.019 G-MAC is what
+the functions it computes cost. Cheaper math has to change the function, and the census names the first
+target: the tied head is 39% of the step.

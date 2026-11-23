@@ -15,6 +15,7 @@ Why the trace needs the math SDPA backend: the fused attention kernel is one opa
 import argparse
 import math
 import pathlib
+import re
 
 import numpy as np
 import torch
@@ -319,7 +320,10 @@ def emit(gm, path, title, fname="step"):
                 lines.append("    v_%s = %s" % (n.name, n.name))
             continue
         if n.op == "get_attr":
-            lines.append('    v_%s = P["%s"]' % (n.name, n.target))
+            t = getattr(gm, n.target)
+            lines.append(
+                '    v_%s = P["%s"]  # (%s)' % (n.name, n.target, ", ".join(str(s) for s in t.shape))
+            )
             used.add(n.target)
             continue
         if n.op == "output":
@@ -336,6 +340,10 @@ def emit(gm, path, title, fname="step"):
         expr = fn(a, n.kwargs)
         shape = getattr(n.meta.get("tensor_meta", None), "shape", None)
         comment = "  # (%s)" % ", ".join(str(s) for s in shape) if shape else ""
+        if key in ("mm.default", "bmm.default"):
+            a0 = getattr(n.args[0].meta.get("tensor_meta", None), "shape", None)
+            if shape and a0:
+                comment += " %.3fM-MAC" % (int(np.prod(shape)) * int(a0[-1]) / 1e6)
         lines.append("    v_%s = %s%s" % (n.name, expr, comment))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return used, args
@@ -364,6 +372,83 @@ def trace_fwd(rung="micro", batch=2, seq=32, model=None):
         gm = make_fx(lambda mod, xa: mod(xa), tracing_mode="real")(model, x)
         ref = model(x)
     return gm, x, ref
+
+
+CSE_LINE = re.compile(r"^(\s+)v_(\S+) = (.+?)(\s+#.*)?$")
+
+
+def cse(path, out_path):
+    """Common-subexpression elimination on the dumped SSA, with the MAC count it removes.
+
+    The trace is an execution record, not optimised code: if the backward re-derives a value the forward
+    already had (or two gradient paths share a product), the same expression appears twice. Anything
+    removed here is arithmetic the step does not need; the rewrite is written out and re-verified.
+    """
+    seen = {}
+    removed = 0
+    saved = 0
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out = []
+    for line in lines:
+        m = CSE_LINE.match(line)
+        if m is None:
+            out.append(line)
+            continue
+        indent, name, expr, comment = m.groups()
+        key = " ".join(expr.split())
+        if key in seen:
+            out.append("%sv_%s = v_%s%s" % (indent, name, seen[key], comment or ""))
+            removed += 1
+            saved += _macs(expr, comment)
+            continue
+        seen[key] = name
+        out.append(line)
+    out_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return removed, saved
+
+
+def assoc(path):
+    """Search chained matmuls for a cheaper association, using the shapes the trace recorded.
+
+    (A@B)@C and A@(B@C) are the same matrix; they are not the same amount of arithmetic. This is the one
+    rewrite that changes MACs without changing the function, so it is worth checking mechanically.
+    """
+    shape = {}
+    prod = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = CSE_LINE.match(line)
+        if m is None or not m.group(4) or " @ " not in m.group(3):
+            continue
+        dims = tuple(int(v) for v in re.findall(r"\d+", m.group(4).split("#")[1]))
+        if not dims:
+            continue
+        shape[m.group(2)] = dims
+        ops = [o.replace("v_", "") for o in m.group(3).strip("()").split(" @ ")]
+        if len(ops) == 2:
+            prod[m.group(2)] = (ops[0], ops[1])
+    wins = []
+    for name, (left, right) in prod.items():
+        if left not in prod or right not in shape or left not in shape:
+            continue
+        a, b = prod[left]
+        if a not in shape or b not in shape:
+            continue
+        m_, k_ = shape[a]
+        n_ = shape[b][-1]
+        p_ = shape[right][-1]
+        now = m_ * k_ * n_ + m_ * n_ * p_
+        alt = k_ * n_ * p_ + m_ * k_ * p_
+        if alt < now:
+            wins.append((now - alt, name, (tuple(shape[a]), tuple(shape[b]), tuple(shape[right]))))
+    wins.sort(reverse=True)
+    return wins
+
+
+def _macs(_expr, comment):
+    """MACs of a matmul line, read from the count emit() wrote into its comment."""
+    if not comment or "M-MAC" not in comment:
+        return 0
+    return float(comment.split("M-MAC")[0].split()[-1]) * 1e6
 
 
 def check_fwd(path, x, ref, params):
@@ -413,8 +498,9 @@ def main(argv=None):
 
     gm, _model, x, y, ref_out = trace(args.rung, args.batch, args.seq)
     path = out / "backward_math.py"
-    used, _ = emit(gm, path, "one training step of TinyLM(%s): forward, loss and every gradient" % args.rung,
-                   "backward")
+    used, _ = emit(
+        gm, path, "one training step of TinyLM(%s): forward, loss and every gradient" % args.rung, "backward"
+    )
     params = {t: getattr(gm, t).detach().numpy().copy() for t in used}
     loss_np, max_abs, max_rel = check(path, x, y, ref_out, params)
     targets = {str(n.target) for n in gm.graph.nodes}
@@ -423,7 +509,20 @@ def main(argv=None):
     print("  max |grad diff| %.3e (worst relative %.3e) over %d tensors" % (max_abs, max_rel, len(ref_out[1])))
     total, n_mm = _census(gm)
     print("  matmul MACs in the step: %.3e over %d matmul nodes (%.2f G-MAC)" % (total, n_mm, total / 1e9))
+    cpath = out / "backward_math_cse.py"
+    removed, saved = cse(path, cpath)
+    c_loss, c_abs, _ = check(cpath, x, y, ref_out, params)
+    print(
+        "  rewrite: %d duplicate expressions, %.3f M-MAC removable; rewritten step loss %.8f, grads %.3e"
+        % (removed, saved / 1e6, c_loss, c_abs)
+    )
     ok = f_abs < 1e-3 and max_abs < 1e-3
+    wins = assoc(path)
+    if wins:
+        for delta, name, shapes in wins[:5]:
+            print("  reassociation candidate %s: %s saves %.3f M-MAC" % (name, shapes, delta / 1e6))
+    else:
+        print("  reassociation: no chained matmul in the graph where the other order is cheaper")
     print("  VERIFIED" if ok else "  FAILED: the emitted math is not the model")
     return 0 if ok else 1
 

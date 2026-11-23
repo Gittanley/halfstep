@@ -780,53 +780,57 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathdump.py (451 lines)
-  OUT = ...  #:27
-  LIB = ...  #:29
-  EMIT = ...  #:98
-  def op(name)  #:101  
-  @op("getitem") def _(a, _kw)  #:110  
-  @op("view.default") @op("_unsafe_view.default") def _(a, _kw)  #:116  
-  @op("t.default") def _(a, _kw)  #:121  
-  @op("transpose.int") def _(a, _kw)  #:126  
-  @op("mm.default") @op("bmm.default") def _(a, _kw)  #:132  
-  @op("add.Tensor") def _(a, _kw)  #:137  
-  @op("mul.Scalar") def _(a, _kw)  #:142  
-  @op("expand.default") def _(a, _kw)  #:147  
-  @op("clone.default") @op("alias.default") @op("detach.default") @op("contiguous.default") def _(a, _kw)  #:155  
-  @op("native_layer_norm.default") def _(a, _kw)  #:160  
-  @op("native_layer_norm_backward.default") def _(a, _kw)  #:165  
-  @op("split.Tensor") def _(a, _kw)  #:170  
-  @op("cat.default") def _(a, _kw)  #:175  
-  @op("gelu.default") def _(a, _kw)  #:180  
-  @op("gelu_backward.default") def _(a, _kw)  #:185  
-  @op("embedding.default") def _(a, _kw)  #:190  
-  @op("embedding_dense_backward.default") def _(a, _kw)  #:195  
-  @op("arange.start") def _(a, _kw)  #:200  
-  @op("unsqueeze.default") def _(a, _kw)  #:205  
-  @op("_log_softmax.default") def _(a, _kw)  #:210  
-  @op("_log_softmax_backward_data.default") def _(a, _kw)  #:215  
-  @op("nll_loss_forward.default") def _(a, _kw)  #:220  
-  @op("nll_loss_backward.default") def _(a, _kw)  #:225  
-  @op("sum.dim_IntList") def _(a, _kw)  #:230  
-  @op("squeeze.dim") def _(a, _kw)  #:236  
-  @op("ones_like.default") def _(a, _kw)  #:241  
-  @op("scalar_tensor.default") def _(a, _kw)  #:246  
-  @op("ones.default") def _(a, _kw)  #:251  
-  @op("tril.default") def _(a, _kw)  #:256  
-  @op("where.self") def _(a, _kw)  #:261  
-  @op("_safe_softmax.default") def _(a, _kw)  #:266  
-  @op("_softmax_backward_data.default") def _(a, _kw)  #:271  
-  def _num(v)  #:275  
-  def _const(v)  #:279  
-  def ref(x)  #:293  
-  def emit(gm, path, title, fname="step")  #:302  
-  def trace(rung="micro", batch=2, seq=32, dev="cpu", model=None)  #:344  
-  def trace_fwd(rung="micro", batch=2, seq=32, model=None)  #:360  
-  def check_fwd(path, x, ref, params)  #:369  
-  def check(path, x, y, ref_out, params)  #:377  
-  def main(argv=None)  #:393  
-  def _census(gm, rows=8)  #:431  
+# bench/mathdump.py (550 lines)
+  OUT = ...  #:28
+  LIB = ...  #:30
+  EMIT = ...  #:99
+  def op(name)  #:102  
+  @op("getitem") def _(a, _kw)  #:111  
+  @op("view.default") @op("_unsafe_view.default") def _(a, _kw)  #:117  
+  @op("t.default") def _(a, _kw)  #:122  
+  @op("transpose.int") def _(a, _kw)  #:127  
+  @op("mm.default") @op("bmm.default") def _(a, _kw)  #:133  
+  @op("add.Tensor") def _(a, _kw)  #:138  
+  @op("mul.Scalar") def _(a, _kw)  #:143  
+  @op("expand.default") def _(a, _kw)  #:148  
+  @op("clone.default") @op("alias.default") @op("detach.default") @op("contiguous.default") def _(a, _kw)  #:156  
+  @op("native_layer_norm.default") def _(a, _kw)  #:161  
+  @op("native_layer_norm_backward.default") def _(a, _kw)  #:166  
+  @op("split.Tensor") def _(a, _kw)  #:171  
+  @op("cat.default") def _(a, _kw)  #:176  
+  @op("gelu.default") def _(a, _kw)  #:181  
+  @op("gelu_backward.default") def _(a, _kw)  #:186  
+  @op("embedding.default") def _(a, _kw)  #:191  
+  @op("embedding_dense_backward.default") def _(a, _kw)  #:196  
+  @op("arange.start") def _(a, _kw)  #:201  
+  @op("unsqueeze.default") def _(a, _kw)  #:206  
+  @op("_log_softmax.default") def _(a, _kw)  #:211  
+  @op("_log_softmax_backward_data.default") def _(a, _kw)  #:216  
+  @op("nll_loss_forward.default") def _(a, _kw)  #:221  
+  @op("nll_loss_backward.default") def _(a, _kw)  #:226  
+  @op("sum.dim_IntList") def _(a, _kw)  #:231  
+  @op("squeeze.dim") def _(a, _kw)  #:237  
+  @op("ones_like.default") def _(a, _kw)  #:242  
+  @op("scalar_tensor.default") def _(a, _kw)  #:247  
+  @op("ones.default") def _(a, _kw)  #:252  
+  @op("tril.default") def _(a, _kw)  #:257  
+  @op("where.self") def _(a, _kw)  #:262  
+  @op("_safe_softmax.default") def _(a, _kw)  #:267  
+  @op("_softmax_backward_data.default") def _(a, _kw)  #:272  
+  def _num(v)  #:276  
+  def _const(v)  #:280  
+  def ref(x)  #:294  
+  def emit(gm, path, title, fname="step")  #:303  
+  def trace(rung="micro", batch=2, seq=32, dev="cpu", model=None)  #:352  
+  def trace_fwd(rung="micro", batch=2, seq=32, model=None)  #:368  
+  CSE_LINE = ...  #:377
+  def cse(path, out_path)  #:380  
+  def assoc(path)  #:410  
+  def _macs(_expr, comment)  #:447  
+  def check_fwd(path, x, ref, params)  #:454  
+  def check(path, x, y, ref_out, params)  #:462  
+  def main(argv=None)  #:478  
+  def _census(gm, rows=8)  #:530  
 
 # bench/mathlab.py (1112 lines)
   SHAPES = ...  #:23
@@ -1484,12 +1488,13 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
 
-# tests/test_mathdump.py (48 lines)
+# tests/test_mathdump.py (65 lines)
   CFG = ...  #:9
   def _emit(tmp_path, fname, model, fwd)  #:12  
   def test_the_dumped_forward_reproduces_the_logits(tmp_path)  #:26  
   def test_the_dumped_step_reproduces_the_loss_and_every_gradient(tmp_path)  #:34  
   def test_the_dump_is_fast_enough_to_run_in_a_test()  #:44  
+  def test_the_rewrite_pass_removes_duplicates_and_still_verifies(tmp_path)  #:51  
 
 # tests/test_mathlab.py (182 lines)
   def _load(p, model)  #:14  

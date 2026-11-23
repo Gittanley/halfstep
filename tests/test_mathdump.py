@@ -46,3 +46,20 @@ def test_the_dump_is_fast_enough_to_run_in_a_test():
     t0 = time.perf_counter()
     trace(model=model, seq=CFG.ctx)
     assert time.perf_counter() - t0 < 60.0
+
+
+def test_the_rewrite_pass_removes_duplicates_and_still_verifies(tmp_path):
+    from bench.mathdump import assoc, cse
+
+    model = TinyLM(CFG)
+    path, params, (x, y), ref = _emit(tmp_path, "cse", model, fwd=False)
+    before = len(path.read_text(encoding="utf-8").splitlines())
+    rewritten = pathlib.Path(tmp_path) / "rewritten.py"
+    removed, saved = cse(path, rewritten)
+    assert len(rewritten.read_text(encoding="utf-8").splitlines()) == before
+    assert removed >= 0 and saved >= 0
+    loss, max_abs, _ = check(rewritten, x, y, ref, params)
+    assert abs(loss - float(ref[0].detach())) < 1e-3
+    assert max_abs < 1e-3 * max(float(g.detach().abs().max()) for g in ref[1])
+    for _delta, _name, shapes in assoc(path):
+        assert len(shapes) == 3
