@@ -528,41 +528,37 @@ item as pointless. Cost: 1 h to build, 7 min of GPU per arm, 3 arms.
 Why it is here and not in Tier 1: it cannot improve quality, only training VRAM, and the loss cannot
 testify to it without a run.
 
-### T9.5 Price a dp4a attention kernel before writing one, ~45 min, no new CUDA (measured 2026-11-23, NOT started)
+### T9.5 Price a dp4a attention kernel - RUN, closed: the forward alone is 4.5x slower (2026-11-23)
 
-Attention is 251 ms of the 991 ms reference step and `bench/mathlab.py` prices it at **2.1e-05 nats** with
-int8 q/k/v (probabilities and v included), so the arithmetic is free and only the kernel is missing. dp4a
-is this card's strongest pipe: 9.48 T-MAC/s measured against 4.8 TFLOP/s fp32. The forward written by hand
-in fp32 (`trainer/csrc/attn_flash.cu`, FA2-style, 72 regs, 44 KB smem) was correct to 4.77e-07 and **2.2x
-slower** than SDPA (3.028 vs 1.370 ms), so a fused fp32 kernel is a settled loss and is not retried.
+`bench/attn_price.cu` prices the two GEMMs on the kernel that already exists; `bench/attn_price.py` adds the
+SDPA it would replace and the non-GEMM passes. Reference shapes, batch 8, ctx 512, hd 64, 8 layers, one
+process, median of 7:
 
-Price it with kernels that already exist, no new `.cu`:
+| quantity | ms |
+|---|---:|
+| SDPA causal, forward only | **14.07** |
+| SDPA causal, forward + backward | 73.22 |
+| dp4a GEMMs (QK^T + PV), dense | 33.04 |
+| dp4a GEMMs, causal-adjusted (x0.55) | 18.17 |
+| int8 per-row scales for q and P | 37.90 |
+| softmax `exp` | 6.76 |
+| **dp4a forward, all in** | **62.83** |
 
-1. `Q @ K^T` at `(B*H, T, hd) x (B*H, hd, T)`: T = 512, hd = 64, B*H = 16. `K = 64` is the shape dp4a is
-   worst at, because four k-steps cannot amortise the epilogue; the measured 4x8-tile rate at model shapes is
-   2.88 T-MAC/s, so use that rate, not the 9.48 peak.
-2. `P @ V` at `(B*H, T, T) x (B*H, T, hd)`: K = 512, the shape dp4a is best at.
-3. Add the causal-triangle saving by counting only the lower triangle (torch already skips it: causal 8.55 ms
-   versus dense 13.79), and compare the sum against SDPA's share of the step.
+Gate failed: 62.83 ms against SDPA's 14.07 ms forward is **4.5x slower**, and that price is optimistic
+because a training kernel also needs the `dP`/`dV` backward, which this price does not include. The
+comparison against SDPA's 73.22 ms forward+backward (1.17x) is not the gate: it sets a forward against a
+forward and a backward.
 
-Gate: priced below SDPA's attention time at the reference shapes, or the item closes with the reading. A
-`dP`/`dV` backward is a separate price and is not implied by this one; without it the kernel cannot train.
+The measured reason it fails is not the GEMMs: they are 18.2 of the 62.8 ms. **The per-row int8 scales cost
+37.9 ms, more than twice the arithmetic they feed**, because they are bandwidth-bound passes over q (T x hd)
+and over the T x T probability matrix. This is the same shape of result as the fp32 fused forward (2.2x
+slower than SDPA) and the same lesson as the quantiser work: on this card a dp4a GEMM only pays when the
+quantisation is fused into the producer of the tensor, and attention's producer is the softmax itself.
 
-Also worth noting in the reading: an exp on the FMA units instead of the SFU is FA4's idea and it measured
-+0.0088 nats here (`(1+z/8)^8`), so the softmax stays on `exp2` and no polynomial is built.
+Closed. No attention kernel is written; the arithmetic being free (2.1e-05 nats) does not help if getting
+the operands into int8 costs 2.1x the matmul.
 
-## Tier 10: maximum compression without losing quality (priced 2026-11-23, NOT started)
-
-Standing definition for this tier: "without losing quality" means a paired delta on the 512-batch protocol
-(2,097,152 tokens) of **at most 0.0002 nats** against the shipped 1.5042, which is that protocol's own
-s.e. Anything larger is a quality trade and is labelled as one. No run starts unasked.
-
-### T10.0 Where the bytes actually are, measured
-
-The shipped file is 7,812,863 B. `bench/pack_price.py` and the zip directory give the budget:
-
-| part | deflated bytes | share |
-|---|---:|---:|
+---|---:|---:|
 | ternary blocks, 32 tensors, 25,165,824 weights | 5,046,518 | 64.6% |
 | embedding: 2,457 rows at 8 bits + 5,735 rows at 4 bits | 2,310,699 | 29.6% |
 | position table, int8 | 243,564 | 3.1% |

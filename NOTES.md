@@ -615,3 +615,4 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - `--batch 8` reference rung: flat int8 head 266.2 ms / 15,385 tok/s / 1,946 MiB | chunked fp32 334.0 / 12,264 / 1,522 | chunked int8 298.1 / 13,740 / 1,534. The dp4a chunk recovered 36 of 68 ms; still 12% over flat. Closed as capacity-only; residual cost is two `exp` passes over 8,192 logits plus 16 launches, not matmuls.
 - Bug met: `torch.randn(..., generator=g)` with a CPU generator on device="cuda" raises `Expected a 'cuda' device type for generator but found 'cpu'` -> build the generator with `device="cuda"`.
 - ruff ARG004 on an autograd Function whose weight arg exists only to return its gradient: rename to `_w`; `apply()` is positional so nothing else changes.
+- T9.5 closed: dp4a attention forward priced 62.8 ms all-in vs SDPA 14.07 ms forward (4.5x slower). GEMMs are 18.2 of it; per-row int8 scales for q and P are 37.9. Do not write an attention kernel; attention stays SDPA.

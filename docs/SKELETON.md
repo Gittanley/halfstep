@@ -534,6 +534,17 @@ that needs the body.
   def _ce(model: TinyLM, tok: torch.Tensor) -> None  #:97  
   def main() -> None  #:118  
 
+# bench/attn_price.cu (72 lines)
+  static double loop_ms(...  #:23
+  int main(...  #:50
+
+# bench/attn_price.py (110 lines)
+  def _time(fn, warm=3, reps=7)  #:24  
+  def sdpa()  #:39  
+  def passes()  #:55  
+  def cu_price(sub)  #:71  
+  def main(argv=None)  #:86  
+
 # bench/batch_sweep.py (103 lines)
   BATCHES = ...  #:29
   SEQ = ...  #:30

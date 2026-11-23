@@ -2138,3 +2138,26 @@ lever on any path; it buys 412 MiB for 12% of the step**. The residual cost is n
 epilogue-and-CE kernel, the same body of work as the fused attention step.
 
 Implementation and test are in the plan entry T9.2; `bench/batch_sweep.py --chunk8` reproduces the row.
+
+## A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)
+
+Attention's arithmetic is free: int8 q/k/v plus int8 probabilities cost 2.1e-05 nats in `bench/mathlab.py`.
+The open question was the kernel. Priced with the kernels that already exist (`bench/attn_price.cu` for the
+dp4a GEMMs, `bench/attn_price.py` for SDPA and the non-GEMM passes), reference shapes, batch 8, ctx 512,
+hd 64, 8 layers, median of 7:
+
+| quantity | ms |
+|---|---:|
+| SDPA causal, forward only | **14.07** |
+| SDPA causal, forward + backward | 73.22 |
+| dp4a GEMMs (QK^T + PV), dense | 33.04 |
+| dp4a GEMMs, causal-adjusted (x0.55) | 18.17 |
+| int8 per-row scales for q and P | 37.90 |
+| softmax `exp` | 6.76 |
+| **dp4a forward, all in** | **62.83** |
+
+The forward would be **4.5x slower** than the SDPA forward it replaces, before any backward exists. The
+GEMMs are only 18.2 of the 62.8 ms; the per-row int8 scales are 37.9 ms, twice the arithmetic they feed,
+because they are bandwidth-bound passes over q (T x hd) and the T x T probability matrix. Same lesson as
+the quantiser chain that cost 183 ms of a 376 ms step: a dp4a GEMM pays only when the quantisation is fused
+into the tensor's producer, and attention's producer is the softmax. Closed; no kernel written.
