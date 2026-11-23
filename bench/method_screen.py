@@ -8,6 +8,7 @@ A new corpus needs its own gate, not the 0.34 measured on TinyStories micro: see
 Run: python -m bench.method_screen --arms base lion --steps 700 --seeds 5 --train data/shards_wt2 \\
          --val data/shards_wt2_valid
 """
+
 import argparse
 import time
 
@@ -80,15 +81,33 @@ ARMS = {
     "int_b32_lr14": "int_b32_lr14",
     # 531 steps at batch 32 is the same wall clock as 700 steps at batch 16 on the micro rung
     # (47,871 against 32,664 tok/s measured)
-    "int_b32_time": {"int_gemm": True, "int_dw": True, "int_head": True,
-                     "checkpoint": True, "batch_size": 32, "_steps": 531},
+    "int_b32_time": {
+        "int_gemm": True,
+        "int_dw": True,
+        "int_head": True,
+        "checkpoint": True,
+        "batch_size": 32,
+        "_steps": 531,
+    },
     "int_half": {"int_gemm": True, "int_dw": True, "int_head": True, "_steps": 350},
-    "int_b32": {"int_gemm": True, "int_dw": True, "int_head": True,
-                "checkpoint": True, "batch_size": 32, "_steps": 350},
+    "int_b32": {
+        "int_gemm": True,
+        "int_dw": True,
+        "int_head": True,
+        "checkpoint": True,
+        "batch_size": 32,
+        "_steps": 350,
+    },
     # the gradient noise scale grows ~10x during a run (bench/gns.py), so this spends the same 2.87M
     # tokens as int_ref with 8/16/32 in thirds: 466 + 233 + 117 = 816 steps instead of 700
-    "int_ramp": {"int_gemm": True, "int_dw": True, "int_head": True, "checkpoint": True,
-                 "_ramp": [[466, 8], [233, 16], [117, 32]], "_steps": 816},
+    "int_ramp": {
+        "int_gemm": True,
+        "int_dw": True,
+        "int_head": True,
+        "checkpoint": True,
+        "_ramp": [[466, 8], [233, 16], [117, 32]],
+        "_steps": 816,
+    },
     # the other end of the same budget: if the wide-batch cost is an update-count term, batch 8 with
     # twice the updates must win at equal tokens (1400 x 8 x 256 = 700 x 16 x 256 = 2.87M)
     "int_b8": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "_steps": 1400},
@@ -98,21 +117,41 @@ ARMS = {
     # It is a parameter lever, not a speed one (+75 MiB less VRAM at batch 8, step time unchanged),
     # so the only open question is what the -3.7M parameters (-12.5%) cost in nats.
     "int_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "_steps": 3662},
-    "gqa2_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "n_kv": 2,
-                 "_steps": 3662},
-    "gqa4_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "n_kv": 4,
-                 "_steps": 3662},
+    "gqa2_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "n_kv": 2, "_steps": 3662},
+    "gqa4_15m": {"int_gemm": True, "int_dw": True, "int_head": True, "batch_size": 8, "n_kv": 4, "_steps": 3662},
+    # SwiGLU at the reference rung on TinyStories, 15M tokens: micro measured -0.0295 (1.4 sigma, int
+    # path) and small -0.0546 (fp32). This is the arm that decides whether the next big run has it.
+    "int_swiglu_15m": {
+        "int_gemm": True,
+        "int_dw": True,
+        "int_head": True,
+        "swiglu": True,
+        "batch_size": 8,
+        "_steps": 3662,
+    },
 }
 
 
 RELATIVE = {
-    "int_b32_lr14": lambda cfg: {"int_gemm": True, "int_dw": True, "int_head": True,
-                                 "checkpoint": True, "batch_size": 32, "_steps": 350,
-                                 "lr": cfg.lr * 1.4},
+    "int_b32_lr14": lambda cfg: {
+        "int_gemm": True,
+        "int_dw": True,
+        "int_head": True,
+        "checkpoint": True,
+        "batch_size": 32,
+        "_steps": 350,
+        "lr": cfg.lr * 1.4,
+    },
     # wide batch halves the update count, so the matched arm doubles the peak LR
-    "int_b32_lr2": lambda cfg: {"int_gemm": True, "int_dw": True, "int_head": True,
-                                "checkpoint": True, "batch_size": 32, "_steps": 350,
-                                "lr": cfg.lr * 2},
+    "int_b32_lr2": lambda cfg: {
+        "int_gemm": True,
+        "int_dw": True,
+        "int_head": True,
+        "checkpoint": True,
+        "batch_size": 32,
+        "_steps": 350,
+        "lr": cfg.lr * 2,
+    },
     "lr2x": lambda cfg: {"lr": cfg.lr * 2},
     "lr_half": lambda cfg: {"lr": cfg.lr * 0.5},
     "lion_lr5": lambda cfg: {"opt": "lion", "lr": cfg.lr / 5},
@@ -155,8 +194,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
     ap.add_argument("--arms", nargs="+", default=["base", "lion"], choices=list(ARMS))
-    ap.add_argument("--steps", type=int, default=None,
-                    help="overrides an arm's own _steps, so --dry can shorten any arm")
+    ap.add_argument(
+        "--steps", type=int, default=None, help="overrides an arm's own _steps, so --dry can shorten any arm"
+    )
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--seed-start", type=int, default=0)
     ap.add_argument("--train", default="data/shards_wt2")
@@ -165,9 +205,19 @@ def main():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     rung = RUNGS[args.rung]
-    print("%s: %d steps, batch %d x %d, %d seeds, arms %s, train %s"
-          % (args.rung, args.steps, rung.train.batch_size, rung.train.seq_len, args.seeds,
-             " ".join(args.arms), args.train), flush=True)
+    print(
+        "%s: %s steps, batch %d x %d, %d seeds, arms %s, train %s"
+        % (
+            args.rung,
+            args.steps if args.steps else "own",
+            rung.train.batch_size,
+            rung.train.seq_len,
+            args.seeds,
+            " ".join(args.arms),
+            args.train,
+        ),
+        flush=True,
+    )
     ev = heldout_batches(args.val, 8, rung.train.batch_size, rung.train.seq_len)
 
     results = {a: [] for a in args.arms}
@@ -180,12 +230,13 @@ def main():
             steps_arm = own_steps if args.steps is None else args.steps
             qat_arm = over.pop("_qat", "ternary+int8")
             ramp = over.pop("_ramp", None)
-            r = qat_run_arm(rung, seed, steps_arm, qat_arm, args.train, ev, device,
-                            overrides=over, ramp=ramp)
+            r = qat_run_arm(rung, seed, steps_arm, qat_arm, args.train, ev, device, overrides=over, ramp=ramp)
             results[arm].append(r["val"])
-            print("  seed %d %-9s %s val %.4f  train_last %.4f  %5.0f tok/s  (%3.0fs)"
-                  % (seed, arm, over, r["val"], r["train_last"], r["tok_s"],
-                     time.perf_counter() - t), flush=True)
+            print(
+                "  seed %d %-9s %s val %.4f  train_last %.4f  %5.0f tok/s  (%3.0fs)"
+                % (seed, arm, over, r["val"], r["train_last"], r["tok_s"], time.perf_counter() - t),
+                flush=True,
+            )
 
     base = results[args.arms[0]]
     print("\nheld-out loss:", flush=True)
@@ -197,8 +248,11 @@ def main():
             line += "   paired vs %s: mean %+.4f sd %.4f se %.4f" % (args.arms[0], diffs.mean(), sd, se)
         print(line, flush=True)
 
-    print("\nHeld-out loss only. One corpus, one rung, one horizon: a win here is a candidate, not a verdict.\n"
-          "Speed figures include the host-side quantiser and are not performance measurements.", flush=True)
+    print(
+        "\nHeld-out loss only. One corpus, one rung, one horizon: a win here is a candidate, not a verdict.\n"
+        "Speed figures include the host-side quantiser and are not performance measurements.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
