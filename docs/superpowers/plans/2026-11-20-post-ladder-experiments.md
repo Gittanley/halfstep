@@ -400,11 +400,43 @@ worth its tokens up to at least three passes at this corpus size, which prices a
 tokens, ~3.1 h) as a real gain rather than a repetition risk. Nothing here says what a fourth pass does; the
 next point on the axis costs 61 min and is not opened.
 
+### T8.5 The memorisation caveat, clean A/B: 61 min GPU + 15 min build
+
+F2b settled the cross-entropy axis and left the recall axis open in writing: 3 passes cost no nats, but
+"no nats" is not "no memorisation". A 3-pass model could reproduce training sentences more often at
+identical held-out loss, and an epoch-2 Kaggle artifact would ship that behaviour. This is the only
+remaining question that can change whether an epoch-2 artifact is publishable, so it is priced rather than
+noted.
+
+Build (~15 min, CPU-only, no GPU until it is done and dry-run):
+1. `bench/repeat_probe.py::run_arm` gains a `save` argument writing the model after its cosine, and the CLI
+   a `--save` prefix (`_tmp/f2b_p1.pt`, `_tmp/f2b_p3.pt`).
+2. New `bench/memorisation.py`: generate N=64 continuations of 32-token prompts drawn from the eval shards
+   at greedy and at temperature 0.8, and score (a) the longest common substring with the 12.0M-token
+   training stream drawn by the same seed as `draw_pass`, (b) the fraction of generated 8-grams that appear
+   verbatim in that stream, (c) `distinct_n` from `bench/coherence.py` at the same length. All three are
+   length-normalised so the comparison is not confounded by one arm generating shorter text.
+3. Dry-run both arms at 20 steps before paying for the horizon.
+
+Run: `python -u -m bench.repeat_probe --steps-per-pass 2929 --passes 1 3 --seeds 1 --save _tmp/f2b` then
+`python -u -m bench.memorisation _tmp/f2b_p1.pt _tmp/f2b_p3.pt --train data/shards_full --seed 0`.
+Cost: 15 min (1 pass) + 46 min (3 passes) GPU, 5 min scoring = 61 min GPU, ~75 min wall.
+
+Gate: the caveat stays open unless the 3-pass arm's 8-gram overlap exceeds the 1-pass arm's by more than
+its own binomial standard error at 64 continuations; a difference inside that is reported as "not
+distinguishable at 64 samples". If the overlap is genuinely higher, the epoch-2 artifact is labelled as
+higher-recall (not silently shipped), and `docs/REPORT.md`'s repetition conclusion gains that sentence.
+Reject the whole axis if both arms score 0 overlap: at this model size nothing is recited and the caveat is
+moot.
+
+This rides the same 12.0M stream and seed as F2/F2b, so its 1-pass arm is a direct rerun of the recorded
+2.4241 reading: a mismatch there means the harness changed and the A/B is void.
+
 ### T8.5 Ordering and standing rules
 
-F2 done (both forms falsified, repetition equals fresh at equal compute), then F2b, then F1, then F3. F2b
-is cheapest and prices the epoch decision; F1 is the only one that can raise the ceiling; F3 mostly audits
-the fit. Each runs on the local GPU one at a time, may overlap with a
+F2 done (both forms falsified, repetition equals fresh at equal compute), then F2b done (no cost at 3
+passes), then F1, then F3. F2b's recall caveat is T8.5 and runs only if an epoch-2 artifact is going to ship;
+F1 is the only one that can raise the ceiling; F3 mostly audits the fit. Each runs on the local GPU one at a time, may overlap with a
 Kaggle session (different machines), and is quoted in minutes before launch. Results land in
 `docs/MEASURED.md` under their own headings with the residual against the prediction stated next to the
 measurement, so a falsified term is retired in writing rather than quietly refitted.
