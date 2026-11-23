@@ -102,7 +102,7 @@ def main():
         line = "%-5s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
         if base and rule != "adam":
             d, sd, se = paired([r["val"] for r in base], [r["val"] for r in res[rule]])
-            line += " | paired val diff %+.4f (se %.4f)" % (d.mean(), se)
+            line += " | paired vs adam: mean %+.4f sd %.4f se %.4f" % (d.mean(), sd, se)
         print(line)
     pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(args.out).write_text(

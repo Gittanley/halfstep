@@ -1210,6 +1210,33 @@ normalise, sqrt, powers, min/max).
   = 5.3221/5.3218/5.3251/5.3244, flat -- no tuning left. Verdict: real sub-gate effect (18% vs 30%),
   AdamW remains the default; only a 3-epoch horizon check (~27 min, 2 arms x 3 seeds) could reopen it.
 
+### T14.3b Horizon check: the gradient-augmented rule over 3 epochs (wt2 micro)
+
+Does the -18% steps / -0.0885 nats gain survive saturation? One epoch is the regime where the effect was
+found, and our record shows gains move with horizon (depth sharing held, SwiGLU halved under the int path).
+
+- Command: `python -m tools.jobs run t14.3-horizon` (wraps `bench.rule_screen --rung micro --rules adam grad`).
+- Cost: **~8 min GPU** for the full 3 seeds by the job's own estimate (6.3M tokens per seed, 40k tok/s);
+  measured per-arm rate at 700 steps is 65-72 s, so a 3-epoch arm is ~3-4 min and the whole job ~25 min.
+- Gate: paired held-out diff **<= -0.05 nats** for grad vs adam, 3 seeds, plus the printed steps-to-target
+  as the secondary read. Nothing under 0.05 is credited.
+- Pass: carry the rule into T14.3c. Fail: close T14.3 as a sub-gate micro effect; AdamW stays default.
+
+### T14.3c Transfer check: the same rule at the rung that ships (wt2 reference)
+
+The only local test that can justify using the rule in a real run, because every measured effect so far has
+been rung-dependent.
+
+- Command: `python -m tools.jobs run t14.3-ref` (wraps `bench.rule_screen --rung reference --rules adam grad`).
+- Cost: **~96 min GPU** measured basis (8.2M tokens per seed at 18,400 tok/s = ~7.4 min/arm, 2 arms x 3
+  seeds = 44 min of compute; the job prices it at 22.6 min per seed-set including eval, so budget 1.5-2 h).
+- Gate: paired held-out diff **<= -0.05 nats** (the reference rung's own gate). Report the ratio of held-out
+  gain to extra wall-clock, since the rule costs ~5% more per step.
+- Pass: make `rule_grad` the default optimiser for new reference arms and record the transfer. Fail: close
+  T14.3, keep AdamW, write both numbers down.
+- Ordering: T14.3b first (cheap), T14.3c only if T14.3b's mean is negative; a horizon null retires the rule
+  without paying the reference cost.
+
 ### T14.4 Softmax / normalisation: CLOSED by measurement (2026-11-23)
 
 Measured on the shipped artifact over 16 held-out batches of 8x512 (`bench/exp_search.py`), and in

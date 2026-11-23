@@ -102,6 +102,69 @@ def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]]
 
 
 JOBS: dict[str, Job] = {
+    "t14.3-horizon": Job(
+        name="t14.3-horizon",
+        what="the PySR gradient-augmented update rule over 3 epochs of wt2 micro: does -18% steps "
+        "(700 steps, -0.0885 nats) survive saturation? (T14.3b)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "micro",
+                "--rules",
+                "adam",
+                "grad",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/rule_horizon.json",
+            ]
+        ],
+        tokens_per_seed=6.3e6,
+        rate=40000.0,
+        gate="read the printed `paired val diff` for grad vs adam; promote at <= -0.05 nats (3 seeds, "
+        "paired) and keep the steps-to-target column as the secondary read",
+        next_pass="run t14.3-ref before crediting the rule at the shipping rung; record both tables",
+        next_fail="record the number, close T14.3 as sub-gate, keep AdamW the default",
+        block=_paired_gate(0.05, "adam"),
+    ),
+    "t14.3-ref": Job(
+        name="t14.3-ref",
+        what="the same rule at the rung that ships: wt2 reference, 3 epochs, 3 paired seeds; the only "
+        "local test that can justify using it in a real run (T14.3c)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "reference",
+                "--rules",
+                "adam",
+                "grad",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/rule_reference.json",
+            ]
+        ],
+        tokens_per_seed=8.2e6,
+        rate=18400.0,
+        gate="promote at <= -0.05 nats paired (the reference rung's gate is ~0.05); anything smaller is "
+        "inside the schedule and is recorded as a null",
+        next_pass="make it the default optimiser for new reference arms and record the transfer in "
+        "docs/MEASURED.md",
+        next_fail="record the number, close T14.3, AdamW stays the default",
+        block=_paired_gate(0.05, "adam"),
+    ),
     "t12.6-gqa": Job(
         name="t12.6-gqa",
         what="GQA n_kv=2 at reference scale: is -12.5% parameters free? (T12.6)",
