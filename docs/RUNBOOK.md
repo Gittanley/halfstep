@@ -91,6 +91,9 @@ One record in `JOBS` in `tools/jobs.py`:
 
 ## Kaggle: the long runs, 30 GPU-hours a week
 
+What a week, a month and two months of that quota actually buys is estimated in
+`docs/KAGGLE_PLAN.md` (params, tokens, VRAM wall, data mix for the general-purpose model).
+
 The two ship jobs are 20 h here and about 3.1 h on Kaggle's two T4s, so prefer Kaggle for anything
 over 3 h. `kaggle-ship-combo` and `kaggle-ship-emb4` upload the code dataset and push the kernel:
 
