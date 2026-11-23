@@ -59,7 +59,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (597 lines, 59.2 KB)
+## NOTES.md (608 lines, 60.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -68,7 +68,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-23 late: precision sweeps in the testbed  #:561
   2026-11-23 later: the seven ranked arithmetic questions, answered  #:571
 
-## docs/MEASURED.md (2022 lines, 116.6 KB)
+## docs/MEASURED.md (2071 lines, 119.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -154,6 +154,10 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Precision sweeps: what is free, at a fixed point  #:1922
   The remaining arithmetic questions, priced 2026-11-23  #:1942
   The dead ends, retested on the real weights  #:1969
+  The low rows are already at the right bit depth (2026-11-23)  #:2024
+  Re-exporting a loaded artifact was not idempotent (fixed)  #:2043
+  The 8-bit optimizer state, now built  #:2053
+  combo retrain: dry run and export verified  #:2064
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -189,6 +193,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (496 lines, 29.8 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (539 lines, 32.9 KB)
   (history; outline omitted - grep the file if you need it)
 

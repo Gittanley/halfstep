@@ -2020,3 +2020,52 @@ What each one now says:
   parameters, 8 bits of `sqrt(v)` with a per-group scale costs 3.2% of the loss and 8 bits of `log2(v)`
   costs 0.04%. Halving the Adam state from 2 GB to 1 GB at the reference rung is therefore a format
   question, not a precision question — untested on the real model, so it is a priced option, not a result.
+
+## The low rows are already at the right bit depth (2026-11-23)
+
+Prices the last remaining embedding-bytes option on the real weights: keep the shipped 30% mask, but
+store the low rows at 3 or 2 bits per element instead of 4. Per-row scales fitted by least squares
+(`bench/mathlab.py --case real_emb_bits`), 1,022 held-out predictions, deltas against the shipped
+7.45 MiB artifact:
+
+| low rows | high rows | MiB | dCE |
+|---|---|---:|---:|
+| 4 bits | 30% at 8 bits (= shipped, LS scale) | 7.45 | +0.0008 |
+| 3 bits | 30% at 8 bits | 7.10 | +0.0064 |
+| 2 bits | 30% at 8 bits | 6.75 | +0.0310 |
+| 3 bits | none | 6.35 | +0.0386 |
+
+Reading: 3-bit low rows cost 0.018 nats/MiB, five times the measured marginal price of the mask at
+20-30% (0.0025). Keeping more rows at 8 bits and leaving the rest at 4 is the cheaper way to spend the
+same bytes, so the bit depth of the low rows is closed and no 3-bit packer is worth writing. The mask,
+not the bit depth, is the instrument.
+
+## Re-exporting a loaded artifact was not idempotent (fixed)
+
+`save_compressed` -> `load_compressed` -> `save_compressed` drifted 0.65 nats on the same weights.
+Cause: `quantize_ternary` takes gamma = mean|w|, which counts the zero codes, so a row that is already
+ternary (values 0 and +-gamma) gets gamma scaled by the nonzero fraction and its codes clip. Fix: a row
+whose nonzero magnitudes all equal its max keeps that max as gamma, which is exact for an already
+quantised table. Zero of 45,568 master rows are affected, so no existing artifact changes. Regression
+test: `tests/test_export.py::test_exporting_a_loaded_artifact_is_exact` (byte sizes equal, logits
+bit-identical).
+
+## The 8-bit optimizer state, now built
+
+`trainer/opt8.py::Adam8` stores m as fp8 e4m3 with one scale per 64 elements and v as 8 bits over the
+group's log2 range with one (lo, span) per group: 2.19 bytes/parameter against fp32 Adam's 8, i.e.
+2.0 GB -> 1.09 GB of state at the reference rung. Final excess loss against fp32 Adam on the quadratic
+with 14 decades of curvature: 0.990 (lower is a tie at this step count), against 1.171 for a 7-bit
+signed log2 encoder for m and divergence for uint8 of sqrt(v). Two bugs were found building it: the
+initial v state must decode to ~0 (a zero code with span 1 decodes to 1.0 and swallows the first step),
+and m needs mantissa bits, not a pure log code, because its magnitude range inside a group is wide.
+Arms not yet run, so this is a priced option.
+
+## combo retrain: dry run and export verified
+
+The only pending run that changes what ships, made turnkey without adding a rung:
+`python -u -m trainer.train --rung reference --layers 4 --depth 8 --share-attn --int --act-ckpt
+--qat acts`. Measured on this box: 13,902,848 params (matches the screen's arm exactly), 20 steps in
+7.6 s = 10,709 tok/s, peak VRAM 812 MiB. Export round trip: 5.83 MiB, shared block weights stored once
+and restored as shared tensors.
+

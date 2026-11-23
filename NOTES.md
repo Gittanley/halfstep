@@ -595,3 +595,14 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   logits; `tests/test_mathlab.py` pins it. Real-weight cases run GELU as tanh (6e-08, 100x faster).
 - Trap: decoding 4-bit codes as `(uint8 & 0x0F) - top` underflows to 255 for negative codes; widen to int16
   first. That single bug produced a fake "mean|x| 141 vs 4" divergence and looked like a loader mismatch.
+- 3-bit low embedding rows priced on real weights: 7.10 MiB / +0.0064 nats = 0.018 nats/MiB, vs 0.0025
+  for the mask. The mask is the instrument; do not write a 3-bit packer. `mathlab --case real_emb_bits`.
+- Re-export of a loaded artifact drifted 0.65 nats: gamma = mean|w| counts the zero codes. Fixed by
+  keeping a ternary row's own scale in `quantize_ternary`; 0 of 45,568 master rows affected; regression
+  test in `tests/test_export.py`.
+- `trainer/opt8.py::Adam8`: fp8 e4m3 m + 8-bit log2 v = 2.19 B/param (2.0 GB -> 1.09 GB), 0.990 of fp32
+  Adam's excess loss over 14 decades of curvature. Trap: an all-zero v code with span 1 decodes to 1.0,
+  which swallows step 1; initial lo must be -30.
+- combo retrain is turnkey: `--rung reference --layers 4 --depth 8 --share-attn --int --act-ckpt
+  --qat acts`, 13,902,848 params, 380 ms/step, 812 MiB, export 5.83 MiB with shared blocks stored once.
+

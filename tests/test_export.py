@@ -235,3 +235,25 @@ def test_shared_block_weights_are_stored_once(tmp_path):
     load_compressed(p_shared, back)
     assert back.blocks[1].qkv is back.blocks[0].qkv
     assert torch.isfinite(back.blocks[1].qkv.weight).all()
+
+
+def test_exporting_a_loaded_artifact_is_exact(tmp_path):
+    """A second save must not re-quantise the codes: mean|w| counts zeros, so it would shrink gamma
+    and clip the already-ternary rows (measured: +0.65 nats of drift on a double round trip)."""
+    from trainer.configs import get
+    from trainer.export import load_compressed, save_compressed
+    from trainer.model import TinyLM
+
+    cfg = replace(get("tiny").model, layers=2, depth=4, share_attn=True)
+    src = TinyLM(cfg)
+    a, b = str(tmp_path / "a.npz"), str(tmp_path / "b.npz")
+    save_compressed(src, a)
+    once = TinyLM(cfg)
+    load_compressed(a, once)
+    save_compressed(once, b)
+    twice = TinyLM(cfg)
+    load_compressed(b, twice)
+    assert os.path.getsize(a) == os.path.getsize(b)
+    idx = torch.randint(0, cfg.vocab, (2, 16))
+    with torch.no_grad():
+        assert (once(idx) - twice(idx)).abs().max() == 0

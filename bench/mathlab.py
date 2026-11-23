@@ -48,6 +48,7 @@ CASES = (
     "real_repair",
     "real_bits2",
     "real_rank",
+    "real_emb_bits",
     "adam8_log",
 )
 
@@ -940,6 +941,26 @@ def _case_real_rank():
     return rows
 
 
+def _case_real_emb_bits():
+    """The shipped table keeps 30% of rows at 8 bits. Price moving those bytes to 3 and 2 bits per element."""
+    p, idx = real()
+    with np.load(ART, allow_pickle=False) as z:
+        hi = z["meta_emb_hi"].astype(np.int64)
+    m = master_params()["emb"]
+    rows, d = m.shape
+    rest = 5_086_719  # blocks, pos, scales and metadata, measured from the shipped file
+    out = {"case": "real_emb_bits", "rows_hi": str(hi.size)}
+    for name, keep_hi, bits in (("lo4", True, 4), ("lo3", True, 3), ("lo2", True, 2), ("un3", False, 3)):
+        e = _ls_rows(m, bits).astype(np.float64)
+        if keep_hi:
+            e[hi] = _ls_rows(m, 8)[hi]
+        n_hi = hi.size if keep_hi else 0
+        size = (rows - n_hi) * d * bits / 8 + n_hi * d + rest
+        dce, loss = _real_dce({**p, "emb": e}, idx)
+        out[name] = "dCE:%+.4f MiB:%.2f" % (dce, size / 2**20)
+    return out
+
+
 def _case_adam8_log():
     """Dead end: 8-bit Adam state diverged (uint8 of sqrt(v) zeroed small entries).
 
@@ -1007,6 +1028,7 @@ CASES_FN = {
     "real_repair": _case_real_repair,
     "real_bits2": _case_real_bits2,
     "real_rank": _case_real_rank,
+    "real_emb_bits": _case_real_emb_bits,
     "adam8_log": _case_adam8_log,
 }
 

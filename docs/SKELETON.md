@@ -371,21 +371,35 @@ that needs the body.
     def __init__(self, d, ffn, n_experts, top_k=2, shared=True)  #:29  
     def forward(self, x)  #:38  Returns (out, aux). aux is the Switch-style load-balance term, 1.0 when routing is uniform.
 
-# trainer/q158.py (123 lines) -- trainer/q158.py -- ternary (BitNet b1.58) 2-bit codec.
-  CODES_PER_BYTE = ...  #:14
-  TERNARY_SCALE_EPS = ...  #:15
-  DECODE = ...  #:17
-  def encode_value(v: int) -> int  #:20  {-1,0,+1} -> 2-bit code.
-  def build_lut() -> np.ndarray  #:25  [256] uint32: byte -> four int8 lanes packed for __dp4a.
-  def cuh_source() -> str  #:37  
+# trainer/opt8.py (108 lines) -- trainer/opt8.py -- Adam with both moments stored in 8 bits per element.
+  F8 = ...  #:18
+  F8_MAX = ...  #:19
+  def _flat(t, group)  #:22  
+  def enc_f8(t, group)  #:30  One fp8 code plus one fp32 scale per group. For m, whose small entries must survive.
+  def dec_f8(code, s, n, group)  #:37  
+  def enc_log(t, group)  #:41  One uint8 over the group's log2 range plus two fp32 per group. For v, which is positive.
+  def dec_log(code, lo, span, n, group)  #:51  
+  class Adam8(torch.optim.Optimizer)  #:56  AdamW whose moments are 8-bit codes; the parameters themselves stay fp32.
+    def __init__(self, params, lr=1e-3, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01, group=64)  #:59  
+    def _state(self, p)  #:63  
+    @torch.no_grad() def step(self, closure=None)  #:77  
+    def state_bytes(self)  #:102  Bytes of optimizer state actually held, against fp32 Adam's 8 per parameter.
+
+# trainer/q158.py (131 lines) -- trainer/q158.py -- ternary (BitNet b1.58) 2-bit codec.
+  CODES_PER_BYTE = ...  #:15
+  TERNARY_SCALE_EPS = ...  #:16
+  DECODE = ...  #:18
+  def encode_value(v: int) -> int  #:21  {-1,0,+1} -> 2-bit code.
+  def build_lut() -> np.ndarray  #:26  [256] uint32: byte -> four int8 lanes packed for __dp4a.
+  def cuh_source() -> str  #:38  
   def write_cuh(path: str) -> None  #:51  
   def quantize_ternary(w: np.ndarray)  #:56  THE canonical ternary quantisation: per-output-channel (per-row) scale.
-  def pack_codes(q: np.ndarray) -> np.ndarray  #:73  (rows, cols) int8 in {-1,0,1} -> (rows, ceil(cols/4)) uint8, scale-free.
-  def pack_ternary(w: np.ndarray)  #:87  (rows, cols) float -> (codes uint8 (rows, ceil(cols/4)), gamma float32 (rows,)).
-  def pack_ternary_dx(w: np.ndarray)  #:93  Codes for dX = dOut @ W, i.e. the SAME ternary matrix packed transposed.
-  def unpack_codes(packed: np.ndarray) -> np.ndarray  #:106  (rows, nbytes) uint8 -> (rows, nbytes*4) int8 of {-1,0,+1}.
-  def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:115  
-  def unpack_lut_word(byte_value: int) -> np.ndarray  #:120  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
+  def pack_codes(q: np.ndarray) -> np.ndarray  #:81  (rows, cols) int8 in {-1,0,1} -> (rows, ceil(cols/4)) uint8, scale-free.
+  def pack_ternary(w: np.ndarray)  #:95  (rows, cols) float -> (codes uint8 (rows, ceil(cols/4)), gamma float32 (rows,)).
+  def pack_ternary_dx(w: np.ndarray)  #:101  Codes for dX = dOut @ W, i.e. the SAME ternary matrix packed transposed.
+  def unpack_codes(packed: np.ndarray) -> np.ndarray  #:114  (rows, nbytes) uint8 -> (rows, nbytes*4) int8 of {-1,0,+1}.
+  def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:123  
+  def unpack_lut_word(byte_value: int) -> np.ndarray  #:128  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
 # trainer/qat.py (258 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:23  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
@@ -733,84 +747,85 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathlab.py (1037 lines)
+# bench/mathlab.py (1059 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
-  def init_params(seed=0)  #:55  
-  def _ln(x, g, b)  #:78  
-  def _gelu(x)  #:84  
-  def _q_acts(x, bits=8)  #:90  
-  def _ln_nogain(x, eps=1e-5)  #:97  
-  def _pow2_acts(x, bits=8)  #:104  
-  def _gelu_tanh(x)  #:113  
-  def _exp_poly(z, n=8)  #:118  
-  def _q_chan(x, bits=8)  #:123  
-  def _q_sr(x, bits=8, rng=None)  #:133  
-  def _asym_ternary(w)  #:145  
-  def _q_fp8(x, exp_bits=4, man_bits=3)  #:154  
-  def _deq_rows(x, bits=8)  #:164  
-  def _cast(x, kind)  #:170  
-  def _q_block(w, bits=4, group=32)  #:182  
-  def _ternary(w)  #:194  
-  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:201  
-  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:225  
-  def ce(logits, target, chunk=0)  #:266  
-  def hadamard(d)  #:283  
-  def _inputs(seed=0)  #:290  
-  def _logit_case(name, **kw)  #:297  
-  def _case_chunked()  #:315  
-  def _case_fold()  #:323  
-  def _attn_inputs()  #:349  
-  def _softmax_attn(q, k, v)  #:364  
-  def _favor_attn(q, k, v, m, seed=0)  #:372  
-  def _fake_attn(t, hd, seed=8)  #:399  
-  def _rel(got, ref)  #:406  
-  def _case_favor()  #:410  
-  def _case_attnin8()  #:436  
-  def _case_act_bits()  #:454  
-  def _case_w_bits()  #:464  
-  def _case_emb_block()  #:476  
-  def _case_resid()  #:505  
-  def _case_group_scale()  #:515  
-  def _case_act_chan()  #:534  
-  def _case_asym()  #:545  
-  def _case_ce_prec()  #:570  
-  def _case_rot_q()  #:583  
-  def _case_ef_sr()  #:607  
-  def _case_fp8_resid()  #:631  
-  def _case_approx()  #:646  
-  def _case_bfp()  #:656  
-  ART = ...  #:672
-  CKPT = ...  #:673
-  REAL = ...  #:674
-  _R = ...  #:675
-  def set_shapes(s)  #:678  
-  def _int_tab(z, bits, name)  #:684  
-  def artifact_params(path=ART)  #:698  
-  def master_params(path=CKPT)  #:730  
-  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:748  
-  def real()  #:753  
-  _REAL_KW = ...  #:764
-  def _real_loss(p, idx)  #:767  
-  def _real_dce(p, idx)  #:772  
-  def _ls_rows(w, bits=8, iters=3)  #:777  
-  def _tensor_rows(w, bits=8)  #:790  
-  def _levels(w, n)  #:797  
-  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:808  
-  def _case_real_head()  #:817  
-  def _case_real_int8()  #:843  
-  _BLK_KEYS = ...  #:856
-  def _flat(p)  #:859  
-  def _unflat(p, d)  #:867  
-  def _row_scale(p, s)  #:876  
-  def _case_real_repair()  #:881  
-  def _case_real_bits2()  #:914  
-  def _case_real_rank()  #:931  
-  def _case_adam8_log()  #:943  
-  CASES_FN = ...  #:983
-  def run_case(name: str) -> dict  #:1014  
-  def _fmt(v)  #:1018  
-  def main(argv=None) -> None  #:1026  
+  def init_params(seed=0)  #:56  
+  def _ln(x, g, b)  #:79  
+  def _gelu(x)  #:85  
+  def _q_acts(x, bits=8)  #:91  
+  def _ln_nogain(x, eps=1e-5)  #:98  
+  def _pow2_acts(x, bits=8)  #:105  
+  def _gelu_tanh(x)  #:114  
+  def _exp_poly(z, n=8)  #:119  
+  def _q_chan(x, bits=8)  #:124  
+  def _q_sr(x, bits=8, rng=None)  #:134  
+  def _asym_ternary(w)  #:146  
+  def _q_fp8(x, exp_bits=4, man_bits=3)  #:155  
+  def _deq_rows(x, bits=8)  #:165  
+  def _cast(x, kind)  #:171  
+  def _q_block(w, bits=4, group=32)  #:183  
+  def _ternary(w)  #:195  
+  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:202  
+  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:226  
+  def ce(logits, target, chunk=0)  #:267  
+  def hadamard(d)  #:284  
+  def _inputs(seed=0)  #:291  
+  def _logit_case(name, **kw)  #:298  
+  def _case_chunked()  #:316  
+  def _case_fold()  #:324  
+  def _attn_inputs()  #:350  
+  def _softmax_attn(q, k, v)  #:365  
+  def _favor_attn(q, k, v, m, seed=0)  #:373  
+  def _fake_attn(t, hd, seed=8)  #:400  
+  def _rel(got, ref)  #:407  
+  def _case_favor()  #:411  
+  def _case_attnin8()  #:437  
+  def _case_act_bits()  #:455  
+  def _case_w_bits()  #:465  
+  def _case_emb_block()  #:477  
+  def _case_resid()  #:506  
+  def _case_group_scale()  #:516  
+  def _case_act_chan()  #:535  
+  def _case_asym()  #:546  
+  def _case_ce_prec()  #:571  
+  def _case_rot_q()  #:584  
+  def _case_ef_sr()  #:608  
+  def _case_fp8_resid()  #:632  
+  def _case_approx()  #:647  
+  def _case_bfp()  #:657  
+  ART = ...  #:673
+  CKPT = ...  #:674
+  REAL = ...  #:675
+  _R = ...  #:676
+  def set_shapes(s)  #:679  
+  def _int_tab(z, bits, name)  #:685  
+  def artifact_params(path=ART)  #:699  
+  def master_params(path=CKPT)  #:731  
+  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:749  
+  def real()  #:754  
+  _REAL_KW = ...  #:765
+  def _real_loss(p, idx)  #:768  
+  def _real_dce(p, idx)  #:773  
+  def _ls_rows(w, bits=8, iters=3)  #:778  
+  def _tensor_rows(w, bits=8)  #:791  
+  def _levels(w, n)  #:798  
+  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:809  
+  def _case_real_head()  #:818  
+  def _case_real_int8()  #:844  
+  _BLK_KEYS = ...  #:857
+  def _flat(p)  #:860  
+  def _unflat(p, d)  #:868  
+  def _row_scale(p, s)  #:877  
+  def _case_real_repair()  #:882  
+  def _case_real_bits2()  #:915  
+  def _case_real_rank()  #:932  
+  def _case_real_emb_bits()  #:944  
+  def _case_adam8_log()  #:964  
+  CASES_FN = ...  #:1004
+  def run_case(name: str) -> dict  #:1036  
+  def _fmt(v)  #:1040  
+  def main(argv=None) -> None  #:1048  
 
 # bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
@@ -1156,7 +1171,7 @@ that needs the body.
     def encode(self, text, out_type=int)  #:23  
   def test_retrieval_skips_a_distance_that_would_cut_the_fact_off()  #:32  
 
-# tests/test_export.py (237 lines)
+# tests/test_export.py (259 lines)
   def trained(tmp_path, fmt="fp16")  #:19  
   def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:31  
   @pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"]) def test_every_format_round_trips(tmp_path, fmt)  #:46  
@@ -1170,6 +1185,7 @@ that needs the body.
   def test_mixed_precision_embedding_keeps_the_chosen_rows_at_eight_bits(tmp_path)  #:167  
   def test_given_row_scales_are_used_instead_of_absmax(tmp_path)  #:198  
   def test_shared_block_weights_are_stored_once(tmp_path)  #:217  
+  def test_exporting_a_loaded_artifact_is_exact(tmp_path)  #:240  
 
 # tests/test_gemm_dp4a.py (45 lines)
   ROOT = ...  #:8
@@ -1263,16 +1279,17 @@ that needs the body.
   def test_codes_and_scales_refresh_after_each_step()  #:176  
   def test_float32_latent_stays_finite_through_many_steps()  #:190  
 
-# tests/test_intlinear.py (123 lines)
+# tests/test_intlinear.py (129 lines)
   SHAPES = ...  #:20
   def _ternary_weights(N, K, seed=0)  #:23  
   @pytest.mark.parametrize("M,N,K", SHAPES) def test_activation_quantisation_error_only(M, N, K)  #:38  
   def test_ternary_quantisation_of_untrained_weights_is_destructive()  #:52  
-  def test_zeros_deflate_the_derived_scale()  #:69  
-  def test_integer_forward_is_deterministic_bit_for_bit()  #:88  
-  def test_weight_storage_is_two_bits_per_parameter()  #:96  
-  def test_mismatched_input_width_is_refused()  #:107  
-  def test_torch_and_integer_agree_on_exactly_representable_weights()  #:114  
+  def test_a_perfect_ternary_row_keeps_its_scale()  #:69  
+  def test_zeros_still_deflate_a_row_that_is_not_ternary()  #:85  
+  def test_integer_forward_is_deterministic_bit_for_bit()  #:94  
+  def test_weight_storage_is_two_bits_per_parameter()  #:102  
+  def test_mismatched_input_width_is_refused()  #:113  
+  def test_torch_and_integer_agree_on_exactly_representable_weights()  #:120  
 
 # tests/test_intmlp.py (178 lines)
   def _batch(seed=0)  #:16  
@@ -1370,17 +1387,24 @@ that needs the body.
   def dataclasses_replace(cfg, **kw)  #:26  
   def test_mtp_block_gets_gradient_and_does_not_leak_across_forwards()  #:32  
 
-# tests/test_pack.py (81 lines)
-  ROOT = ...  #:13
-  CUH = ...  #:14
-  def test_lut_matches_scalar_unpack_for_all_256_bytes()  #:17  
-  def test_cuh_on_disk_matches_the_generator()  #:27  
-  def test_roundtrip_is_exact_on_a_multiple_of_four()  #:32  
-  def test_padding_handles_non_multiple_of_four()  #:41  
-  def test_padding_bytes_decode_to_zero_not_garbage()  #:50  
-  def test_gamma_is_per_row_mean_abs()  #:58  
-  def test_dx_codes_are_the_transpose_of_the_same_quantisation()  #:64  
-  def test_pack_codes_pads_with_zero_value()  #:77  
+# tests/test_opt8.py (34 lines)
+  def _run(seed=0, steps=20)  #:10  
+  def test_eight_bit_moments_track_fp32_adam_on_curvature_spanning_fourteen_decades()  #:25  
+  def test_the_state_is_two_bytes_per_parameter_against_eights()  #:30  
+
+# tests/test_pack.py (100 lines)
+  ROOT = ...  #:14
+  CUH = ...  #:15
+  def test_lut_matches_scalar_unpack_for_all_256_bytes()  #:18  
+  def test_cuh_on_disk_matches_the_generator()  #:28  
+  def test_roundtrip_is_exact_on_a_multiple_of_four()  #:33  
+  def test_padding_handles_non_multiple_of_four()  #:42  
+  def test_padding_bytes_decode_to_zero_not_garbage()  #:51  
+  def test_gamma_is_per_row_mean_abs()  #:59  
+  def test_a_ternary_row_keeps_its_own_scale()  #:65  
+  def test_quantising_twice_is_the_second_time_a_no_op()  #:73  
+  def test_dx_codes_are_the_transpose_of_the_same_quantisation()  #:81  
+  def test_pack_codes_pads_with_zero_value()  #:95  
 
 # tests/test_qat.py (185 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:14  
