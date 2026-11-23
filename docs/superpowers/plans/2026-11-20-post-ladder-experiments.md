@@ -770,18 +770,18 @@ within 0.005 nats of the shipped 1.5042.** That tolerates one label of quality l
 
 ## Tier 12: three architecture knobs on a real shard slice (priced 2026-11-23, NOT started)
 
-Scope: Muon (orthogonalised momentum), ReLU² instead of GELU in the FFN, and per-head q/k RMS norm,
+Scope: Muon (orthogonalised momentum), ReLU^2 instead of GELU in the FFN, and per-head q/k RMS norm,
 screened on 15M-25M tokens of the actual TinyStories shards rather than the wt2 subset. Two of the three
 already exist, which is why this is cheap: `trainer/loop.py:73` `Muon` ("orthogonalised momentum for 2D
 weights, AdamW for everything else"), `trainer/model.py:41` `qk_norm` (per-head RMS on q and k), and
-`ModelCfg.swiglu`. Only ReLU² is missing.
+`ModelCfg.swiglu`. Only ReLU^2 is missing.
 
 Rung arithmetic: reference rung, int path, batch 8 x 512, measured 13,040 tok/s, so 15M tokens = 3,662 steps
 = **19 min per arm per seed** and 25M = 6,104 steps = 31 min.
 
 | stage | what | GPU | wall |
 |---|---|---:|---:|
-| T12.1 build | `ModelCfg.ffn = "gelu" | "relu2"` (square the ReLU of the 4x FFN, no new params), arm wiring in `bench/method_screen.py`, one test that ReLU² is a different function from GELU and keeps the param count | 0 | 30 min |
+| T12.1 build | `ModelCfg.ffn = "gelu" | "relu2"` (square the ReLU of the 4x FFN, no new params), arm wiring in `bench/method_screen.py`, one test that ReLU^2 is a different function from GELU and keeps the param count | 0 | 30 min |
 | T12.2 Muon LR | Muon's update scale is not AdamW's. Micro sweep over lr 0.005 / 0.02 / 0.05 so the arm measures the optimizer rather than a mistuned LR | 6 min | 8 min |
 | T12.3 micro pre-screen | base / muon / relu2 at wt2 micro, 700 steps, 2 seeds: catches an implementation error before 4 h | 8 min | 10 min |
 | T12.4 main slice | base, muon, relu2, qk_norm x 3 paired seeds at 15M tokens | 3.8 h | 4.0 h |
@@ -800,7 +800,7 @@ Two traps written down before launch:
   retired; that is the only LR interaction this tier buys.
 
 SwiGLU is deliberately NOT re-run: it is measured twice already (-0.0516 sd 0.0131 at micro 5 seeds, -0.0546
-sd 0.0064 at small 3 seeds) and its gain halves under the int path. ReLU² is the untested FFN, and comparing it
+sd 0.0064 at small 3 seeds) and its gain halves under the int path. ReLU^2 is the untested FFN, and comparing it
 against SwiGLU costs one extra 19-min arm per seed and buys a preference, not a decision.
 
 Ordering: T12.1 then T12.2 then T12.3 (46 min of GPU in total, and it is the only spend that can cancel the
@@ -840,6 +840,100 @@ or 12 h locally, and its dry run and export are already verified.
 Order: GQA first (19 min x 3 decides whether the parameter lever is free), then the combo retrain unless
 GQA plus combo is what actually ships. Do not start either unasked.
 
+## Tier 13: the open-model route to a <=1B model that scores on benchmarks (priced 2026-11-23, NOT started)
+
+Why this tier exists: pretraining 1B from scratch on this budget is 363 weeks of Kaggle quota (T13.0),
+so it is not a candidate. A <=1B model that beats its own class is obtained by compressing, distilling
+and RL-tuning a model somebody else already paid to train. This tier prices that, in the order that
+yields the most benchmark per GPU-hour, and states which rows need money.
+
+### T13.0 The arithmetic that sets the ceiling (measured constants, no guessing)
+
+Compute-optimal is `C = 120 N^2` MACs. The quota is `30 GPU-h/week x 3.07 T-MAC/s x 3600`
+= **3.3e17 MAC/week** (Kaggle measured: 34,507 tok/s aggregate on 2x T4 = 124.2M tokens per wall-hour).
+
+| target | MACs at D/N 20 | weeks at 3.3e17/wk |
+|---|---:|---:|
+| 150M | 2.7e18 | 8.2 |
+| 300M | 1.08e19 | 33 |
+| 500M | 3.0e19 | 91 |
+| 1B | 1.2e20 | 363 |
+
+Inverted: `N = sqrt(3.3e17 x weeks / 120)`. 8.7 weeks -> 155M; at the measured 4.6 T-MAC/s dp4a ceiling
+instead of 3.07 -> 190M. The shape (`N ~ sqrt(C)`) is not in doubt; the constant rests on one measured
+point at 29.6M, and it would take a 10x error to move the answer to 500M.
+
+VRAM: 16 B/param for fp32 masters + AdamW (150M = 2.4 GB, 300M = 4.8 GB) against 6.2 B/param with
+Adam8 (0.93 / 1.86 GB). Kaggle gives 14.56 GB per T4; local is 4 GB, so 7B and 9B cannot be held for
+training at any precision.
+
+What a 150M actually does, so the number is not oversold: fluent multi-paragraph English; one- and
+two-step instructions; JSON, summarise, rewrite, classify, extract with an example in the prompt; short
+Python (a function from a description, ~10-20 lines). It cannot recall specific facts, cannot do
+multi-step arithmetic or reasoning, and GSM8K is 0. Benchmarks land at MMLU ~25% (chance for 4-way),
+HellaSwag upper-20s to low-30s, ARC-easy low-30s, which is the GPT-2-small (124M) band.
+
+Consequence: 150M pretrained is the $0 ceiling. 300-500M needs T13.6. 1B needs rent.
+
+### T13.1 Post-hoc int4 on an open 0.5-1B checkpoint, ~2 h Kaggle
+
+Per-group int4 weights, per-token int8 activations, calibration only, no training. The nibble packer
+and the mixed-width table writer already exist for the embedding (`trainer/export.py::_int_table`,
+`emb_hi`), so the work is generalising them to any 2-D weight plus a calibration pass over domain text.
+Cost: 1 B weights at batch 1, 128 x 2048 calibration tokens = minutes of forward. Output bytes
+~0.5 B/param plus scales (1B -> ~550 MB).
+
+Gate: on held-out domain text, post-hoc int4 on an ordinarily-trained model is expected at +0.02 to
++0.05 nats against its own fp16 form (our only measured post-hoc datapoint is the 4-bit embedding,
++0.0127); coherence distinct-3 must stay >= 0.97. Ship only when bytes and task loss both beat the fp16
+baseline being replaced. A post-hoc ternary attempt is NOT part of this item: on a model trained at
+full width it is the one form measured to be invalid (bit-width frontier, `NOTES.md:173`).
+
+### T13.2 QLoRA fine-tune of the int4 model, 1-3B tokens per week of quota
+
+Frozen weights keep about a third of the training FLOPs (forward only for the base, backward through
+adapters), so a 1B model sees roughly 3x the tokens per GPU-hour that full training would. Task-quality
+gate only: exact-match or unit-test accuracy on the target task, not nats. 1B QLoRA on Kaggle is
+feasible at batch 1 with checkpointing; 7B is batch 1 and slow.
+
+### T13.3 One GRPO round, ~1 week of quota, and it is decode-bound
+
+Budget: 8 rollouts x 256 tokens x 10k prompts = 20.5M generated tokens. At the few hundred tok/s a 1B
+int4 model gives on one T4, that is about a week of quota per round, and the FLOPs are not the binding
+term. Prerequisite, unchanged from the KV-cache work: torch decode is unpaved here (47-117 tok/s
+measured at 29.6M, and the same compiled code measured 227 then 45 tok/s), so a hand-written decode
+loop with fixed buffers is required before any RL round is worth launching. Reward must be verifiable
+(unit tests, exact-match arithmetic): a learned reward model is a separate training run.
+
+### T13.4 Distil a 30B+ teacher into a 1B student, needs rent, ~$100-250
+
+5B distilled tokens at 1B = 3e19 MAC. At 25-40 T-MAC/s on a rented 24 GB card that is 200-400 GPU-hours.
+This is the only row in this tier that reaches "punches above its weight" at 1B, and it is the honest
+price of that claim.
+
+### T13.5 Ternary-QAT conversion of an existing checkpoint, needs rent, days
+
+BitNet-style conversion is a training run at 5-10% of the original pretrain tokens. At 1B that is
+10-20B tokens = 2-4 years of quota at the measured 1,000 tok/s aggregate, and at 7B/9B the fp32 masters
+alone are 28-36 GB. Not a $0 item at any model size above 150M.
+
+### T13.6 The only $0 path to 300-500M: a pipelined tensor-core int8 GEMM
+
+Measured: the hand-written `mma.sync` kernel reaches 0.73 T-MAC/s = 1.1% of the 65 T-MAC/s T4 int8
+peak, ~6x slower than local dp4a, because it has no software pipelining (`kaggle/tc_probe`,
+`bench/tc_gemm.cu`). A cutlass-grade pipelined kernel at 25 T-MAC/s is 8x the current rate, which makes
+500M ~11 weeks of quota and 1B ~45. Cost is 2-3 weeks of coding at this project's measured pace, not
+money; it is the only lever in this document that converts effort into compute.
+
+### T13.7 Ordering and kill conditions
+
+Order: T13.1 (2 h) -> T13.2 (weeks of quota) -> T13.3 (one round) -> T13.4/T13.5 only if rent is
+approved -> T13.6 in parallel with whichever of those is running, because it is CPU-side coding.
+
+Kills: if T13.1 loses more than 0.05 nats on the target task, int4 is abandoned for that model and the
+open-model route ends at fp16; if a GRPO round shows no measurable task-accuracy gain, RL on a 1B stops
+being a lever at this budget and the quota goes back to distillation of more tokens.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
@@ -852,4 +946,7 @@ is within 1.2% of the code entropy), so its items are retrains that remove numbe
 T10.1's flag is built and waiting on a GPU run. Tier 11 turns those prices into the bytes-versus-nats
 frontier: pick the smallest file whose measured total is within 0.005 nats of 1.5042, sort knobs by
 nats/MB (RoPE before block sharing before any 3-bit embedding), and confirm a chosen combination with
-one arm rather than one arm per knob.
+one arm rather than one arm per knob. Tier 13 is the open-model route, and its first row is the only
+cheap one: int4 on an existing 0.5-1B checkpoint is 2 h and is decided by task loss, not by nats alone.
+Everything above 190M params is gated on T13.6 (a pipelined tensor-core GEMM) or on rent, and the
+ceiling arithmetic in T13.0 is what says so.
