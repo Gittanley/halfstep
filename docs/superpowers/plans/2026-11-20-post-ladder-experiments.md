@@ -925,14 +925,57 @@ peak, ~6x slower than local dp4a, because it has no software pipelining (`kaggle
 500M ~11 weeks of quota and 1B ~45. Cost is 2-3 weeks of coding at this project's measured pace, not
 money; it is the only lever in this document that converts effort into compute.
 
-### T13.7 Ordering and kill conditions
+### T13.7 The $0 endpoint: 147M on 3B tokens, 8 weeks of quota (priced 2026-11-23, NOT started)
 
-Order: T13.1 (2 h) -> T13.2 (weeks of quota) -> T13.3 (one round) -> T13.4/T13.5 only if rent is
-approved -> T13.6 in parallel with whichever of those is running, because it is CPU-side coding.
+This is the largest model this stack can actually finish on free quota, and it is the endpoint the
+whole plan has been building toward. It is not the shipped 29.6M artifact and it does not replace it.
+
+Config, verified by construction (`dataclasses.replace` on the reference rung, params counted):
+`d=1024, layers=11, ffn=4096, heads=16, vocab 8192, ctx 512, tied head` -> **147,372,032 params**.
+Artifact 41-49 MiB at 0.35 B/param (ternary blocks plus an 8-bit embedding).
+
+Cost arithmetic. Measured anchor: 34,507 tok/s aggregate at 29.6M = 2 x 3.07 T-MAC/s. MAC/s is
+constant in N (6N MACs per token, so tok/s scales as 1/N), which gives 6,948 tok/s aggregate at 147M.
+
+| tokens | wall-hours at 2 GPUs | GPU-hours | weeks of the 30 GPU-h quota |
+|---|---:|---:|---:|
+| 3.0B | 120 | 240 | **8.0** |
+| 10.0B | 400 | 800 | 26.7 |
+
+Why 3B: at a fixed 8 weeks the compute-optimal split is `N = sqrt(2.64e18 / 120)` = 148M and
+`D = 20N` = 3.0B, so the quota-derived N and the Chinchilla split coincide here. Overtraining to 10B
+buys about 0.02-0.03 nats per doubling for 3.3x the quota; it is the right move only if quota would
+otherwise sit idle, which it will not while T13.1-T13.3 are open.
+
+T13.7a prerequisite probe, ~9 min of quota: 200 steps at 147M, per-GPU batch 8, to replace the 1/N
+extrapolation with a measurement. If measured aggregate tok/s is below 5,500 the table above is >25%
+optimistic and the token target drops to 2.2B for the same 8 weeks. Do not start the full run off an
+extrapolation.
+
+Data: the mix already specified in `docs/KAGGLE_PLAN.md` (FineWeb-Edu sample-10BT bulk, Cosmopedia v2
+slice, math 12%, python 8%, with math and python repeated 2-3x per the measured compute law). 3B tokens
+is a single pass over a 3B slice, so the repetition question does not arise.
+
+Gate, and it is a comparison not an absolute: BPB on a held-out mix slice, never training loss. The
+paired control is an equal-quota small arm, `60M on 7.35B tokens` (same 240 GPU-h, D/N 122). The 147M
+arm must beat it by **>= 0.02 nats** on held-out mix text. If it does not, the smaller model ships: same
+quality, fewer bytes, cheaper to serve. This is the only place in the plan where a bigger model is
+compared at equal compute rather than at equal tokens, because at fixed quota that is the only fair test.
+
+Arms to register in `bench/method_screen.py`: `n147_d3b` and `n060_d735b` (the latter exists only as the
+control). Kaggle twin: `--gpus 2 --batch 8 --int --act-ckpt --qat acts` with the larger `d/layers/ffn`.
+
+### T13.8 Ordering and kill conditions
+
+Order: T13.1 (2 h) -> T13.2 (weeks of quota) -> T13.3 (one round) -> T13.7a probe then T13.7 if the
+probe holds -> T13.4/T13.5 only if rent is approved -> T13.6 in parallel with whichever of those is
+running, because it is CPU-side coding.
 
 Kills: if T13.1 loses more than 0.05 nats on the target task, int4 is abandoned for that model and the
 open-model route ends at fp16; if a GRPO round shows no measurable task-accuracy gain, RL on a 1B stops
-being a lever at this budget and the quota goes back to distillation of more tokens.
+being a lever at this budget and the quota goes back to distillation of more tokens; if T13.7's 147M arm
+fails to beat the equal-quota 60M arm by 0.02 nats, the plan's ceiling is 60M-scale and the 147M row is
+deleted rather than retried with more tokens.
 
 ## Definition of done for this plan
 
@@ -949,4 +992,5 @@ nats/MB (RoPE before block sharing before any 3-bit embedding), and confirm a ch
 one arm rather than one arm per knob. Tier 13 is the open-model route, and its first row is the only
 cheap one: int4 on an existing 0.5-1B checkpoint is 2 h and is decided by task loss, not by nats alone.
 Everything above 190M params is gated on T13.6 (a pipelined tensor-core GEMM) or on rent, and the
-ceiling arithmetic in T13.0 is what says so.
+ceiling arithmetic in T13.0 is what says so. T13.7 is the endpoint that arithmetic allows: 147M params
+on 3B tokens in 8 weeks of quota, gated on a 9-minute probe and on beating an equal-quota 60M control.
