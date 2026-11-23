@@ -450,6 +450,34 @@ Risk: the int8 head path already exists and was a quality null (-0.02..+0.08 nat
 this moves memory and speed only. If the chunked dp4a head measures slower than flat, the item is closed
 with that reading, not retried with a different chunk size.
 
+### T9.3 The arithmetic surface: what is checked and what is not, measured 2026-11-23
+
+Thirteen rules are checked in `bench/mathlab.py` (float32; int8 acts; 2/3/4/6/8-bit weights; ternary;
+2-6-bit activations; static softmax shift; chunked CE; norm-gain fold; power-of-two act scale; int8 q/k/v
+attention; FAVOR+; bf16/fp16 residual; group scales on ternary masters). The remainder, split by whether
+arithmetic can settle it at all:
+
+Arithmetic, still unchecked, ordered by whether a decision could ride on the result:
+
+1. Per-channel vs per-token activation scales. Kernels use per-token absmax; a per-channel vector may cut
+   the int8 activation error. Cross-step reuse of a scale was already shown unsafe (`bench/scale_drift.py`),
+   so this is a per-batch statistic.
+2. Asymmetric ternary {-a, 0, +b}, and per-row vs per-block gamma. Costs one more fp16 per row. Post-hoc
+   only: the shipped gamma is a trained parameter, so applying it means retraining.
+3. bf16/fp16 logits and cross entropy: shrinks the head's output buffer. Error unmeasured.
+4. Hadamard rotation plus quantisation in the testbed. Rotation is exact and cuts the static-int8 relative
+   L2 error from 0.0335 to 0.0166 on real weights, but the per-row absmax passes it would delete cost
+   0.00 ms, so it is a speed lever that is already free.
+5. Error feedback / residual carry on quantisation, and stochastic vs round-to-nearest. Arithmetic at a
+   fixed point; the real answer needs training, so the testbed alone settles nothing.
+6. fp8 e4m3/e5m2 emulation, int16 residual with a per-token exponent, per-layer bit allocation across
+   blocks. All priceable, none blocking.
+7. Softmax/exp and GELU approximations. Error is measurable, but the device exp is one MUFU op, so no
+   decision rides on it.
+
+Not settlable by pure math, so "every variant" has no meaning here: whether a changed rule still reaches
+1.5 nats (training dynamics), throughput (the hardware), and coherence (generated text).
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently

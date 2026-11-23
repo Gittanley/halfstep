@@ -1938,3 +1938,30 @@ row has three distinct values), so no packing layout buys anything there: the sh
 limited by the *number of bits*, not by the scale granularity, and `gamma` at fp16 costs 0.05% of the
 master's own error. Activation precision is the one place a sweep is nearly flat down to 2 bits, which
 matches the measured artefact result that ternary weights dominate the error budget.
+
+### The remaining arithmetic questions, priced 2026-11-23
+
+Seven more rules in the testbed. Deltas are against the same forward at 8-bit operands and ternary weights
+unless stated.
+
+| rule | result | reading |
+|---|---|---|
+| per-channel activation scales vs per-token | 8-bit -0.00015, 4-bit -0.001 (token is -0.0018), 3-bit +0.001 (token is -0.0012) | no win; the shipped per-token rule stands |
+| asymmetric ternary `{-a, 0, +b}` | dCE -0.0058 vs symmetric -0.0085 | 0.0028 nats better at 2 bits + one fp16 per row, post-hoc only |
+| bf16 logits before CE | +4.8e-05 | the head's output buffer can be bf16 |
+| fp16 logits before CE | +2.4e-06 | free |
+| fp8 e4m3 weights | -0.0199 | beats ternary as expected; a format, not a compression |
+| fp8-emulated 3-bit activations | +0.0010 | free |
+| int16 residual, per-token exponent | -0.0045 | free |
+| int12 residual, per-token exponent | +0.0035 | free |
+| error feedback between 32-wide groups, 4 bits | 0.0967 vs 0.0967 plain | exactly no gain at one pass |
+| stochastic rounding, 4 bits | 0.1629 vs 0.0967 plain | worse per single draw, unbiased in expectation |
+| Hadamard rotation, 4-bit, no outlier channel | 0.1409 vs 0.1370 plain | no gain, nothing to redistribute |
+| Hadamard rotation, 4-bit, one channel x20 | **0.1096 vs 0.2087 plain** | confirmed mechanism: rotation pays for outliers only |
+| tanh GELU | -5.7e-08 | free |
+| exp as `(1 + z/8)^8` | +0.0088 | a function change with no arithmetic saving on a device |
+
+Two of these close questions that were open: **error feedback does nothing at a single pass** (the gain
+people report comes from repeated rounding of accumulating updates in training), and **rotation is not a
+general lever** — its 0.0335 -> 0.0166 result on the real model came from per-channel outliers, which this
+synthetic weight matrix does not have until one is added by hand.

@@ -90,3 +90,41 @@ def test_group_scales_are_exact_on_ternary_masters():
 def test_a_bf16_residual_stream_is_free_in_loss():
     r = run_case("resid")
     assert abs(float(r["bf16"].split()[0].split(":")[1])) < 1e-3, r
+
+
+def test_rotation_only_pays_when_a_channel_is_an_outlier():
+    """Hadamard rotation redistributes channel magnitude; with no outliers there is nothing to redistribute."""
+    r = run_case("rot_q")
+    flat_plain = float(r["flat_b4"].split()[0].split(":")[1])
+    flat_rot = float(r["flat_b4"].split()[1].split(":")[1])
+    spike_plain = float(r["spike_b4"].split()[0].split(":")[1])
+    spike_rot = float(r["spike_b4"].split()[1].split(":")[1])
+    assert abs(flat_rot - flat_plain) < 0.05 * flat_plain, r
+    assert spike_rot < 0.7 * spike_plain, r
+
+
+def test_bf16_logits_and_an_int16_residual_cost_nothing():
+    assert abs(float(run_case("ce_prec")["bf16"].split(":")[1])) < 1e-3
+    r = run_case("fp8_resid")
+    assert abs(float(r["resid16"].split(":")[1])) < 0.01, r
+    assert abs(float(r["resid12"].split(":")[1])) < 0.01, r
+
+
+def test_asymmetric_ternary_beats_the_symmetric_rule_at_the_same_bits():
+    r = run_case("asym")
+    sym = float(r["sym"].split(":")[1])
+    asym = float(r["asym"].split(":")[1])
+    assert asym > sym, r
+
+
+def test_the_tanh_gelu_is_free_and_the_polynomial_exp_is_not():
+    r = run_case("approx")
+    assert abs(float(r["gelu_tanh"].split()[0].split(":")[1])) < 1e-5, r
+    assert float(r["exp_poly"].split()[0].split(":")[1]) > 1e-3, r
+
+
+def test_per_channel_scales_do_not_beat_per_token_scales():
+    r = run_case("act_chan")
+    tok = float(r["b8"].split()[0].split(":")[1])
+    chan = float(r["b8"].split()[1].split(":")[1])
+    assert abs(chan - tok) < 0.005, r

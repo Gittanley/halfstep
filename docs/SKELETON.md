@@ -733,44 +733,57 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathlab.py (503 lines)
+# bench/mathlab.py (697 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
-  def init_params(seed=0)  #:31  
-  def _ln(x, g, b)  #:54  
-  def _gelu(x)  #:60  
-  def _q_acts(x, bits=8)  #:66  
-  def _ln_nogain(x, eps=1e-5)  #:73  
-  def _pow2_acts(x, bits=8)  #:80  
-  def _deq_rows(x, bits=8)  #:89  
-  def _cast(x, kind)  #:95  
-  def _q_block(w, bits=4, group=32)  #:104  
-  def _ternary(w)  #:116  
-  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:123  
-  def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64")  #:139  
-  def ce(logits, target, chunk=0)  #:178  
-  def hadamard(d)  #:195  
-  def _inputs(seed=0)  #:202  
-  def _logit_case(name, **kw)  #:209  
-  def _case_chunked()  #:227  
-  def _case_fold()  #:235  
-  def _attn_inputs()  #:261  
-  def _softmax_attn(q, k, v)  #:276  
-  def _favor_attn(q, k, v, m, seed=0)  #:284  
-  def _fake_attn(t, hd, seed=8)  #:311  
-  def _rel(got, ref)  #:318  
-  def _case_favor()  #:322  
-  def _case_attnin8()  #:348  
-  def _case_act_bits()  #:366  
-  def _case_w_bits()  #:376  
-  def _case_emb_block()  #:388  
-  def _case_resid()  #:417  
-  def _case_group_scale()  #:427  
-  def _case_bfp()  #:446  
-  CASES_FN = ...  #:462
-  def run_case(name: str) -> dict  #:480  
-  def _fmt(v)  #:484  
-  def main(argv=None) -> None  #:492  
+  def init_params(seed=0)  #:32  
+  def _ln(x, g, b)  #:55  
+  def _gelu(x)  #:61  
+  def _q_acts(x, bits=8)  #:67  
+  def _ln_nogain(x, eps=1e-5)  #:74  
+  def _pow2_acts(x, bits=8)  #:81  
+  def _gelu_tanh(x)  #:90  
+  def _exp_poly(z, n=8)  #:95  
+  def _q_chan(x, bits=8)  #:100  
+  def _q_sr(x, bits=8, rng=None)  #:110  
+  def _asym_ternary(w)  #:122  
+  def _q_fp8(x, exp_bits=4, man_bits=3)  #:131  
+  def _deq_rows(x, bits=8)  #:141  
+  def _cast(x, kind)  #:147  
+  def _q_block(w, bits=4, group=32)  #:159  
+  def _ternary(w)  #:171  
+  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:178  
+  def forward( p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf" )  #:202  
+  def ce(logits, target, chunk=0)  #:243  
+  def hadamard(d)  #:260  
+  def _inputs(seed=0)  #:267  
+  def _logit_case(name, **kw)  #:274  
+  def _case_chunked()  #:292  
+  def _case_fold()  #:300  
+  def _attn_inputs()  #:326  
+  def _softmax_attn(q, k, v)  #:341  
+  def _favor_attn(q, k, v, m, seed=0)  #:349  
+  def _fake_attn(t, hd, seed=8)  #:376  
+  def _rel(got, ref)  #:383  
+  def _case_favor()  #:387  
+  def _case_attnin8()  #:413  
+  def _case_act_bits()  #:431  
+  def _case_w_bits()  #:441  
+  def _case_emb_block()  #:453  
+  def _case_resid()  #:482  
+  def _case_group_scale()  #:492  
+  def _case_act_chan()  #:511  
+  def _case_asym()  #:522  
+  def _case_ce_prec()  #:547  
+  def _case_rot_q()  #:560  
+  def _case_ef_sr()  #:584  
+  def _case_fp8_resid()  #:608  
+  def _case_approx()  #:623  
+  def _case_bfp()  #:633  
+  CASES_FN = ...  #:649
+  def run_case(name: str) -> dict  #:674  
+  def _fmt(v)  #:678  
+  def main(argv=None) -> None  #:686  
 
 # bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
@@ -1298,7 +1311,7 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
 
-# tests/test_mathlab.py (92 lines)
+# tests/test_mathlab.py (130 lines)
   def _load(p, model)  #:14  
   def test_testbed_forward_matches_the_real_model_in_float64()  #:30  
   def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out()  #:42  
@@ -1309,6 +1322,11 @@ that needs the body.
   def test_four_bit_activations_and_weights_are_nearly_free_at_a_fixed_point()  #:75  
   def test_group_scales_are_exact_on_ternary_masters()  #:82  
   def test_a_bf16_residual_stream_is_free_in_loss()  #:90  
+  def test_rotation_only_pays_when_a_channel_is_an_outlier()  #:95  
+  def test_bf16_logits_and_an_int16_residual_cost_nothing()  #:106  
+  def test_asymmetric_ternary_beats_the_symmetric_rule_at_the_same_bits()  #:113  
+  def test_the_tanh_gelu_is_free_and_the_polynomial_exp_is_not()  #:120  
+  def test_per_channel_scales_do_not_beat_per_token_scales()  #:126  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  

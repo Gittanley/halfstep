@@ -567,3 +567,21 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - group_scale: on ternary masters every group size 16..512 is EXACT at 3 and 4 bits (three distinct
   values per row), so block scales buy nothing on this artifact; the limit is bits, not granularity.
 - 9 new tests in tests/test_mathlab.py; not checked: anything about training dynamics.
+
+## 2026-11-23 later: the seven ranked arithmetic questions, answered
+
+- act_chan: per-channel scales are not better than per-token (8-bit -0.00015 vs 0, 3-bit worse). Keep
+  per-token absmax.
+- asym ternary {-a,0,+b}: -0.0058 vs -0.0085 symmetric = 0.0028 nats better at the same 2 bits + 1 fp16/row.
+  Post-hoc only (gamma is trained), so it is a retrain decision, not an artifact patch.
+- ce_prec: bf16 logits +4.8e-05, fp16 +2.4e-06 -> head output buffer can be bf16.
+- rot_q: rotation does NOT help a flat matrix (0.1409 vs 0.1370 at 4 bits) and halves the error
+  (0.1096 vs 0.2087) when one channel is x20. The real-model 0.0335->0.0166 came from outliers. Honest
+  mechanism, not a general lever.
+- ef_sr: error feedback between 32-wide groups is EXACTLY no gain at one pass (0.0967 both); stochastic
+  rounding is worse per draw (0.1629). EF gains need repeated rounding in training.
+- fp8_resid: fp8 weights -0.0199 (format, not compression), fp8 3-bit acts +0.001, int16 residual -0.0045,
+  int12 +0.0035 -> the whole activation buffer can be int16/12 or bf16 for free.
+- approx: tanh GELU -5.7e-08 (free), exp as (1+z/8)^8 +0.0088 (function change, no device saving).
+- Plan: T9.3 records the checked/unchecked surface; items answered here should be struck when the plan is
+  next edited.

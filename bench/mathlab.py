@@ -25,6 +25,7 @@ CASES = (
     "fp32", "int8", "ternary", "static", "chunked",
     "fold", "bfp", "favor", "attnin8",
     "act_bits", "w_bits", "emb_block", "resid", "group_scale",
+    "act_chan", "asym", "ce_prec", "rot_q", "ef_sr", "fp8_resid", "approx",
 )
 
 
@@ -86,6 +87,57 @@ def _pow2_acts(x, bits=8):
     return np.clip(np.rint(x / scale), -top, top).astype(np.int8), scale
 
 
+def _gelu_tanh(x):
+    """The tanh approximation of GELU: a different function, five cheap ops instead of an erf."""
+    return 0.5 * x * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (x + 0.044715 * x**3)))
+
+
+def _exp_poly(z, n=8):
+    """exp as (1 + z/n)^n, positive for z >= -n. A different function, priced as one."""
+    return np.maximum(1.0 + z / n, 1e-30) ** n
+
+
+def _q_chan(x, bits=8):
+    """Per-CHANNEL absmax: one scale per feature over the whole batch, instead of one per token row."""
+    top = 2 ** (bits - 1) - 1
+    axes = tuple(range(x.ndim - 1))
+    amax = np.abs(x).max(axis=axes, keepdims=True)
+    scale = np.maximum(amax / top, 1e-8)
+    q = np.clip(np.rint(x / scale), -top, top)
+    return q.astype(np.int8), scale
+
+
+def _q_sr(x, bits=8, rng=None):
+    """Stochastic rounding: round up with probability equal to the fractional part, so the error is unbiased."""
+    rng = rng or np.random.default_rng(0)
+    top = 2 ** (bits - 1) - 1
+    amax = np.abs(x).max(axis=-1, keepdims=True)
+    scale = np.maximum(amax / top, 1e-8)
+    z = x / scale
+    lo = np.floor(z)
+    q = lo + (rng.random(z.shape) < (z - lo))
+    return np.clip(q, -top, top).astype(np.int8), scale
+
+
+def _asym_ternary(w):
+    """Two-sided ternary: separate scale for negatives and positives. Costs one more fp16 per row."""
+    a = np.abs(w[w < 0]).mean() if (w < 0).any() else 0.0
+    b = w[w > 0].mean() if (w > 0).any() else 0.0
+    q = np.where(w > b / 2, 1.0, np.where(w < -a / 2, -1.0, 0.0))
+    rec = q * np.where(q > 0, b, a)
+    return rec, a, b
+
+
+def _q_fp8(x, exp_bits=4, man_bits=3):
+    """Emulate e4m3: round the mantissa to 3 bits, clamp to the format's exponent range."""
+    a = np.abs(x)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        e = np.floor(np.log2(np.where(a > 0, a, 1.0)))
+    e = np.clip(e, -(2 ** (exp_bits - 1)) + 1, 2 ** (exp_bits - 1) - 1 - man_bits)
+    step = np.exp2(e - man_bits)
+    return np.rint(x / step) * step
+
+
 def _deq_rows(x, bits=8):
     """Quantise per row and dequantise, so the product is computed from int8 operands."""
     q, sc = _q_acts(x, bits)
@@ -98,6 +150,9 @@ def _cast(x, kind):
         return (x.astype(np.float32).view(np.uint32) & np.uint32(0xFFFF0000)).view(np.float32).astype(np.float64)
     if kind == "fp16":
         return x.astype(np.float16).astype(np.float64)
+    if kind.startswith("pow2_"):
+        q, sc = _pow2_acts(x, int(kind.split("_")[1]))
+        return q.astype(np.float64) * sc
     return x
 
 
@@ -122,13 +177,21 @@ def _ternary(w):
 
 def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8):
     """One projection under a chosen arithmetic. Returns (out, multiplies, adds)."""
-    if acts in ("int8", "pow2"):
+    if acts == "chan":
+        qx, sx = _q_chan(x, abits)
+        x = qx.astype(np.float64) * sx
+    elif acts == "sr":
+        qx, sx = _q_sr(x, abits)
+        x = qx.astype(np.float64) * sx
+    elif acts in ("int8", "pow2"):
         qx, sx = _q_acts(x, abits) if acts == "int8" else _pow2_acts(x, abits)
         x = qx.astype(np.float64) * sx
     if weights == "ternary":
         codes, gamma = _ternary(w)
         out = x @ codes.T * gamma.T  # codes are +-1/0: one add per element, no multiply
         return out, 0, int(codes.size)
+    if weights == "fp8":
+        return x @ _q_fp8(w).T, int(w.size), int(w.size)
     if weights == "int8":
         qw, sw = _q_acts(w, wbits)
         out = (x @ qw.T.astype(np.float64)) * sw.T
@@ -136,7 +199,9 @@ def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8):
     return x @ w.T, int(x.shape[-1] * w.shape[0]), int(x.shape[-1] * w.shape[0])
 
 
-def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64"):
+def forward(
+    p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64", gelu="erf"
+):
     """The model's arithmetic. Returns (logits, cost) where cost = (multiplies, adds) per token."""
     s = SHAPES
     x = p["emb"][idx] + p["pos"][: idx.shape[1]][None]
@@ -156,7 +221,7 @@ def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abi
         sc = q @ k.transpose(0, 1, 3, 2) / np.sqrt(hd)
         sc = np.where(np.triu(np.ones((t, t), bool), 1)[None, None], -np.inf, sc)
         shift = sc.max(axis=-1, keepdims=True) if softmax == "max" else 60.0
-        wts = np.exp(sc - shift)
+        wts = np.exp(sc - shift) if softmax != "poly" else _exp_poly(sc - shift)
         p_att = wts / wts.sum(axis=-1, keepdims=True)
         if attn in ("v8", "all8"):
             p_att, v = _deq_rows(p_att), _deq_rows(v)
@@ -167,7 +232,7 @@ def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abi
         h = _ln(x, *blk["ln2"])
         f1, m, a = _mm(h, blk["w1"], weights, acts, abits, wbits)
         mult, add = mult + m, add + a
-        f2, m, a = _mm(_gelu(f1), blk["w2"], weights, acts, abits, wbits)
+        f2, m, a = _mm(_gelu(f1) if gelu == "erf" else _gelu_tanh(f1), blk["w2"], weights, acts, abits, wbits)
         mult, add = mult + m, add + a
         x = _cast(x + f2, resid)
     h = _ln(x, *p["lnf"])
@@ -443,6 +508,128 @@ def _case_group_scale():
     return rows
 
 
+def _case_act_chan():
+    """Per-channel activation scales against the per-token absmax the kernels use."""
+    rows = {"case": "act_chan"}
+    base = _logit_case("tok8", acts="int8", weights="ternary")["dCE"]
+    for b in (8, 4, 3):
+        tok = _logit_case(f"tok{b}", acts="int8", weights="ternary", abits=b)
+        chan = _logit_case(f"chan{b}", acts="chan", weights="ternary", abits=b)
+        rows[f"b{b}"] = f"tok:{tok['dCE'] - base:+.3g} chan:{chan['dCE'] - base:+.3g}"
+    return rows
+
+
+def _case_asym():
+    """Two-sided ternary {-a, 0, +b} against the trained rule's symmetric {+-gamma, 0}, same 2 bits per weight."""
+    p, idx, target = _inputs(seed=12)
+    ref, _ = forward(p, idx)
+    ref_ce = ce(ref.reshape(-1, SHAPES["vocab"]), target)
+    rows = {"case": "asym"}
+    sym, asym = {**p, "blocks": []}, {**p, "blocks": []}
+    for k in ("emb", "pos"):
+        codes, gamma = _ternary(p[k])
+        sym[k] = codes * gamma
+        asym[k] = _asym_ternary(p[k])[0]
+    for blk in p["blocks"]:
+        sb, ab = dict(blk), dict(blk)
+        for name in ("qkv", "proj", "w1", "w2"):
+            codes, gamma = _ternary(blk[name])
+            sb[name] = codes * gamma
+            ab[name] = _asym_ternary(blk[name])[0]
+        sym["blocks"].append(sb)
+        asym["blocks"].append(ab)
+    for name, q in (("sym", sym), ("asym", asym)):
+        lg, _ = forward(q, idx)
+        rows[name] = f"dCE:{ce(lg.reshape(-1, SHAPES['vocab']), target) - ref_ce:+.4g}"
+    return rows
+
+
+def _case_ce_prec():
+    """Cross entropy on bf16 or fp16 logits: the head's output buffer is the largest tensor in the step."""
+    p, idx, target = _inputs()
+    lg, _ = forward(p, idx)
+    flat = lg.reshape(-1, SHAPES["vocab"])
+    ref = ce(flat, target)
+    rows = {"case": "ce_prec"}
+    for kind in ("bf16", "fp16"):
+        got = ce(_cast(flat, kind), target)
+        rows[kind] = f"dCE:{got - ref:+.3g}"
+    return rows
+
+
+def _case_rot_q():
+    """Rotate both operands by an exact Hadamard, then quantise: does the error fall at the same bits?"""
+    p, idx, _ = _inputs(seed=13)
+    d = SHAPES["d"]
+    x = p["emb"][idx] + p["pos"][: idx.shape[1]][None]
+    h = _ln(x, *p["blocks"][0]["ln1"])
+    w = p["blocks"][0]["qkv"]
+    ref = h @ w.T
+    rot = hadamard(d)
+    rows = {"case": "rot_q", "cols": d}
+    spike = h.copy()
+    spike[..., 0] *= 20.0  # one outlier channel, the situation rotation exists to fix
+    for name, x in (("flat", h), ("spike", spike)):
+        ref = x @ w.T
+        for bits in (8, 4):
+            plain = _deq_rows(x, bits) @ _deq_rows(w, bits).T
+            turned = _deq_rows(x @ rot, bits) @ _deq_rows(w @ rot, bits).T
+            rows[f"{name}_b{bits}"] = (
+                f"plain:{np.linalg.norm(plain - ref) / np.linalg.norm(ref):.4f} "
+                f"rot:{np.linalg.norm(turned - ref) / np.linalg.norm(ref):.4f}"
+            )
+    return rows
+
+
+def _case_ef_sr():
+    """Error feedback between quantised groups, and stochastic against nearest rounding, on one weight."""
+    p, _, _ = _inputs(seed=14)
+    w = p["blocks"][0]["qkv"]
+    rows = {"case": "ef_sr"}
+    for bits in (4, 3):
+        plain = np.concatenate([_deq_rows(w[:, i : i + 32], bits) for i in range(0, w.shape[1], 32)], axis=1)
+        held, carry = [], np.zeros((w.shape[0], 32))
+        for i in range(0, w.shape[1], 32):
+            blk = w[:, i : i + 32] + carry
+            rec = _deq_rows(blk, bits)
+            held.append(rec)
+            carry = blk - rec
+        ef = np.concatenate(held, axis=1)
+        fast = (w + np.random.default_rng(5).uniform(-1, 1, w.shape) * np.abs(w).max() / 2**bits)
+        sr = np.concatenate([_deq_rows(fast[:, i : i + 32], bits) for i in range(0, w.shape[1], 32)], axis=1)
+        rows[f"b{bits}"] = (
+            f"plain:{np.linalg.norm(plain - w) / np.linalg.norm(w):.4f} "
+            f"ef:{np.linalg.norm(ef - w) / np.linalg.norm(w):.4f} "
+            f"sr:{np.linalg.norm(sr - w) / np.linalg.norm(w):.4f}"
+        )
+    return rows
+
+
+def _case_fp8_resid():
+    """fp8 e4m3 weights and activations, and an int16 residual stream with a per-token exponent."""
+    rows = {"case": "fp8_resid"}
+    base = _logit_case("base", acts="int8", weights="ternary")["dCE"]
+    for name, kw in (
+        ("w_fp8", {"acts": "int8", "weights": "fp8"}),
+        ("a_fp8", {"acts": "chan", "weights": "ternary", "abits": 3}),
+        ("resid16", {"acts": "int8", "weights": "ternary", "resid": "pow2_15"}),
+        ("resid12", {"acts": "int8", "weights": "ternary", "resid": "pow2_11"}),
+    ):
+        r = _logit_case(name, **kw)
+        rows[name] = f"dCE_vs_base:{r['dCE'] - base:+.3g}"
+    return rows
+
+
+def _case_approx():
+    """GELU as tanh, and exp as a cubic polynomial: both are different functions, not quantisation."""
+    rows = {"case": "approx"}
+    base = _logit_case("base")
+    for name, kw in (("gelu_tanh", {"gelu": "tanh"}), ("exp_poly", {"softmax": "poly"})):
+        r = _logit_case(name, **kw)
+        rows[name] = f"dCE:{r['dCE'] - base['dCE']:+.3g} dlogit:{np.abs(r['max|dlogit|']).max():.3g}"
+    return rows
+
+
 def _case_bfp():
     """Power-of-two per-token activation scale: one shift instead of one multiply on the device."""
     p, idx, target = _inputs()
@@ -473,6 +660,13 @@ CASES_FN = {
     "emb_block": _case_emb_block,
     "resid": _case_resid,
     "group_scale": _case_group_scale,
+    "act_chan": _case_act_chan,
+    "asym": _case_asym,
+    "ce_prec": _case_ce_prec,
+    "rot_q": _case_rot_q,
+    "ef_sr": _case_ef_sr,
+    "fp8_resid": _case_fp8_resid,
+    "approx": _case_approx,
     "favor": _case_favor,
 }
 
