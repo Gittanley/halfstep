@@ -1654,3 +1654,34 @@ Consequence for a run, which is a choice of budget rather than of hyper-paramete
 Arms and harness: `bench/method_screen.py` `int_b8`, `int_b4`, `int_ramp`; the ramp is a `_ramp` list of
 `[steps, batch]` bands consumed by `bench/qat_screen.py::run_arm(..., ramp=...)`, with `_tokens()` summing
 step counts x band batch so the printed tok/s stays honest.
+
+## Falsifier F2: a second pass is worth far more than either fitted data exponent says
+
+`bench/repeat_probe.py` draws a fixed 12.0M-token stream from TinyStories ONCE and replays exactly those
+batches in the same order. The reference rung, integer path, batch 8 x 512, one seed, each arm with its own
+cosine over its own step count:
+
+| arm | steps | wall clock | val |
+|---|---:|---:|---:|
+| 1 pass over 12.0M tokens | 2,929 | 15.2 min | **2.4241** |
+| 2 passes over the same 12.0M | 5,859 | 29.7 min | **2.1278** |
+| paired difference | | | **-0.2964** |
+
+Both candidate forms in `bench/scaling.py` are falsified, in the same direction and by a wide margin:
+`beta 0.35` predicted -0.066 and a log-linear 0.147 nats per doubling predicted -0.147. The measurement is
+4.5x the first and 2.0x the second. Seed spread on this rung is ~0.02, so neither prediction is inside
+noise; no re-fit of beta can rescue the 0.35 form (it would need beta far above the 0.5 the covering-number
+argument already rejects).
+
+What this does and does not settle:
+
+- the data term of the loss law is a FRESH-TOKEN term. It must not be extrapolated to multi-epoch runs, and
+  every projection built on it (including `bench/sysmodel.py`'s byte menu and the 29.6M ceiling) is a
+  single-pass projection. The shipped run was measured, not projected, so no shipped number moves.
+- the arm confounds "second pass" with "twice the schedule", the same way the batch arms confound update
+  count with schedule length. The batch work measured that confound directly: at a fixed token budget,
+  doubling the schedule length (batch 4 against batch 8) changed nothing (-0.0506 against -0.0490), so a
+  longer cosine is not what produced -0.2964 here.
+- it does NOT say repetition beats fresh tokens at equal compute. That comparison needs a 24M-fresh arm
+  against the 12M-twice arm above (~30 min at this rung), and it is the arm a fixed GPU-hour budget
+  actually has to choose between.
