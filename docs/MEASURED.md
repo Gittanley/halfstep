@@ -1510,3 +1510,60 @@ scale change moves weight along a high-curvature direction that the training com
 Consequence for the plan: any debiased ternary scale has to be applied inside `ternary_t` during training,
 not patched onto an exported artifact, and its effect is below the micro gate (0.2 nats), so it can only
 be resolved at reference scale. Not scheduled.
+
+## The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions
+
+`bench/hess_bound.py` prices a weight change from curvature instead of an arm per option:
+
+    dL ~= 0.5 * sum_i H_ii * dw_i^2,     H_ii = mean_b(g_i^2) * n_tok
+
+The `n_tok` factor is not optional: the loss is a mean over `n_tok` predictions, so its gradient is
+`1/n_tok` of the summed per-token gradient, and without the factor every prediction is smaller by exactly
+`n_tok` (4096 here; the first run printed 0.00000 everywhere until it was multiplied back).
+
+Fisher is accumulated on 256 held-out batches (`seed=12345`); every measurement below is taken on 128
+different batches (`seed=999`), so nothing is scored on the data that built the bound. Base 1.5343 nats
+over 0.52M tokens. Fisher mass: blocks 60.1%, emb 36.0%, total 2.4726e+03.
+
+Post-hoc quantisation, per-row absmax, matching `trainer/export.py`:
+
+| scheme | predicted | measured | ratio |
+|---|---:|---:|---:|
+| emb 8 -> 4 bits | 0.015725 | 0.013196 | **1.19** |
+| emb 4 -> 3 bits | 0.087651 | 0.078390 | **1.12** |
+| pos 8 -> 4 bits | 0.001140 | 0.001173 | **0.97** |
+| blocks 8 bits | 0.000000 | 0.000000 | - |
+| emb 8 -> 2 bits | 0.695475 | 2.856299 | 0.24 |
+| pos 8 -> 3 bits | 0.004439 | 0.009000 | 0.49 |
+
+The measured emb-4-bit 0.0132 agrees with the independently measured paired +0.0127 from the embedding
+sweep, two different code paths. So the bound prices noise-like quantisation to 0-20% while the error is a
+few percent of the weight scale, and degrades 2-4x at 2-3 bits: it is a local tool.
+
+A controlled perturbation (one whole block scaled by `1+eps`) is a different regime:
+
+| eps | predicted | measured | ratio |
+|---:|---:|---:|---:|
+| 0.005 | 0.00000 | 0.00008 | 0.05 |
+| 0.010 | 0.00002 | 0.00031 | 0.05 |
+| 0.020 | 0.00007 | 0.00118 | 0.06 |
+| 0.040 | 0.00026 | 0.00458 | 0.06 |
+| 0.080 | 0.00105 | 0.01843 | 0.06 |
+
+Measured `dL` is exactly quadratic in `eps` (0.00458 -> 0.01843 for a doubled eps), so the quadratic form
+is the whole story; only the coefficient is wrong, by a stable 17x.
+
+Why the two regimes differ, in one line each:
+
+    truth    = 0.5 * u^T H u = 0.5 * sum_i H_ii u_i^2 + 0.5 * sum_{i != j} H_ij u_i u_j
+    diagonal = the first term only
+
+Quantisation residuals are independent across entries, so `E[u_i u_j] = 0` and the missing term averages
+out. Scaling a block sets `u = eps * w` in every entry, a fully coherent direction, so the cross terms do
+not average out and are 17x the diagonal. This is the same reason the loss-law fit failed to transfer
+(structural changes are coherent; see "The loss as an attackable law").
+
+Verdict: bit-width and per-tensor allocation questions can be priced arithmetically with this bound, and
+structural questions (depth sharing, folded gains, reparameterisations) cannot - they stay empirical. The
+bound also cannot see quality damage that is not in the loss, which is why the 4-bit embedding still does
+not ship despite a predicted-and-measured cost of only 0.013 nats.

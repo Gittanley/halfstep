@@ -643,6 +643,14 @@ that needs the body.
   @torch.no_grad() def sample(model, idx, new_tokens, greedy, top_k=50, temperature=0.9)  #:24  
   def main()  #:38  
 
+# bench/hess_bound.py (150 lines)
+  def fisher_diag(model, batches, dev, n_tok)  #:26  
+  def predict(fisher, deltas)  #:43  
+  def losses(model, batches, dev)  #:51  
+  def int_quantise(w, bits)  #:59  
+  def block_names(model)  #:66  
+  def main(argv=None)  #:71  
+
 # bench/hybrid.py (135 lines)
   EXE = ...  #:20
   CONFIGS = ...  #:24
@@ -1058,6 +1066,14 @@ that needs the body.
   def test_level_logits_shapes()  #:54  
   def test_full_distribution_is_normalised_in_both_variants()  #:62  
   def test_shared_offsets_cost_capacity_and_that_is_measurable()  #:74  
+
+# tests/test_hess_bound.py (38 lines)
+  class _One(torch.nn.Module)  #:12  
+    def __init__(self)  #:15  
+    def forward(self, x)  #:19  
+    def loss(self, out, _target)  #:22  
+  def test_fisher_carries_the_per_token_factor()  #:26  
+  def test_predict_is_half_the_weighted_square()  #:33  
 
 # tests/test_hybrid.py (99 lines)
   SAMPLE = ...  #:11
