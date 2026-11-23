@@ -90,6 +90,20 @@ def ternary_ef(w, err):
     return qd, (v - qd).clamp(-gamma, gamma)
 
 
+def absmax_ste(w, bits=4):
+    """Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
+
+    `quantize_ste` spans a fixed number of row sigmas, but `trainer/export.py::_int_table` stores absmax
+    codes, so training at the shipped width has to use the exporting quantiser or the file is not the
+    function that was trained. Measured need: post-hoc 4-bit embedding costs +0.0127 nats, which is the
+    price of never having practised the rounding, not of the format.
+    """
+    top = 2 ** (bits - 1) - 1
+    step = (w.detach().abs().amax(dim=1, keepdim=True) / top).clamp_min(1e-12)
+    qd = torch.clamp(torch.round(w.detach() / step), -top, top) * step
+    return qd + (w - w.detach())
+
+
 class QATEmbedding(nn.Module):
     """nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
 
@@ -97,9 +111,10 @@ class QATEmbedding(nn.Module):
     leaving the head on the fp32 master would train two different models at once.
     """
 
-    def __init__(self, emb, levels=3):
+    def __init__(self, emb, levels=3, bits=None):
         super().__init__()
         self.levels = levels
+        self.bits = bits
         self.weight = emb.weight
         self.padding_idx = emb.padding_idx
         self.max_norm = emb.max_norm
@@ -108,6 +123,8 @@ class QATEmbedding(nn.Module):
         self.sparse = emb.sparse
 
     def quantised(self):
+        if self.bits:
+            return absmax_ste(self.weight, self.bits)
         return quantize_ste(self.weight, self.levels)
 
     def forward(self, idx):
@@ -220,7 +237,7 @@ def factorise_embedding(model, rank):
     return False
 
 
-def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False):
+def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None):
     """Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
 
     `embed=True` also ternarises the token embedding (nn.Embedding named `emb`), which a tied model uses
@@ -235,7 +252,7 @@ def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False
                         else QATActLinear(child, acts, levels, ef))
                 n += 1
             elif embed and name == "emb" and isinstance(child, nn.Embedding):
-                setattr(module, name, QATEmbedding(child, emb_levels or levels))
+                setattr(module, name, QATEmbedding(child, emb_levels or levels, emb_bits))
                 n += 1
     return n
 

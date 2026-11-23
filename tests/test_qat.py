@@ -183,3 +183,34 @@ def test_error_feedback_advances_once_per_weight_version():
         lin.weight.add_(1e-3)  # what an optimiser step does
     lin(x)
     assert not torch.equal(lin.err, first), "the residual froze across a weight update"
+
+
+def test_absmax_ste_reproduces_the_exported_four_bit_codes():
+    """Training at the shipped width is only meaningful if the training grid IS the export grid."""
+    import numpy as np
+    import torch
+
+    from trainer.export import _int_table
+    from trainer.qat import absmax_ste
+    torch.manual_seed(0)
+    w = torch.randn(64, 128)
+    q = absmax_ste(w, 4)
+    step = (w.abs().amax(dim=1, keepdim=True) / 7)
+    assert torch.equal(q, torch.clamp(torch.round(w / step), -7, 7) * step)
+    arrays, names = {}, []
+    _int_table("w", w.numpy(), 4, arrays, names)
+    raw = arrays["w"].reshape(-1).astype(np.int32)
+    low = (raw & 0x0F) - 7
+    high = ((raw >> 4) & 0x0F) - 7
+    codes = np.empty(low.size + high.size, np.float32)
+    codes[0::2], codes[1::2] = low, high
+    assert np.allclose(codes * arrays["w|scale"].repeat(128), q.numpy().reshape(-1), atol=1e-6)
+
+
+def test_absmax_ste_passes_a_gradient_through_the_rounding():
+    import torch
+
+    from trainer.qat import absmax_ste
+    w = torch.randn(8, 16, requires_grad=True)
+    absmax_ste(w, 4).sum().backward()
+    assert w.grad is not None and float(w.grad.abs().sum()) > 0.0

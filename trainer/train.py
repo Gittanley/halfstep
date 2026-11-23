@@ -97,6 +97,11 @@ def _add_model_flags(ap):
         help="fp16 autocast on the matmuls; fp16 only (Turing has no bf16)",
     )
     ap.add_argument(
+        "--qat-emb4",
+        action="store_true",
+        help="also train the tied embedding through the 4-bit absmax grid it ships in (T10.1)",
+    )
+    ap.add_argument(
         "--opt",
         default="",
         choices=["", "adamw", "adamw_fused", "lion", "sgd", "opt8"],
@@ -279,7 +284,9 @@ def main(argv=None):
     torch.manual_seed(0)
     model = _build_model(args, rung, dev)
     if args.qat != "none":
-        print("qat: %s (%d linear layers)" % (args.qat, apply_qat(model, None if args.qat == "weights" else "token")))
+        n = apply_qat(model, None if args.qat == "weights" else "token",
+                      embed=args.qat_emb4, emb_bits=4 if args.qat_emb4 else None)
+        print("qat: %s (%d modules)%s" % (args.qat, n, ", embedding at 4 bits" if args.qat_emb4 else ""))
     shards = Shards(args.shards)
     source = ShardSource(shards, seed=rung.train.seed)
     if world > 1:

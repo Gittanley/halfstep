@@ -403,32 +403,33 @@ that needs the body.
   def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:151  
   def unpack_lut_word(byte_value: int) -> np.ndarray  #:156  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
-# trainer/qat.py (258 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
+# trainer/qat.py (275 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:23  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
   def ternary_ste(w)  #:56  gamma * round(w / gamma) on the forward pass, identity on the backward pass.
   def ternary_ef(w, err)  #:74  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
-  class QATEmbedding(nn.Module)  #:93  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
-    def __init__(self, emb, levels=3)  #:100  
-    def quantised(self)  #:110  
-    def forward(self, idx)  #:113  
-  class FactorEmbedding(nn.Module)  #:118  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
-    def __init__(self, emb, rank)  #:126  
-    def quantised(self)  #:134  
-    def forward(self, idx)  #:137  
-  class QATLinear(nn.Module)  #:141  nn.Linear whose weight is ternarised each forward pass.
-    def __init__(self, lin, levels=3, ef=False)  #:148  
-    def quantised(self)  #:162  The weights this layer uses. With `ef` the residual carries between steps.
-    def forward(self, x)  #:176  
-  class ActQuant  #:180  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
-    def __init__(self, granularity="token")  #:188  
-    def __call__(self, x)  #:193  
-  class QATActLinear(QATLinear)  #:202  Ternary weight, int8 activation, both straight-through.
-    def __init__(self, lin, act="token", levels=3, ef=False)  #:205  
-    def forward(self, x)  #:209  
-  def factorise_embedding(model, rank)  #:213  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
-  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False)  #:223  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
-  def code_snapshot(model)  #:243  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
-  def code_change_rate(before, after)  #:250  Fraction of ternary entries whose code differs between two snapshots.
+  def absmax_ste(w, bits=4)  #:93  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
+  class QATEmbedding(nn.Module)  #:107  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
+    def __init__(self, emb, levels=3, bits=None)  #:114  
+    def quantised(self)  #:125  
+    def forward(self, idx)  #:130  
+  class FactorEmbedding(nn.Module)  #:135  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
+    def __init__(self, emb, rank)  #:143  
+    def quantised(self)  #:151  
+    def forward(self, idx)  #:154  
+  class QATLinear(nn.Module)  #:158  nn.Linear whose weight is ternarised each forward pass.
+    def __init__(self, lin, levels=3, ef=False)  #:165  
+    def quantised(self)  #:179  The weights this layer uses. With `ef` the residual carries between steps.
+    def forward(self, x)  #:193  
+  class ActQuant  #:197  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
+    def __init__(self, granularity="token")  #:205  
+    def __call__(self, x)  #:210  
+  class QATActLinear(QATLinear)  #:219  Ternary weight, int8 activation, both straight-through.
+    def __init__(self, lin, act="token", levels=3, ef=False)  #:222  
+    def forward(self, x)  #:226  
+  def factorise_embedding(model, rank)  #:230  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
+  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None)  #:240  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
+  def code_snapshot(model)  #:260  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
+  def code_change_rate(before, after)  #:267  Fraction of ternary entries whose code differs between two snapshots.
 
 # trainer/quant.py (59 lines) -- trainer/quant.py -- int8 activations + guards that stop silent overflow.
   ACT_MAX = ...  #:4
@@ -468,21 +469,21 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/train.py (337 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (344 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:107  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1)  #:132  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:143  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:154  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _parser()  #:160  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:203
-  def _ddp_worker(rank, world, argv)  #:206  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:214  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:230  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:257  
-  def main(argv=None)  #:265  
+  def _build_model(args, rung, dev)  #:112  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1)  #:137  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:148  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:159  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _parser()  #:165  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:208
+  def _ddp_worker(rank, world, argv)  #:211  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:219  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:235  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:262  
+  def main(argv=None)  #:270  
 
 # bench/__init__.py (0 lines)
 
@@ -1416,7 +1417,7 @@ that needs the body.
   def test_bitcos_round_trip_is_exact()  #:103  
   def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
 
-# tests/test_qat.py (185 lines)
+# tests/test_qat.py (216 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:14  
   def test_backward_is_the_identity()  #:34  
   def test_ste_returns_a_finite_ternary_valued_tensor()  #:41  
@@ -1429,6 +1430,8 @@ that needs the body.
   def test_quantize_ste_at_three_levels_is_the_shipped_ternary_rule()  #:134  
   def test_error_feedback_makes_the_grid_track_the_master_over_time()  #:142  
   def test_error_feedback_advances_once_per_weight_version()  #:167  
+  def test_absmax_ste_reproduces_the_exported_four_bit_codes()  #:188  
+  def test_absmax_ste_passes_a_gradient_through_the_rounding()  #:210  
 
 # tests/test_quant.py (65 lines)
   def test_activation_absmax_overflow_is_clamped_not_wrapped()  #:16  

@@ -529,6 +529,93 @@ Gate: priced below SDPA's attention time at the reference shapes, or the item cl
 Also worth noting in the reading: an exp on the FMA units instead of the SFU is FA4's idea and it measured
 +0.0088 nats here (`(1+z/8)^8`), so the softmax stays on `exp2` and no polynomial is built.
 
+## Tier 10: maximum compression without losing quality (priced 2026-11-23, NOT started)
+
+Standing definition for this tier: "without losing quality" means a paired delta on the 512-batch protocol
+(2,097,152 tokens) of **at most 0.0002 nats** against the shipped 1.5042, which is that protocol's own
+s.e. Anything larger is a quality trade and is labelled as one. No run starts unasked.
+
+### T10.0 Where the bytes actually are, measured
+
+The shipped file is 7,812,863 B. `bench/pack_price.py` and the zip directory give the budget:
+
+| part | deflated bytes | share |
+|---|---:|---:|
+| ternary blocks, 32 tensors, 25,165,824 weights | 5,046,518 | 64.6% |
+| embedding: 2,457 rows at 8 bits + 5,735 rows at 4 bits | 2,310,699 | 29.6% |
+| position table, int8 | 243,564 | 3.1% |
+| gammas, scales, meta | ~211,000 | 2.7% |
+
+**Packing is closed by measurement, not by opinion.** The codes are three-valued with p = 1/3 each, so
+H0 = 1.5847 bits/weight is the floor for any lossless layout, and deflate already reaches 1.6031. base-243
+lands at 1.5901 (-40 KB), BITCOS at 1.5937 (-30 KB), and re-compressing the existing arrays with zlib-9 or
+lzma is *worse* than the zlib-6 numpy already applies (+1.07% and +0.49%). A custom container without zip
+headers buys 15,478 B. Every lossless idea together is below 0.7% of the file, i.e. 55 KB.
+
+Consequence, and the whole point of this tier: **maximum compression at equal quality comes from having
+fewer numbers or cheaper numbers, never from packing the ones we have.**
+
+### T10.1 Train the embedding at the width it ships (4 bits), ~3.1 h Kaggle or ~12 h local
+
+The embedding is 29.6% of the file and its 4-bit quantisation is only expensive because it was never
+practised: post-hoc it costs +0.0127 nats (q4 uniform, 6.82 MiB), which is why the shipped file pays 0.63 MB
+for a 2,457-row int8 mask to buy that back to +0.0008. QAT at int8 was measured at **+0.0001 nats on the
+reference rung**, so QAT at the shipped width is the candidate that makes the mask unnecessary rather than
+affordable.
+
+- Build: DONE 2026-11-23. `trainer/qat.py::absmax_ste` reproduces `_int_table`'s per-row absmax grid
+  exactly (pinned by `tests/test_qat.py`, so the trained function is the shipped function), wired as
+  `--qat-emb4` for `trainer/train.py`. Smoke run at the micro rung: 5 steps, 16,043 tok/s, 886 MiB.
+- Run (GPU-only from here):
+  `python -u -m trainer.train --rung reference --int --act-ckpt --qat acts --qat-emb4 --shards data/shards_full --steps 94000 --save ck_emb4.pt`
+  then `save_compressed(model, "model_ref_codes_q4qat.npz", emb_bits=4)` and the 512-batch protocol. 2 seeds.
+- Gate: paired <= 0.0002 nats. Pass ships a **6.82 MiB** artifact, -8.5%, with the mask, `meta_emb_hi` and
+  2,457 rows of int8 all deleted.
+- If it lands between 0.0002 and 0.005, it is still the best bytes-per-nat available and ships with the
+  number written down.
+
+### T10.2 Combo retrain: 4 unique blocks of 8 with shared attention, ~3.1 h Kaggle
+
+Measured +0.0191 nats for -42.5% of the params; export verified at 5.83 MiB with an 8-bit embedding, and the
+measured int8->q4 delta (-2.04 MB at this vocab) puts the 4-bit version near 3.8 MiB. This is the only item
+that roughly halves the file, and it fails T10.1's strict gate by 100x, so it runs as a labelled trade, not
+as a lossless win: gate <= +0.005 over the shipped number with the wider epoch budget, else it stays parked.
+Run it **after** T10.1, so one retrain can carry both changes (loop4 with a 4-bit-trained embedding).
+
+### T10.3 Vocabulary 4096: the largest single lever nobody has priced, ~1 h build + one arm
+
+The embedding is `vocab x d` and it is tied to the head, so halving the vocabulary halves 29.6% of the file
+(-1.15 MB after T10.1). It also roughly doubles tokens per character, so the honest comparison is at equal
+characters, not equal tokens. Needs a 4096-token shard rebuild (~20 min) and one reference arm. Gate:
+<= +0.005 nats at equal characters on the 2.1M-token protocol. Unpriced until that arm exists; listed here
+because it is the only remaining lever of the same size as T10.2.
+
+### T10.4 RoPE replaces the position table, -243,564 B
+
+Already the only route past the 512-token wall, so it is worth pricing for bytes too: the table is int8 and
+3.1% of the file. Gate: <= 0.001 nats. Do not run this on its own; fold it into the next retrain that happens
+for another reason, and only if that run is scheduled anyway.
+
+### T10.5 Closures inside this tier, so they are not re-litigated
+
+- **pos at 4 bits**: measured 0.001173 nats for -60 KB. Fails the gate; pos stays int8.
+- **3:4 structured sparsity** (1.25 b/w, -1.1 MB of block bytes): needs a training constraint (mask the
+  smallest |w| of every 4 during QAT) and is not priced in nats at all. One micro arm answers whether the
+  constraint costs more than 0.002; if it does, the item is closed and the block bytes are final.
+- **lower ternary bit depths / escape rows (T9.1)**: blocks are 1.2% above their entropy floor; nothing below
+  2 bits exists to ship without changing the codes themselves.
+- **distillation into a narrower or shallower student**: the only route that could go below 3 MiB, and it is a
+  research project rather than a priced item. Gated on T10.1, because a student trained at 4 bits inherits
+  T10.1's quantiser.
+
+### T10.6 Ordering
+
+1. T10.1 build (no GPU), then its 2-seed reference run. This decides the file size of everything downstream.
+2. T10.2 with T10.1's quantiser folded in, if and only if the user asks for the retrain.
+3. T10.3's arm, because at equal characters it is the only other lever of T10.2's size.
+4. T10.5's sparsity micro arm rides along with any micro screen already running; T10.4 rides along with the
+   next retrain that happens for another reason.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
@@ -536,4 +623,6 @@ makes an existing number (the ternary gap) undefendable. Tiers 2 (rest), 3 and 7
 commitments, and each is launched only after its cost and gate are stated. Tier 7 is decided first,
 because its answer either retires the single-epoch ceiling (T6.1) or confirms it. Tier 9 is priced and parked: it cannot shrink the
 artifact, and its predicted effect is inside the screen's noise, so it runs only after the combo/loop4
-retrain decision.
+retrain decision. Tier 10 is the compression tier: packing is closed by measurement (every lossless layout
+is within 1.2% of the code entropy), so its items are retrains that remove numbers or make them cheap, and
+T10.1's flag is built and waiting on a GPU run.
