@@ -733,37 +733,44 @@ that needs the body.
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
 
-# bench/mathlab.py (393 lines)
+# bench/mathlab.py (503 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
-  def init_params(seed=0)  #:27  
-  def _ln(x, g, b)  #:50  
-  def _gelu(x)  #:56  
-  def _q_acts(x, bits=8)  #:62  
-  def _ln_nogain(x, eps=1e-5)  #:69  
-  def _pow2_acts(x, bits=8)  #:76  
-  def _deq_rows(x, bits=8)  #:85  
-  def _ternary(w)  #:91  
-  def _mm(x, w, weights="fp64", acts="fp64")  #:98  
-  def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64")  #:114  
-  def ce(logits, target, chunk=0)  #:153  
-  def hadamard(d)  #:170  
-  def _inputs(seed=0)  #:177  
-  def _logit_case(name, **kw)  #:184  
-  def _case_chunked()  #:202  
-  def _case_fold()  #:210  
-  def _attn_inputs()  #:236  
-  def _softmax_attn(q, k, v)  #:251  
-  def _favor_attn(q, k, v, m, seed=0)  #:259  
-  def _fake_attn(t, hd, seed=8)  #:286  
-  def _rel(got, ref)  #:293  
-  def _case_favor()  #:297  
-  def _case_attnin8()  #:323  
-  def _case_bfp()  #:341  
-  CASES_FN = ...  #:357
-  def run_case(name: str) -> dict  #:370  
-  def _fmt(v)  #:374  
-  def main(argv=None) -> None  #:382  
+  def init_params(seed=0)  #:31  
+  def _ln(x, g, b)  #:54  
+  def _gelu(x)  #:60  
+  def _q_acts(x, bits=8)  #:66  
+  def _ln_nogain(x, eps=1e-5)  #:73  
+  def _pow2_acts(x, bits=8)  #:80  
+  def _deq_rows(x, bits=8)  #:89  
+  def _cast(x, kind)  #:95  
+  def _q_block(w, bits=4, group=32)  #:104  
+  def _ternary(w)  #:116  
+  def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8)  #:123  
+  def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64")  #:139  
+  def ce(logits, target, chunk=0)  #:178  
+  def hadamard(d)  #:195  
+  def _inputs(seed=0)  #:202  
+  def _logit_case(name, **kw)  #:209  
+  def _case_chunked()  #:227  
+  def _case_fold()  #:235  
+  def _attn_inputs()  #:261  
+  def _softmax_attn(q, k, v)  #:276  
+  def _favor_attn(q, k, v, m, seed=0)  #:284  
+  def _fake_attn(t, hd, seed=8)  #:311  
+  def _rel(got, ref)  #:318  
+  def _case_favor()  #:322  
+  def _case_attnin8()  #:348  
+  def _case_act_bits()  #:366  
+  def _case_w_bits()  #:376  
+  def _case_emb_block()  #:388  
+  def _case_resid()  #:417  
+  def _case_group_scale()  #:427  
+  def _case_bfp()  #:446  
+  CASES_FN = ...  #:462
+  def run_case(name: str) -> dict  #:480  
+  def _fmt(v)  #:484  
+  def main(argv=None) -> None  #:492  
 
 # bench/method_screen.py (193 lines)
   RUNGS = ...  #:22
@@ -1291,7 +1298,7 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
 
-# tests/test_mathlab.py (72 lines)
+# tests/test_mathlab.py (92 lines)
   def _load(p, model)  #:14  
   def test_testbed_forward_matches_the_real_model_in_float64()  #:30  
   def test_a_constant_softmax_shift_is_exact_until_the_range_runs_out()  #:42  
@@ -1299,6 +1306,9 @@ that needs the body.
   def test_a_power_of_two_activation_scale_costs_no_more_than_absmax()  #:55  
   def test_quantising_q_k_and_v_to_int8_is_cheap_in_loss()  #:60  
   def test_random_feature_attention_gets_better_as_the_feature_argument_shrinks()  #:67  
+  def test_four_bit_activations_and_weights_are_nearly_free_at_a_fixed_point()  #:75  
+  def test_group_scales_are_exact_on_ternary_masters()  #:82  
+  def test_a_bf16_residual_stream_is_free_in_loss()  #:90  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  

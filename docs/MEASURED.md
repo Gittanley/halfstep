@@ -1918,3 +1918,23 @@ approximation error is a function of `|x|^2` because the feature `exp(Omega x - 
 `exp(+-|x||Omega|)`, so the sum over keys is dominated by a handful of entries. Making linear attention
 work means constraining the feature argument by construction (normalised q, k or a learned magnitude
 schedule), and that is a training question this testbed cannot answer.
+
+### Precision sweeps: what is free, at a fixed point
+
+All deltas are against the same forward at 8-bit operands, ternary weights where stated, so the weight
+quantisation error itself is not in these numbers.
+
+| arm | dCE vs 8-bit | note |
+|---|---:|---|
+| 2-bit activations | +0.0045 | the only arm that moves |
+| 3-bit activations | -0.0012 | inside rounding of the reference |
+| 4-bit activations | -0.0018 | free |
+| 4-bit weights (per-row absmax) | -0.0005 | free; 2-bit weights +0.0063, ternary +0.0203 |
+| bf16 residual stream | +2.8e-05 | free; fp16 -3.4e-06 |
+| group-scaled ternary masters | 0 (exact) | codes are 3-valued, so one scale per row is exact at 3 and 4 bits |
+
+Group scales on ternary masters are exact at every group size from 16 to 512 by construction (a ternary
+row has three distinct values), so no packing layout buys anything there: the shipped 4-bit rows are
+limited by the *number of bits*, not by the scale granularity, and `gamma` at fp16 costs 0.05% of the
+master's own error. Activation precision is the one place a sweep is nearly flat down to 2 bits, which
+matches the measured artefact result that ternary weights dominate the error budget.

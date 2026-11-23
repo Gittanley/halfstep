@@ -70,3 +70,23 @@ def test_random_feature_attention_gets_better_as_the_feature_argument_shrinks():
     small = float(r["n2_0.16"].split()[0].split(":")[1])
     big = float(r["n2_16"].split()[0].split(":")[1])
     assert small < big / 10, r
+
+
+def test_four_bit_activations_and_weights_are_nearly_free_at_a_fixed_point():
+    a = run_case("act_bits")
+    w = run_case("w_bits")
+    assert abs(float(a["a4"].split()[0].split(":")[1])) < 0.01, a
+    assert abs(float(w["w4"].split()[0].split(":")[1])) < 0.01, w
+
+
+def test_group_scales_are_exact_on_ternary_masters():
+    """Ternary codes times one row gamma are representable in two bits, so no group layout buys anything."""
+    r = run_case("group_scale")
+    for key, val in r.items():
+        if key.startswith("b"):
+            assert float(val.split()[0].split(":")[1]) < 1e-12, (key, val)
+
+
+def test_a_bf16_residual_stream_is_free_in_loss():
+    r = run_case("resid")
+    assert abs(float(r["bf16"].split()[0].split(":")[1])) < 1e-3, r

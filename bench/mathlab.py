@@ -21,7 +21,11 @@ import time
 import numpy as np
 
 SHAPES = {"vocab": 256, "ctx": 32, "d": 32, "layers": 2, "heads": 4, "ffn": 128}
-CASES = ("fp32", "int8", "ternary", "static", "chunked", "fold", "bfp", "favor", "attnin8")
+CASES = (
+    "fp32", "int8", "ternary", "static", "chunked",
+    "fold", "bfp", "favor", "attnin8",
+    "act_bits", "w_bits", "emb_block", "resid", "group_scale",
+)
 
 
 def init_params(seed=0):
@@ -88,6 +92,27 @@ def _deq_rows(x, bits=8):
     return q.astype(np.float64) * sc
 
 
+def _cast(x, kind):
+    """Round the residual stream to a narrower format, the way a bf16/fp16 activation buffer would."""
+    if kind == "bf16":
+        return (x.astype(np.float32).view(np.uint32) & np.uint32(0xFFFF0000)).view(np.float32).astype(np.float64)
+    if kind == "fp16":
+        return x.astype(np.float16).astype(np.float64)
+    return x
+
+
+def _q_block(w, bits=4, group=32):
+    """Per-group absmax quantisation over the input dimension: the layout a 4-bit weight packing uses."""
+    top = 2 ** (bits - 1) - 1
+    rows, cols = w.shape
+    if cols % group:
+        return _deq_rows(w, bits)
+    g = w.reshape(rows, cols // group, group)
+    scale = np.maximum(np.abs(g).max(axis=-1, keepdims=True) / top, 1e-12)
+    q = np.clip(np.rint(g / scale), -top, top)
+    return (q * scale).reshape(rows, cols).astype(np.float64)
+
+
 def _ternary(w):
     """Per-row gamma = mean|w|, codes in {-1,0,+1}, the trained rule."""
     gamma = np.abs(w).mean(axis=-1, keepdims=True)
@@ -95,30 +120,30 @@ def _ternary(w):
     return codes, gamma
 
 
-def _mm(x, w, weights="fp64", acts="fp64"):
+def _mm(x, w, weights="fp64", acts="fp64", abits=8, wbits=8):
     """One projection under a chosen arithmetic. Returns (out, multiplies, adds)."""
     if acts in ("int8", "pow2"):
-        qx, sx = _q_acts(x) if acts == "int8" else _pow2_acts(x)
+        qx, sx = _q_acts(x, abits) if acts == "int8" else _pow2_acts(x, abits)
         x = qx.astype(np.float64) * sx
     if weights == "ternary":
         codes, gamma = _ternary(w)
         out = x @ codes.T * gamma.T  # codes are +-1/0: one add per element, no multiply
         return out, 0, int(codes.size)
     if weights == "int8":
-        qw, sw = _q_acts(w)
+        qw, sw = _q_acts(w, wbits)
         out = (x @ qw.T.astype(np.float64)) * sw.T
         return out, int(qw.size), int(qw.size)
     return x @ w.T, int(x.shape[-1] * w.shape[0]), int(x.shape[-1] * w.shape[0])
 
 
-def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64"):
+def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64", abits=8, wbits=8, resid="fp64"):
     """The model's arithmetic. Returns (logits, cost) where cost = (multiplies, adds) per token."""
     s = SHAPES
     x = p["emb"][idx] + p["pos"][: idx.shape[1]][None]
     mult = add = 0
     for blk in p["blocks"]:
         h = _ln(x, *blk["ln1"])
-        qkv, m, a = _mm(h, blk["qkv"], weights, acts)
+        qkv, m, a = _mm(h, blk["qkv"], weights, acts, abits, wbits)
         mult, add = mult + m, add + a
         b, t, _ = x.shape
         hd = s["d"] // s["heads"]
@@ -136,17 +161,17 @@ def forward(p, idx, acts="fp64", weights="fp64", softmax="max", attn="fp64"):
         if attn in ("v8", "all8"):
             p_att, v = _deq_rows(p_att), _deq_rows(v)
         att = p_att @ v
-        back, m, a = _mm(att.transpose(0, 2, 1, 3).reshape(b, t, s["d"]), blk["proj"], weights, acts)
+        back, m, a = _mm(att.transpose(0, 2, 1, 3).reshape(b, t, s["d"]), blk["proj"], weights, acts, abits, wbits)
         mult, add = mult + m, add + a
-        x = x + back
+        x = _cast(x + back, resid)
         h = _ln(x, *blk["ln2"])
-        f1, m, a = _mm(h, blk["w1"], weights, acts)
+        f1, m, a = _mm(h, blk["w1"], weights, acts, abits, wbits)
         mult, add = mult + m, add + a
-        f2, m, a = _mm(_gelu(f1), blk["w2"], weights, acts)
+        f2, m, a = _mm(_gelu(f1), blk["w2"], weights, acts, abits, wbits)
         mult, add = mult + m, add + a
-        x = x + f2
+        x = _cast(x + f2, resid)
     h = _ln(x, *p["lnf"])
-    logits, m, a = _mm(h, p["emb"], weights, acts)  # tied head
+    logits, m, a = _mm(h, p["emb"], weights, acts, abits, wbits)  # tied head
     return logits, (mult + m, add + a)
 
 
@@ -338,6 +363,86 @@ def _case_attnin8():
     return rows
 
 
+def _case_act_bits():
+    """How low can activation precision go before the loss moves? Per-token absmax, ternary weights."""
+    rows = {"case": "act_bits"}
+    base = _logit_case("base", acts="int8", weights="ternary")["dCE"]
+    for b in (2, 3, 4, 5, 6, 8):
+        r = _logit_case(f"a{b}", acts="int8", weights="ternary", abits=b)
+        rows[f"a{b}"] = f"dCE_vs_a8:{r['dCE'] - base:+.3g} dlogit:{r['max|dlogit|']:.3g}"
+    return rows
+
+
+def _case_w_bits():
+    """Same question for weights, per-row absmax, int8 activations."""
+    rows = {"case": "w_bits"}
+    base = _logit_case("base", acts="int8", weights="int8")["dCE"]
+    ternary = _logit_case("ternary", acts="int8", weights="ternary")["dCE"]
+    rows["ternary"] = f"dCE_vs_w8:{ternary - base:+.3g}"
+    for b in (2, 3, 4, 6, 8):
+        r = _logit_case(f"w{b}", acts="int8", weights="int8", wbits=b)
+        rows[f"w{b}"] = f"dCE_vs_w8:{r['dCE'] - base:+.3g}"
+    return rows
+
+
+def _case_emb_block():
+    """Price the tied embedding table: per-row vs per-group scales at the same bit budget.
+
+    This is the artifact's whole file, so the decision is bytes against nats. MiB counts codes plus one
+    scale per row or per group.
+    """
+    p, idx, target = _inputs(seed=9)
+    ref, _ = forward(p, idx)
+    ref_ce = ce(ref.reshape(-1, SHAPES["vocab"]), target)
+    rows = {"case": "emb_block", "n_el": int(p["emb"].size)}
+    arms = {
+        "row8": _deq_rows(p["emb"], 8),
+        "row4": _deq_rows(p["emb"], 4),
+        "blk4_g32": _q_block(p["emb"], 4, 32),
+        "blk4_g8": _q_block(p["emb"], 4, 8),
+        "blk3_g32": _q_block(p["emb"], 3, 32),
+    }
+    for name, table in arms.items():
+        p2 = dict(p)
+        p2["emb"] = table
+        lg, _ = forward(p2, idx)
+        dce = ce(lg.reshape(-1, SHAPES["vocab"]), target) - ref_ce
+        bits = int(name.split("_")[0][-1])
+        scales = p["emb"].shape[0] if name.startswith("row") else p["emb"].size // int(name.split("_g")[1])
+        mib = (p["emb"].size * bits / 8 + scales * 4) / 2**20
+        rows[name] = f"dCE:{dce:+.3g} MiB:{mib:.3f}"
+    return rows
+
+
+def _case_resid():
+    """Can the residual stream live in bf16 or fp16? That is the activation buffer's byte count."""
+    rows = {"case": "resid"}
+    base = _logit_case("base")
+    for kind in ("bf16", "fp16"):
+        r = _logit_case(kind, resid=kind)
+        rows[kind] = f"dCE:{r['dCE'] - base['dCE']:+.3g} dlogit:{r['max|dlogit|']:.3g}"
+    return rows
+
+
+def _case_group_scale():
+    """Group-wise scales on weights with the shape the trained model has: ternary codes times a row gamma.
+
+    Report relative L2 reconstruction error against stored bits per element (codes plus one fp16 scale per
+    group). This is the arithmetic behind any 3- or 4-bit packing; quality still needs a run.
+    """
+    rng = np.random.default_rng(11)
+    w = rng.normal(0, 0.05, (512, 512))
+    codes, gamma = _ternary(w)
+    w = codes * gamma
+    rows = {"case": "group_scale", "cols": 512}
+    for bits in (4, 3):
+        for g in (512, 128, 64, 32, 16):
+            rec = _q_block(w, bits, g)
+            rel = float(np.linalg.norm(rec - w) / np.linalg.norm(w))
+            rows[f"b{bits}_g{g}"] = f"rel:{rel:.4f} bits/el:{bits + 16 / g:.3f}"
+    return rows
+
+
 def _case_bfp():
     """Power-of-two per-token activation scale: one shift instead of one multiply on the device."""
     p, idx, target = _inputs()
@@ -363,6 +468,11 @@ CASES_FN = {
     "fold": _case_fold,
     "bfp": _case_bfp,
     "attnin8": _case_attnin8,
+    "act_bits": _case_act_bits,
+    "w_bits": _case_w_bits,
+    "emb_block": _case_emb_block,
+    "resid": _case_resid,
+    "group_scale": _case_group_scale,
     "favor": _case_favor,
 }
 

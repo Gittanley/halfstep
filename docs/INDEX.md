@@ -59,14 +59,15 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (559 lines, 56.3 KB)
+## NOTES.md (569 lines, 57.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
   Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
   2026-11-23: math testbed grown to 8 rules  #:548
+  2026-11-23 late: precision sweeps in the testbed  #:561
 
-## docs/MEASURED.md (1920 lines, 109.8 KB)
+## docs/MEASURED.md (1940 lines, 111.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -149,6 +150,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The math testbed (`bench/mathlab.py`)  #:1866
   Four more rules priced in the testbed  #:1886
   Linear attention is priced by the norm of its feature argument, not by the head width  #:1899
+  Precision sweeps: what is free, at a fixed point  #:1922
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

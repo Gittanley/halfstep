@@ -557,3 +557,13 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   77. Row-normalised q,k: 0.0409 error at 0.25x softmax multiplies. Needs a trained normalisation, so it
   is a design option, not a testbed result.
 - next: nothing started that was not asked for.
+
+## 2026-11-23 late: precision sweeps in the testbed
+
+- act_bits: 4-bit activations -0.0018, 3-bit -0.0012, 2-bit +0.0045 vs 8-bit; activation precision is
+  nearly free until 2 bits. w_bits: 4-bit weights -0.0005, 2-bit +0.0063, ternary +0.0203 at random init
+  (this last one is NOT the trained comparison - random init is not ternary-shaped, so do not quote it).
+- resid: bf16 residual stream +2.8e-05, fp16 -3.4e-06 -> the activation buffer can be bf16 for free.
+- group_scale: on ternary masters every group size 16..512 is EXACT at 3 and 4 bits (three distinct
+  values per row), so block scales buy nothing on this artifact; the limit is bits, not granularity.
+- 9 new tests in tests/test_mathlab.py; not checked: anything about training dynamics.
