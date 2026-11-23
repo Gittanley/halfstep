@@ -2514,3 +2514,19 @@ equivalent math in this graph" is a question about the graph, not about an arm:
 So the traced step has no redundant matmul arithmetic and no free reassociation win: 1.019 G-MAC is what
 the functions it computes cost. Cheaper math has to change the function, and the census names the first
 target: the tied head is 39% of the step.
+
+## Replacing a function instead of rewriting it (2026-11-23)
+
+With exact rewrites closed (above), the only remaining arithmetic is a different function. Two are cheap
+to price and were measured in `bench/mathlab.py --case approx` on its small shapes:
+
+| substitution | delta CE | max logit error |
+|---|---:|---:|
+| GELU -> `tanh` form | -5.7e-08 | 5.8e-05 |
+| `exp` -> degree-8 polynomial in softmax | **+0.00877** | 0.474 |
+
+So GELU's exact identity is free to use (already deployed), and a polynomial `exp` costs ~0.009 nats and
+half a logit of distortion, which is 40x the 0.0002 standing gate. Any rational or piecewise form found by
+search has to beat that baseline, not beat nothing. Tier 14 of the post-ladder plan prices the page head
+(39% of step MACs), a residual/temperature repair for it, a ternary-specific update rule, and the exp
+replacement, each with its own gate.

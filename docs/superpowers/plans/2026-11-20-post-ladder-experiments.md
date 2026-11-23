@@ -1116,6 +1116,97 @@ fails to beat the equal-quota 60M arm by 0.02 nats, the plan's ceiling is 60M-sc
 deleted rather than retried with more tokens; if T13.9 shows high coverage with majority vote near zero, the
 150M claim is retired for the trained model and reopened only after T13.2.
 
+## Tier 14: novel functions, not rewrites (priced 2026-11-23, NOT started)
+
+Exact equivalence is closed, by machine, not by opinion: `bench/mathdump.py` dumps one real step as
+verified numpy (661 nodes, 75 aten targets, grads to 2.0e-05) and two rewrite passes run on that dump -
+common-subexpression elimination removes 28 duplicate expressions and **0 matmul MACs**, and no chained
+matmul has a cheaper association. The step's 1.019 G-MAC is minimal *for the functions it computes*.
+Every remaining gain is therefore a different function, discovered or guessed, and paid for in nats.
+
+Rule for the whole tier: a discovered function ships only if it is (a) expressible in the deployed
+stack, (b) better than the measured incumbent on a paired arm that clears the standing gate, and (c)
+cheaper in a quantity the profiler already shows as a bottleneck. Symbolic fit quality is not evidence.
+
+Measured incumbents this tier builds on (do not re-run these):
+
+| replaced function | measured cost |
+|---|---|
+| GELU as `tanh` | dCE -5.7e-08 nats, logits 5.8e-05 -> free |
+| `exp` as an 8-term polynomial in softmax | dCE **+0.00877** nats, max logit error 0.474 |
+| per-channel ternary gamma | 44.8% vs 44.4% MRE, no gain |
+| PySR on per-row gamma damage | R^2 0.178 on a row split; priced +0.0237 nats against a -0.0010 gate |
+| post-hoc scale fitting (`bench/symbolic.py`) | damage-optimal gamma 1.6-2.0x absmean; all forms fail the gate |
+
+### T14.1 The page head at the reference rung, 3 seeds (prices the 39% block)
+
+`trainer/head_factor.py` already measures 42.7x fewer MACs on training NLL (per-page offsets). The dense
+head's three matmuls are 39% of a step's MACs (census, `bench/mathdump.py`). What has never been measured
+is what the structure costs in quality *at the rung that ships*.
+
+- Arms: `dense` (`n_pages=0`) vs `page` (`ModelCfg.n_pages=64`, so 128 offsets per page; the knob and its
+  tied-offset path already exist in `trainer/model.py` and `trainer/head_factor.py`), reference rung,
+  12.0M tokens each, 3 paired seeds = 6 runs x ~24 min = **~2.4 h**, one GPU job at a time.
+- Record per arm: val nats, step ms, and the head's share of step time (profile, not nominal).
+- Gate: page head within **+0.02 nats** of dense at equal tokens ships as the default head if it also cuts
+  step time >=10%; between +0.02 and +0.05 it is a capacity lever only; above +0.05 it is dead.
+- Kill condition: if step time does not move, the MAC saving is not on the critical path (the head is
+  memory-bound at these shapes) and the quality cost buys nothing.
+
+### T14.2 A learned residual or dynamic temperature for the page head
+
+The structural bias of a two-level softmax is that `P(offset | page)` is not shared the way a dense softmax
+ties it. Two cheap repairs, fit rather than guessed:
+
+- `tau(page_entropy, offset_entropy, step)`: a scalar temperature on the two logits blocks, fitted by
+  minimising the gap between the page head's per-token gradient norm and the dense head's on the same
+  batch. Grid or 20-step Adam on 3 scalars, then frozen for training.
+- a low-rank residual `dlogits = U V^T` with rank 8-32, added to the page logits (parameters counted
+  against the 29.6M budget, not free).
+- Cost: **~1 h build + 30 min fit + 2 arms x 3 seeds (~2.4 h)**.
+- Gate: recovers >= 80% of the nats gap measured in T14.1 at <= 5% of the dense head's MACs. Anything
+  weaker is not a head, it is a dense head with extra steps.
+
+### T14.3 An update rule discovered for ternary STE gradients
+
+AdamW's normalisation is scale-free per element, which is why every lossy optimizer-state scheme measured
+so far either diverged or merely saved memory. The searched object here is the *update*, not the state:
+a closed form `dw = f(g, m, v, w, code, step)` with `f` built from a small operator set (sign, clamp,
+normalise, sqrt, powers, min/max).
+
+- Data: dump `(g, m, v, w, code, step, loss)` from 200 real steps of an existing int/ternary run
+  (`bench/` script, no new arm) - this is the only trustworthy source; a synthetic quadratic lied before
+  (it scored 0.999 while the tracked update was 61% wrong).
+- Fit: PySR on the dump with the objective "predicted update direction agrees with the surviving good
+  update", then the candidate is *trained with*, never scored offline only.
+- Gate: at wt2 micro, paired 3 seeds, **>=30% fewer steps to a fixed loss** and no divergence; then a
+  5-epoch horizon check before it may touch a reference arm. Anything under 30% is inside schedule noise.
+- Cost: **~2 h build + 60 min micro arms**; no reference run without clearing the micro gate.
+
+### T14.4 Softmax / normalisation as a cheaper function
+
+`exp` is the only transcendental left in the hot path once GELU is `tanh` (free, measured). The head's
+softmax and the chunked-CE double `exp` pass are where it is paid: chunked int8 CE costs +18.6% step time
+and the residual is attributed to exactly those two passes.
+
+- Search rational and piecewise forms against the *real* 8192-way logit distribution (use
+  `bench/mathlab.py` loaders, not a synthetic range): `1/(1-x+0.5x^2)`, `relu(x+c)^2` with a fitted `c`,
+  and a degree-4 rational as baselines. The polynomial baseline is already measured: **+0.00877 nats**. 
+- Gate: <= **+0.002 nats** on the 512-batch protocol, and a measured step-time win of >=3% on the int
+  path. If the form needs a branch or a table lookup per element it is not cheaper on this GPU.
+- Cost: **~1 h build + 20 min scoring**; no training arm needed for the top-1 loss path (it is a
+  function substitution on a scored artifact), a training arm only if it ships.
+
+### T14.5 Ordering and kills
+
+1. T14.1 first: it is the only item that can remove 39% of the arithmetic, and its result decides whether
+   T14.2 exists at all.
+2. T14.4 second: cheapest build, and the +0.00877 baseline already sets the bar it must beat.
+3. T14.3 last: the highest variance and the only one needing a training loop to believe. Its micro gate
+   must be cleared before a reference rung is even priced.
+4. A symbolic form that fits well but fails a paired arm is written down here and retired, the way the
+   per-row gamma and the closed-form embedding work were.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
