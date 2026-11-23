@@ -328,7 +328,14 @@ batch 8), so 37.9 min per seed and 1.9 h for three.
 This is the only falsifier that can raise the ceiling: if the variance term is real, 66M becomes viable at
 3+ epochs instead of being written off as horizon-biased.
 
-### T8.2 F2: is the data exponent 0.35 or log-linear? 41 min
+### T8.2 F2: is the data exponent 0.35 or log-linear? 41 min — RUN, BOTH FORMS FALSIFIED
+
+Result (`docs/MEASURED.md`, "Falsifier F2"): 12.0M tokens once 2.4241, the same 12.0M twice 2.1278, so
+**-0.2964**, against predictions -0.066 (beta 0.35) and -0.147 (log-linear). 4.5x and 2.0x the predictions,
+with a ~0.02 seed spread, so neither survives and no re-fit inside the rejected range rescues them. The
+follow-up arm settled the useful part: 24.0M fresh tokens once gave 2.1252 at the same 5,859 steps, a TIE
+with 12M twice (+0.0026). The regime is a COMPUTE law with no repetition penalty, not a fresh-token power
+law, so the `B*D**-beta` term is retired and `bench/sysmodel.py`'s token axis must be read as single-pass.
 
 Claim under test: the `B*D**-beta` term. User's theory (log-linear, constant nats per doubling) and the
 fitted power law both match the two existing points; they disagree on the next doubling.
@@ -368,10 +375,27 @@ Build: none (`--tokens 8.6e6 --wide`). Cost: the recorded 9-run sweep at 8.6M to
 Lowest priority of the three: its likely answer changes no decision, because no planned run depends on
 extrapolating N* past 70M.
 
-### T8.4 Ordering and standing rules
+### T8.4 F2b: where does repetition stop paying? 45 min
 
-F2, then F1, then F3. F2 is cheapest and its failure mode reaches furthest; F1 is the only one that can
-raise the ceiling; F3 mostly audits the fit. Each runs on the local GPU one at a time, may overlap with a
+Opened by F2, which found 1-2 passes interchangeable with fresh tokens at equal compute and measured no
+saturation. Question: at what pass count does the second-order cost appear? A 3-pass arm is the cheapest
+point that can answer it, 45 min at the reference rung against the recorded 2-pass number (2.1278).
+
+Predictions: if the compute law holds through 3 passes the arm lands near 2.12 minus one more doubling of
+schedule, i.e. below 2.10; if overfitting to the 12M subset has begun it lands at or above 2.13.
+
+Gate: reference seed spread ~0.02, the readings are 0.03+ apart, so one seed decides and a second is only
+worth buying if the result lands within 0.02 of 2.1278.
+
+Build: none. `python -u -m bench.repeat_probe --steps-per-pass 2929 --passes 3 --seeds 1` (draws 12M
+once and replays it three times; ~45 min at the measured 13,160 tok/s). This is the only cheap extension of
+the axis, and its answer prices a Kaggle second epoch honestly.
+
+### T8.5 Ordering and standing rules
+
+F2 done (both forms falsified, repetition equals fresh at equal compute), then F2b, then F1, then F3. F2b
+is cheapest and prices the epoch decision; F1 is the only one that can raise the ceiling; F3 mostly audits
+the fit. Each runs on the local GPU one at a time, may overlap with a
 Kaggle session (different machines), and is quoted in minutes before launch. Results land in
 `docs/MEASURED.md` under their own headings with the residual against the prediction stated next to the
 measurement, so a falsified term is retired in writing rather than quietly refitted.

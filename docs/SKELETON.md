@@ -774,6 +774,15 @@ that needs the body.
   def linears(model)  #:27  
   def main()  #:33  
 
+# bench/repeat_probe.py (142 lines)
+  RUNGS = ...  #:37
+  VAL_BATCHES = ...  #:38
+  PREDICTIONS = ...  #:39
+  def draw_pass(shards, steps, seed)  #:43  
+  def run_arm(rung, seed, data, passes, device)  #:54  
+  def data_steps(data)  #:80  
+  def main()  #:84  
+
 # bench/rot_quant.py (125 lines)
   def train(rung, steps, seed, train_dir, device, norm)  #:29  
   def static_scales(model, batches, device)  #:45  
