@@ -2050,6 +2050,34 @@ quantised table. Zero of 45,568 master rows are affected, so no existing artifac
 test: `tests/test_export.py::test_exporting_a_loaded_artifact_is_exact` (byte sizes equal, logits
 bit-identical).
 
+## Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)
+
+`bench/data_path.py` (new) measured the two local-speed items that were never priced.
+
+The loader first looked expensive: 171 ms per batch at batch 32 x 512, which would have been 17% of a
+991 ms step. It was a cold memmap: 16,384 scattered 1 KB page faults on first touch. Warm, a batch costs
+**0.40 ms** from the memmap and 0.22 ms from a RAM copy (`Shards(dir, cache=True)`, added and used by this
+bench), against a 1046 ms step -- **0.5%**, so the data path is closed. The batch-to-device copy is 0.20 ms;
+the torch conversion is what it costs, not the shard read.
+
+The SDPA backend is not a lever either. At B=8, H=8, T=512, one attention call measured math 5.71 ms against
+memory-efficient 1.23 ms, which looked like ~30 ms of an 8-layer step. End to end at the reference rung with
+`torch.use_deterministic_algorithms(True)`:
+
+| step, batch 32 x 512, int path, checkpointing | ms | tok/s | peak |
+|---|---:|---:|---:|
+| default backend | 1046.3 | 15,658 | 2,274 MiB |
+| forced memory-efficient | 1053.8 | 15,547 | 2,275 MiB |
+
+A no-op. An earlier pair of readings without determinism (1,347.6 ms math against 990.5 ms efficient, 1.36x)
+did NOT reproduce under this controlled comparison, and is recorded here as noise rather than as a finding;
+the microbench delta exists but is 3.4% of a step at most and disappears in the full step. Both backends are
+also already non-bitwise-reproducible without `determinism.enable()`, so nothing was traded.
+
+Consequence: the remaining local wins are the two kernel projects, not scheduling or backends. The measured
+open ones are the chunked-head epilogue (~12% on the chunked path, T9.2) and a fused Adam8 encode/decode
+(removes opt8's 29-34% penalty; matters only when AdamW does not fit).
+
 ## Repetition at three passes: the compute law still holds (2026-11-23)
 
 `python -u -m bench.repeat_probe --steps-per-pass 2929 --passes 3 --seeds 1`, reference rung, int path,

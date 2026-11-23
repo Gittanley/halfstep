@@ -59,7 +59,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Context budget: the repo does not fit in the window  #:277
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
 
-## NOTES.md (626 lines, 63.6 KB)
+## NOTES.md (628 lines, 64.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -70,7 +70,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T9.2 int8 chunked head: measured, not a speed win  #:614
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
 
-## docs/MEASURED.md (2216 lines, 128.3 KB)
+## docs/MEASURED.md (2244 lines, 130.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -158,13 +158,14 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The dead ends, retested on the real weights  #:1969
   The low rows are already at the right bit depth (2026-11-23)  #:2024
   Re-exporting a loaded artifact was not idempotent (fixed)  #:2043
-  Repetition at three passes: the compute law still holds (2026-11-23)  #:2053
-  The 8-bit optimizer state, now built  #:2070
-  combo retrain: dry run and export verified  #:2117
-  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2125
-  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2144
-  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2174
-  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2195
+  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2053
+  Repetition at three passes: the compute law still holds (2026-11-23)  #:2081
+  The 8-bit optimizer state, now built  #:2098
+  combo retrain: dry run and export verified  #:2145
+  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2153
+  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2172
+  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2202
+  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2223
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

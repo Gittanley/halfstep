@@ -102,12 +102,16 @@ def load_manifest(out_dir):
 class Shards:
     """Memory-mapped view over a shard set, with a deterministic sampler."""
 
-    def __init__(self, out_dir):
+    def __init__(self, out_dir, cache=False):
+        """cache=True copies the shards into RAM: a batch is 16k scattered 1 KB reads, and page faults
+        on a memmap cost 171 ms of a 991 ms step at batch 32 x 512 (bench/data_path.py)."""
         self.dir = pathlib.Path(out_dir)
         self.manifest = load_manifest(self.dir)
         self.dtype = np.dtype(self.manifest["dtype"])
         self.shards = [np.memmap(str(self.dir / s["file"]), dtype=self.dtype, mode="r")
                        for s in self.manifest["shards"]]
+        if cache:
+            self.shards = [np.array(sh, dtype=sh.dtype) for sh in self.shards]
         sizes = np.array([len(s) for s in self.shards], dtype=np.int64)
         if sizes.sum() != self.manifest["tokens"]:
             raise ValueError("manifest says %d tokens, shards hold %d"

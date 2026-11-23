@@ -158,15 +158,15 @@ that needs the body.
 
 # trainer/csrc/q1_58.cuh (48 lines)
 
-# trainer/data.py (159 lines) -- trainer/data.py -- token shards and a deterministic sampler.
+# trainer/data.py (163 lines) -- trainer/data.py -- token shards and a deterministic sampler.
   def write_shards(text_path, tok, out_dir, tokens_per_shard=100_000_000, dtype=np.uint16, limit_bytes=None, chunk_bytes=32 << 20)  #:23  Tokenize `text_path` and write shard-NNNNNN.bin files plus manifest.json.
   def load_manifest(out_dir)  #:98  
   class Shards  #:102  Memory-mapped view over a shard set, with a deterministic sampler.
-    def __init__(self, out_dir)  #:105  
-    @property def total_tokens(self)  #:118  
-    def shard(self, i)  #:121  
-    def batch(self, batch_size, seq_len, gen)  #:124  One batch from a single shard. Shards shorter than seq_len+1 are skipped.
-  def main(argv=None)  #:140  
+    def __init__(self, out_dir, cache=False)  #:105  cache=True copies the shards into RAM: a batch is 16k scattered 1 KB reads, and page faults
+    @property def total_tokens(self)  #:122  
+    def shard(self, i)  #:125  
+    def batch(self, batch_size, seq_len, gen)  #:128  One batch from a single shard. Shards shorter than seq_len+1 are skipped.
+  def main(argv=None)  #:144  
 
 # trainer/determinism.py (72 lines) -- trainer/determinism.py -- make a GPU run reproducible, and prove it.
   ENV = ...  #:29
@@ -618,6 +618,13 @@ that needs the body.
   def rows_of(model)  #:31  
   def measure(model, enc, params)  #:36  
   def main(ckpt="ck2.pt")  #:79  
+
+# bench/data_path.py (93 lines)
+  DEV = ...  #:20
+  def _time(fn, warm=2, reps=7)  #:24  
+  def loader(shards, tag="")  #:37  
+  def attention_backends(model, x)  #:56  
+  def main()  #:80  
 
 # bench/decode_speed.py (119 lines)
   @torch.no_grad() def eager_plain(model, ids, steps)  #:21  
@@ -1533,6 +1540,10 @@ that needs the body.
   def test_count_corpus_walks_directories()  #:71  
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
+
+# tools/buildtime.py (52 lines)
+  def commits(limit=200)  #:16  
+  def main()  #:32  
 
 # tools/kaggle_drive.py (239 lines)
   ROOT = ...  #:23
