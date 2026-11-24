@@ -751,3 +751,5 @@ bench/controller.py:1 -- T14.10 online supervisor harness: live (c,a,s,lr_mult) 
 bench/pythia_obs.py: OBS with exact calibration Hessian gains only 1.04-1.16x output error on layer 0 -> a solver's PPL ceiling is 1.3x vs the measured 5,300x collapse; solver class DEAD, post-hoc only QAT or int8.
 bench/pythia_ppl.py: Pythia-160M WT2 full test -- fp32 26.759 | int8 26.906 | int4 91.1 | ternary 142,036.8 | LS scale 322,919 (4th 'MSE-optimal scale is worse' instance) | l0 int8 23,501.9 | l0-l2 int8 9,846.7 (still 368x fp32) -> capacity-bound, not solver-bound.
 bench/hfmodel.py: GPT-NeoX qkv is interleaved per head and rotary is HALF-SPLIT (channel i vs i+rd/2); interleaved pairs give NLL 6.28 vs the correct 3.683138. Loader now batch-aware (B) with a _grab hook for calibration activations.
+tools/bench_lint.py: 3 static checks for bug classes ruff cannot see (corpus mismatch, summary-before-JSON, missing encoding); 0 findings on the tree, 3 tests.
+Gotcha: a whole-tree scan counts _tmp/ and kaggle/out/ copies of trainer/ as duplicates -- exclude them, they are untracked and imported by nothing.

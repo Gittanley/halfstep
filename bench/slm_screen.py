@@ -103,12 +103,12 @@ def main():
         res.setdefault("ctrl", []).append({"seed": seed, "val": cv, "sec": cs})
         res.setdefault("slm", []).append({"seed": seed, "val": sv, "sec": ss})
         print("seed %d: ctrl %.4f (%.0f s) | slm %.4f (%.0f s)" % (seed, cv, cs, sv, ss), flush=True)
+    pathlib.Path(a.out).write_text(json.dumps(res, indent=1), encoding="utf-8")
     for arm, rows in res.items():
         vals = [r["val"] for r in rows]
         print("%s val %.4f (mean of %d)" % (arm, statistics.fmean(vals), len(vals)))
     d = [c["val"] - s["val"] for c, s in zip(res["ctrl"], res["slm"], strict=True)]
     print("paired slm - ctrl %+.4f (se %.4f)" % (statistics.fmean(d), statistics.stdev(d) / np.sqrt(len(d))))
-    pathlib.Path(a.out).write_text(json.dumps(res, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

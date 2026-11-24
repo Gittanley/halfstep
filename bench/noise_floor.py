@@ -109,7 +109,7 @@ def main(argv=None):
     blob = {"rung": rung.name, "steps": args.steps, "tail": args.tail,
             "rows": rows, "final": s_final, "tail_mean": s_tail, "eval": s_eval}
     if args.out:
-        with open(args.out, "w") as f:
+        with open(args.out, "w", encoding="utf-8") as f:
             json.dump(blob, f, indent=1)
         print("  wrote %s" % args.out)
     return 0

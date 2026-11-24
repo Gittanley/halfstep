@@ -91,12 +91,12 @@ def write_shards(text_path, tok, out_dir, tokens_per_shard=100_000_000, dtype=np
         "tokens_per_shard": int(tokens_per_shard),
         "shards": shards,
     }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
 
 
 def load_manifest(out_dir):
-    return json.loads((pathlib.Path(out_dir) / "manifest.json").read_text())
+    return json.loads((pathlib.Path(out_dir) / "manifest.json").read_text(encoding="utf-8"))
 
 
 class Shards:

@@ -1284,7 +1284,7 @@ that needs the body.
   @torch.no_grad() def score(path, batches, tok_per_byte_value, dev, shard_dir)  #:82  
   def main(argv=None)  #:110  
 
-# bench/sensitivity.py (102 lines)
+# bench/sensitivity.py (103 lines)
   def one(rung, shard_dir, steps, seed, lr_scale=1.0, tail=50)  #:35  
   def paired(rung, shard_dir, steps, seeds, delta, tail=50)  #:49  
   def main(argv=None)  #:70  
@@ -1490,6 +1490,12 @@ that needs the body.
 # tests/test_attn_flash.py (37 lines)
   @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device") @pytest.mark.parametrize("shape", [(1, 1, 40), (1, 1, 512), (2, 2, 512), (8, 8, 512)]) def test_forward_matches_sdpa(shape)  #:12  
   @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device") def test_autograd_wrapper_gives_sdpa_gradients()  #:27  
+
+# tests/test_bench_lint.py (53 lines)
+  BAD = ...  #:7
+  def test_every_check_fires_on_a_deliberately_bad_module(tmp_path)  #:23  
+  def test_corpus_mismatch_is_flagged(tmp_path)  #:32  
+  def test_clean_module_and_strict_exit_code(tmp_path, capsys)  #:43  
 
 # tests/test_bpe.py (68 lines)
   ROOT = ...  #:9
@@ -2021,6 +2027,17 @@ that needs the body.
   def test_prediction_improves_with_more_steps()  #:19  
   def test_paired_delta_at_200_steps_is_inside_the_gate_with_margin()  #:26  
   def test_the_target_is_the_tail_mean_not_the_last_value()  #:33  
+
+# tools/bench_lint.py (144 lines)
+  CORPUS = ...  #:23
+  FAMILY = ...  #:24
+  SUMMARY = ...  #:35
+  def _argparse_defaults(tree: ast.AST) -> dict[str, str]  #:38  
+  def _scopes(tree: ast.AST) -> list[tuple[int, int, str]]  #:57  
+  def _scope_of(scopes: list[tuple[int, int, str]], line: int) -> str  #:66  
+  def _json_write_lines(tree: ast.AST) -> list[int]  #:75  
+  def check(path: pathlib.Path) -> list[str]  #:85  
+  def main(argv: list[str] | None = None) -> int  #:122  
 
 # tools/buildtime.py (52 lines)
   def commits(limit=200)  #:16  

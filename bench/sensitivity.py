@@ -86,14 +86,15 @@ def main(argv=None):
               % (d, 1.0 + d, args.seeds, args.steps))
         r = paired(rung, args.shards, args.steps, args.seeds, d, args.tail)
         out.append(r)
+        if args.out:  # every finished delta survives a later crash
+            with open(args.out, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=1)
         print("  mean diff %+0.4f  paired_std %.4f  unpaired_std %.4f  ratio %.2f"
               % (r["mean_diff"], r["paired_std"], r["unpaired_std"], r["ratio"]))
         print("  smallest detectable at 2 sigma (n=%d): %.4f  -> %s"
               % (r["seeds"], r["mdd_2sigma"],
                  "RESOLVED" if r["resolves"] else "NOT RESOLVED"))
     if args.out:
-        with open(args.out, "w") as f:
-            json.dump(out, f, indent=1)
         print("wrote %s" % args.out)
     return 0
 

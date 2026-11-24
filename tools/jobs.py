@@ -724,6 +724,7 @@ def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> i
     print("\n== RESULT %s\n%s" % (name, _summary(text, m)))
     if job.block:
         verdict, ok = job.block(m)
+        _record(name, ("DRY / " if dry else "") + verdict, "%.1f" % minutes, log, dry)
         print("  gate     %s" % job.gate)
         print("  VERDICT  %s" % verdict)
         if verdict.startswith("NO RESULT"):
@@ -733,12 +734,11 @@ def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> i
             )
         else:
             print("  next     %s" % (job.next_pass if ok else job.next_fail))
-        _record(name, ("DRY / " if dry else "") + verdict, "%.1f" % minutes, log, dry)
         if dry:
             print("  NOTE     dry run: 20 steps is not a result. Re-run with --yes for the real horizon.")
         return 0 if ok else 1
-    print("  gate     %s" % job.gate)
     _record(name, ("DRY / " if dry else "") + "ran", "%.1f" % minutes, log, dry)
+    print("  gate     %s" % job.gate)
     print("  log      %s" % log)
     return 0
 

@@ -49,7 +49,7 @@ def cuh_source() -> str:
 
 
 def write_cuh(path: str) -> None:
-    with open(path, "w", newline="\n") as f:
+    with open(path, "w", newline="\n", encoding="utf-8") as f:
         f.write(cuh_source())
 
 

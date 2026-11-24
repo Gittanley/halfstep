@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (753 lines, 92.0 KB)
+## NOTES.md (755 lines, 92.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -210,7 +210,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3400
   The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3432
 
-## docs/AUDIT.md (282 lines, 15.4 KB)
+## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
   What this repo does  #:5
   State at audit time  #:16
@@ -237,6 +237,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Status after the fix pass (2026-11-21)  #:231
   Verdict  #:265
   Not checked  #:277
+  Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

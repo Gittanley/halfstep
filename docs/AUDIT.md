@@ -280,3 +280,26 @@ numpy, torch and sentencepiece are all load-bearing.
   re-derived).
 - `kaggle/`, `tools/`, and the older one-off bench scripts not named above.
 - The corpus contents, and the prose in `docs/` beyond the numbers spot-checked.
+
+## Second pass: the bug classes ruff cannot see (2026-11-25)
+
+`tools/bench_lint.py` (3 checks, `tests/test_bench_lint.py`) exists because three of the bugs
+that actually cost us runs were invisible to ruff and to the test suite:
+
+1. **corpus** -- a module whose `--train` default and `--val` default name different corpora.
+   One arm trained on `shards_wt2` was scored against `data/shards_valid` (TinyStories) and
+   reported val 10.3 as if it were a result.
+2. **order** -- a summary printed before the run's JSON is written. A crash in the summary
+   once lost every per-seed row of a finished overnight run, and the loop later re-bought a
+   cell the lost data had already falsified.
+3. **encoding** -- a text write with no `encoding=`, which truncates to zero bytes on a
+   non-ASCII byte under cp1251.
+
+Findings on the current tree: 0. Fixed in this pass: `bench/sensitivity.py` now writes its
+JSON after every finished delta; `bench/slm_screen.py` writes before printing its (once
+sign-flipped) paired line; `tools/jobs.py` records the verdict before announcing it;
+`trainer/q158.py`, `trainer/data.py`, `bench/noise_floor.py` gained `encoding="utf-8"`.
+
+Deliberately NOT audited again: `_tmp/` and `kaggle/out/` hold stale copies of `trainer/`
+(untracked, gitignored, imported by nothing) -- they inflate any whole-tree search, which is
+why the linter's default paths exclude them.
