@@ -15,7 +15,8 @@ is not here, the graveyard says why it is dead.
 
 Part I (below) is the cost-ordered execution plan, T0 through T5. Part II is the NN axis,
 Part III the math axis split into settled / priced / speculative, Part IV the KV and efficiency
-axis plus a ledger of every axis against its bound.
+axis plus a ledger of every axis against its bound, Part V the items added on review: derived
+constants, mechanism tests, and the missing axes.
 
 ## How the tiers are ordered
 
@@ -379,5 +380,54 @@ then a derived or searched rule that closes part of it. So every axis gets a row
 | nats | 1.5050 | corpus entropy is the floor | 0.5159 BPB | T3.1 + T3.3 together |
 
 The honest reading: three axes are within 10% of their bound (fp32, artifact bytes, nats per byte given
-the corpus), one is at 42.7% with no cheap route (integer GEMM), and the rest are limited by GPU hours
-rather than by knowledge. That is why the remaining work is quota-shaped, not theory-shaped.
+the corpus) and one is at 42.7% with no cheap route found (integer GEMM). The others are limited by
+quota. But quota limits only how large a model can be trained; it does not limit how often a cheap
+rule can be found. `aug` is the proof: a four-token change to AdamW measured -0.0923 nats, and it
+cost 12 minutes of GPU. Part V collects that class of work, and it is the cheapest thing in this file.
+---
+
+# Part V -- added on review: new items, placed by tier
+
+The ledger's closing line was wrong. `aug` -- `(m + 0.1119*g)/sqrt(v)` -- is a four-token change to
+AdamW that measured -0.0923 nats, found by search rather than by quota. So the honest statement is:
+quota limits how LARGE a model we can train, and it does not limit how often a cheap rule can be
+found. The items below are that class of work: each is derivable or measurable for under an hour of
+CPU or twenty minutes of GPU, and each attacks efficiency on one axis.
+
+## Tier 0 (no GPU)
+
+| id | what | why it can pay | cost | gate |
+|---|---|---|---|---|
+| A1 | **Optimal kill gate, derived**: the loop keeps an arm if its predicted gain beats a fixed 0.02. With a predictor of measured MAE e, a kill costs K steps and a full run costs N, so the gate is a decision-theory problem: keep if `pred_gain > k*e` with `k = sqrt(2*ln(K/(N-K)))`. Replay over the 105-run database | the loop already works; this makes its threshold a number instead of a constant | 40 min | on replay it saves arm-equivalents against the fixed 0.02 gate with zero lost true keeps |
+| A2 | **Calibrated uncertainty**: the delta net's ensemble spread collapsed to 0.0000, which made it useless as a confidence. Fit the spread against the realised absolute error on held-out arms | a kill rule that uses uncertainty needs a spread that means something | 40 min | Spearman `>= 0.4` between predicted sd and absolute error |
+| A3 | **The zlib calibration**: compress the held-out bytes with zlib and compare its BPB with the model's 0.5159 | it is a hard, assumption-free reference for "is this model actually good on these bytes" | 15 min | report both numbers; if zlib is at or below the model, every quality claim in the repo needs that sentence attached |
+| A4 | **Loss-curve shape law**: fit `L(t) = Linf + (L0-Linf)*exp(-t/tau)` per setting on the banked curves, three parameters, and predict steps-to-target from the first 100 steps | turns "we must run 700 steps to know" into arithmetic; the 200-step protocol currently gets 0.032 by regressing on endpoints, not on shape | 1 h | LOO on final val `<= 0.01` nats AND steps-to-target error `<= 10%` |
+
+## Tier 1 (under 20 min of GPU)
+
+| id | what | why it can pay | cost | gate |
+|---|---|---|---|---|
+| A5 | **Curvature-optimal trust region**: `aug` applies `m + c*g`. On the local quadratic `dL(c) = -lr*g.u(c) + (lr^2/2)*u(c)'H u(c)`, dL is quadratic in c, so `c*` has a closed form from three Hessian-vector products per tensor. Compare it with the measured plateau 0.1119 | the constant is currently a measured by-product; this makes it a derived quantity, and the same argument generalises to any rule parameter | 15 min GPU (3 HVPs/tensor on the small rung) | `|c*_predicted - 0.1119| <= 0.05`, or c* wins a micro arm against static c |
+| A6 | **Schedule the trust region, not the boundary**: the flip law says flips are front-loaded as `(1-tau)^0.671`. So `c(t) = c0*(1-tau)^0.671` is the one shape that a *different* measurement already justifies. Ramp shape failed on the boundary amplitude (-0.0040 at small); this schedule changes the update direction instead | one of the few schedules with a measured exponent behind it rather than a guess | 12 min GPU (3 arms x 65 s) | `<= -0.02` nats at micro, then the same delta at small before it is quoted |
+| A7 | **Denominator exponent family**: the searched form has `sqrt(v + (g/b)^2)`, an effective exponent between 1/2 and 1. Sweep `p` in `sqrt(v + eps*|g|^2)^p` at p = 0.4/0.5/0.6 with c fixed | tests whether the fitted `b` was really a partial step toward a different exponent, which is a mechanism, not a constant | 12 min GPU | any p beating 0.5 by `>= 0.03`; if all tie, the Adam normaliser is exact and the entry closes |
+| A8 | **Energy per token**: sample `nvidia-smi` power draw during a 60-step run and divide by tokens | the ledger has VRAM and time but no energy, and energy is the axis an edge deployment actually pays | 10 min GPU | J/token and J/nat reported with the sampling interval; no cross-machine claim |
+
+## Tier 2 (30-90 min of GPU)
+
+| id | what | why it can pay | cost | gate |
+|---|---|---|---|---|
+| A9 | **Low-rank KV**: measure singular-value decay of cached K and V on real sequences, then store rank r when the retained energy is above a threshold | quantisation is not the only KV lever; if the cache is low-rank, bytes fall without touching precision | 15 min to measure decay, 40 min for a rank-r arm | decay shows r `<= hd/2` at 99% energy, and `<= +0.01` nats at -40% bytes |
+| A10 | **Ternary-readiness diagnostic**: perturb each layer's weights by a fixed relative amount, run one forward, and measure output drift. A model trained ternary should drift little; Pythia should drift a lot | it is a minutes-long test that predicts whether post-hoc ternary can work at all, and it would have saved the Pythia experiment | 20 min GPU + CPU analysis | shipped model drift `<= 0.3x` of Pythia's at equal perturbation; if not, the diagnostic is invalid |
+| A11 | **Difficulty curriculum**: order documents by first-epoch per-document loss, train easy-to-hard in two arms | cheap, and the one data-order lever not yet tried; repetition already showed ordering can matter at -0.52 nats | 60 min GPU | `<= -0.05` nats paired at micro, then small |
+
+## Tier 4 (price first, do not start)
+
+| id | what | why | cost |
+|---|---|---|---|
+| A12 | **Step traffic audit** with Nsight Compute: actual DRAM bytes/s and per-kernel arithmetic intensity against the 192 GB/s spec | the ledger says integer GEMM is 42.7% of peak and "no cheap route"; a traffic measurement is the only way to know whether that is arithmetic-bound or bandwidth-bound, and the two have different fixes | 30 min to install and run, then a report |
+
+## Why these and not more
+
+Every item above either (a) turns a constant the project already uses into a derived number, (b) tests
+a mechanism rather than a knob, or (c) measures an axis the ledger is missing. Nothing here repeats a
+graveyard entry, and every gate is a number that can come back negative.
