@@ -73,7 +73,7 @@ def run(
         if diag_every and step % diag_every == 0:
             # per-token loss on diag steps only: one extra forward, amortised over diag_every steps
             with torch.no_grad():
-                lg = model(torch.from_numpy(x))
+                lg = model(torch.from_numpy(x).to(device))
                 tl = torch.nn.functional.cross_entropy(
                     lg.reshape(-1, lg.shape[-1]),
                     torch.from_numpy(y).to(device).reshape(-1),

@@ -51,7 +51,10 @@ def apply_action(model, opt, action):
         for m in model.modules():
             if isinstance(m, QATLinear) and m.boundary is not None:
                 b = m.boundary
-                m.boundary = (a["a"] if a["a"] is not None else b[0], a["s"] if a["s"] is not None else b[1])
+                m.boundary = (
+                    a.get("a") if a.get("a") is not None else b[0],
+                    a.get("s") if a.get("s") is not None else b[1],
+                )
     return a.get("lr_mult") or 1.0
 
 

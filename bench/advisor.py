@@ -146,6 +146,41 @@ def diag_feats(row, k):
     return [last[n] for n in names] + drift
 
 
+def diag_summary(row, k=None):
+    """15 aggregates over the per-layer/per-group diag block: 192 raw features overfit 18 rows."""
+    d = row.get("diag")
+    if not d:
+        return [0.0] * 15
+    rows = [x for x in d if k is None or x["step"] < k] or d[:1]
+    last, prev = rows[-1], rows[0]
+
+    def grp(pat, scalar=None):
+        rx = re.compile(pat)
+        v = [x for kk, x in last.items() if rx.match(kk)]
+        return v if v else ([float(last[scalar])] if scalar in last else [0.0])
+
+    fl, g, c = grp(r"^flip\d", "flip"), grp(r"^g\d"), grp(r"^c\d")
+    half = max(1, len(fl) // 2)
+    early_late = float(np.mean(fl[:half]) - np.mean(fl[half:])) if len(fl) > 1 else 0.0
+    return [
+        float(np.mean(fl)),
+        float(np.std(fl)),
+        float(np.max(fl)),
+        early_late,
+        float(np.mean(grp(r"^near\d", "near"))),
+        float(np.mean(grp(r"^zero\d", "zero"))),
+        float(np.mean(grp(r"^gamma\d", "gamma"))),
+        float(np.mean(g)),
+        float(np.std(g)),
+        float(np.mean(c)),
+        float(np.mean(grp(r"^m\d"))),
+        float(np.mean(grp(r"^v\d"))),
+        float(last.get("t_p90", 0.0)),
+        float(last.get("t_frac2", 0.0)),
+        float(last.get("flip", 0.0) - prev.get("flip", 0.0)),
+    ]
+
+
 def setting_feats(row):
     return [row["rule"], row["a"], row["s"], row["c"], row["lr_scale"], row["rung"]]
 
@@ -155,22 +190,34 @@ def key(r):
     return (r["rule"], round(r["a"], 3), round(r["s"], 3), round(r["c"], 4), r["lr_scale"], r["rung"])
 
 
-def control_feats(rows, k, rung):
+def control_feats(rows, k, rung, summary=False):
     """What a proposer actually knows about a setting never run: the control's own early curve."""
     base = [r for r in rows if r["rung"] == rung and r["label"] == "adam"]
     if not base:
         return [], []
+    dfeat = diag_summary if summary else diag_feats
+    dfs = [dfeat(r, k) for r in base]
+    maxd = max(len(d) for d in dfs)
+    dfs = [d + [0.0] * (maxd - len(d)) for d in dfs]
     return (
         list(np.mean([curve_feats(r["curve"], k) for r in base], axis=0)),
-        list(np.mean([diag_feats(r, k) for r in base], axis=0)),
+        list(np.mean(dfs, axis=0)),
     )
 
 
-def design(rows, k, use_diag=True, fix_curve=False):
+def design(rows, k, use_diag=True, fix_curve=False, summary=False):
+    # diag width varies by row format (legacy 6-key vs enriched); zero-pad so mixed rows form one matrix
+    dfeat = diag_summary if summary else diag_feats
+    if fix_curve:
+        ctl = {rg: control_feats(rows, k, rg, summary) for rg in {r["rung"] for r in rows}}
+        dfs = [ctl[r["rung"]][1] if use_diag else [] for r in rows]
+    else:
+        dfs = [dfeat(r, k) if use_diag else [] for r in rows]
+    maxd = max((len(d) for d in dfs), default=0)
     X = []
-    for r in rows:
-        cf, df = control_feats(rows, k, r["rung"]) if fix_curve else (curve_feats(r["curve"], k), diag_feats(r, k))
-        X.append(setting_feats(r) + cf + (df if use_diag else []))
+    for r, d in zip(rows, dfs, strict=False):
+        cf = ctl[r["rung"]][0] if fix_curve else curve_feats(r["curve"], k)
+        X.append(setting_feats(r) + cf + list(d) + [0.0] * (maxd - len(d)))
     return np.array(X, dtype=float)
 
 
@@ -220,8 +267,8 @@ def predict_net(net, X):
     return p.mean(1) * net.ys + net.ym, p.std(1) * net.ys
 
 
-def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False):
-    X = design(rows, k, use_diag, fix_curve)
+def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False, summary=False):
+    X = design(rows, k, use_diag, fix_curve, summary)
     y = np.array([r["target"] for r in rows])
     files = np.array([r["file"] for r in rows]) if group == "file" else np.array([str(key(r)) for r in rows])
     pred = np.zeros(len(y))
@@ -251,11 +298,14 @@ def fit(ks=(100, 200)):
             ("file", "seen arm, other file", True, True),
             ("file", "seen arm, other file", True, False),
             ("setting", "new arm, own curve", True, False),
+            ("setting", "new arm, own curve, summary", True, False),
             ("setting", "new arm, ctrl curve", True, False),
+            ("setting", "new arm, ctrl curve, summary", True, False),
             ("setting", "new arm, ctrl curve, no diag", False, False),
         ):
             fix = "ctrl curve" in name
-            mae, p90 = loo(rows, k, use_diag, ridge, group, fix)
+            sm = "summary" in name
+            mae, p90 = loo(rows, k, use_diag, ridge, group, fix, sm)
             out[f"{k}:{name}"] = mae
             print(f"  K {k:3d}  {name:26s} mae {mae:.4f} p90 {p90:.4f}")
     return out
