@@ -78,7 +78,8 @@ def main():
     ap.add_argument("--grad-b", type=float, default=None, help="scale of g inside the sqrt of the grad rule")
     ap.add_argument("--boundary", nargs="+", type=float, default=[], metavar="A",
                     help="ternary STE boundary multipliers: one arm per amplitude A (T15.6)")
-    ap.add_argument("--boundary-s", type=float, default=0.25, help="width of the threshold bump")
+    ap.add_argument("--boundary-s", nargs="+", type=float, default=[0.25],
+                    help="width(s) of the threshold bump; one arm per width (T15.6a)")
     ap.add_argument("--boundary-shape", default="gauss", choices=["gauss", "tri"],
                     help="bump shape: exp or exp-free triangular")
     ap.add_argument("--out", default="logs/rule_screen.json")
@@ -92,8 +93,13 @@ def main():
     # have to come from the same run to stay paired.
     arms = [(r, None, r) for r in args.rules]
     arms += [
-        (f"{r}_bnd{a:g}{'' if args.boundary_shape == 'gauss' else '_' + args.boundary_shape}",
-         (a, args.boundary_s, args.boundary_shape), r)
+        (
+            f"{r}_bnd{a:g}" + (f"s{s:g}" if len(args.boundary_s) > 1 else "")
+            + ("" if args.boundary_shape == "gauss" else "_" + args.boundary_shape),
+            (a, s, args.boundary_shape),
+            r,
+        )
+        for s in args.boundary_s
         for a in args.boundary
         for r in args.rules
     ]

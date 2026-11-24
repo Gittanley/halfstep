@@ -65,8 +65,21 @@ class Job:
     def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]:
         out = []
         for stage in self.stages:
+            toks = list(stage)
+            if not dry and steps is None:
+                # no --steps given: keep the bench's own default instead of passing 0, which would run
+                # zero steps and leave the gate reading a curve that never moved
+                keep, skip = [], False
+                for tok in toks:
+                    if skip:
+                        skip = False
+                    elif tok == "--steps":
+                        skip = True
+                    else:
+                        keep.append(tok)
+                toks = keep
             row = []
-            for tok in stage:
+            for tok in toks:
                 if tok == "{seeds}":
                     row.append(str(min(seeds, 2)) if dry else str(seeds))
                 elif tok == "{steps}":
@@ -103,6 +116,42 @@ def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]]
 
 
 JOBS: dict[str, Job] = {
+    "t15.6a": Job(
+        name="t15.6a",
+        what="the width of the boundary bump: is s=0.25 a peak or a plateau on either side? (T15.6a) "
+        "micro/wt2, 700 steps, 3 seeds, one paired control",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "micro",
+                "--rules",
+                "adam",
+                "--boundary",
+                "0.5",
+                "--boundary-s",
+                "0.15",
+                "0.25",
+                "0.5",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/rule_boundary_s.json",
+            ]
+        ],
+        tokens_per_seed=2.87e6,
+        rate=40000.0,
+        arms=4,
+        gate="record the best width; take t15.6-ref at that width only if it beats s=0.25 by more than "
+        "0.01 nats, otherwise 0.25 stands as the peak",
+        next_pass="rerun t15.6-ref with --boundary-s set to the winning width (edit the job's stage)",
+        next_fail="s=0.25 is a plateau or the peak; keep it and run t15.6-ref unchanged",
+    ),
     "t15.6-ref": Job(
         name="t15.6-ref",
         what="the boundary STE surrogate and the grad rule, alone and combined (-28.9% steps at micro), "
