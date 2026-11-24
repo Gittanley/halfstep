@@ -1615,3 +1615,28 @@ own invocation's adam control) scores LOO MAE **0.0501** on 78 rows / 16 setting
 of 0.0677, and its top picks were a corner measured at +0.10 nats. So the setting surface does not
 carry enough signal for six coarse features; what works is the curve-conditioned absolute predictor
 (0.025) used as an early kill, and propose-then-train inside the measured box.
+
+### T15.6f Kaggle v18 measured: the batch rule prices a push before it starts (MEASURED 2026-11-24)
+
+The epoch-2 push ran 94,000 steps at global batch 16 (2 x T4, 8 per card) = 770M tokens. Final train
+loss 1.5612; the fetched ck.pt exported to 8.80 MiB and scores **1.5973** at the 512-batch protocol
+against the shipped 1.5050 (+0.092). The update count matched the 1-epoch local run, so each update
+carried 2x the tokens: this is the measured equal-tokens batch penalty, not a second epoch. Cost:
+6.13 GPU-h of the 19.4 h weekly quota on a result the batch table already priced.
+
+Rules that follow:
+- A Kaggle arm's update count is costed against the batch table BEFORE the push. A 2-epoch arm at
+  quality parity is 188,000 steps at global batch 8 (about 12 h, more than the weekly remainder).
+- The wall-clock framing stays valid: 47,000 steps at batch 16 wins at equal time (1.36x), it just
+  cannot be compared at equal loss to a batch-8 run.
+- Export from a fetched ck.pt: fresh TinyLM + `load_ckpt` + `save_compressed`. Applying `apply_qat`
+  first breaks the ternary detection (Linears are wrapped, so `isinstance(m, nn.Linear)` fails) and
+  writes fp16 blocks (48 MiB). Also: `kernels output` downloads every 2,000-step checkpoint; stop the
+  fetch once `ck.pt` has landed.
+
+Candidate pushes left, in value order (none starts unasked):
+1. TinyStories reference retrain with grad+boundary s=0.05 at global batch 8 -- 2 pushes of ~6 h
+   (188,000 steps total) or one 94,000-step single-epoch arm at batch 8 (6.1 h) scored against 1.5050;
+   the transfer result (`logs/rule_ts_small.json`) justifies it.
+2. ship-combo + rules (13,902,848 params, ~5.81 MiB projected) at global batch 8.
+3. T13.7a 147M probe (~9 min quota) to sanity-check the T4 fit before any large arm.
