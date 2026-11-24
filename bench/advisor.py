@@ -44,7 +44,29 @@ LABEL = re.compile(
 )
 
 
+# diag_gym's own labels: "bndX" is adam + boundary a=0.5 s=X, "grad_bndX" the grad rule plus it.
+# The generic LABEL regex reads "grad_bnd0.05" as a=0.05, s=0.25 -- a setting nobody ran.
+DG_LABEL = re.compile(r"(?P<rule>grad_)?bnd(?P<s>[\d.]+)$")
+
+
 def parse(run, file, meta):
+    if file == "diag_gym":
+        m = DG_LABEL.search(run["label"])
+        if m:
+            return {
+                "file": file,
+                "label": run["label"],
+                "seed": run["seed"],
+                "rule": 1.0 if m.group("rule") else 0.0,
+                "a": 0.5,
+                "s": float(m.group("s")),
+                "c": 0.1119,
+                "lr_scale": 1.0,
+                "rung": 0.0,
+                "target": float(np.mean(run["curve"][-TAIL:])),
+                "curve": run["curve"],
+                "diag": run.get("diag"),
+            }
     m = LABEL.search(run["label"])
     if not m:
         return None
@@ -69,9 +91,16 @@ def parse(run, file, meta):
     }
 
 
+# Different corpus and rung (TinyStories small): its rows sit ~0.12 nats lower and pooling them
+# teaches corpus identity, the same failure bench/trajectory.py SKIP guards against.
+SKIP_FILES = {"rule_ts_small"}
+
+
 def load():
     rows = []
     for f in sorted(glob.glob(FILES)):
+        if pathlib.Path(f).stem in SKIP_FILES:
+            continue
         d = json.loads(pathlib.Path(f).read_text(encoding="utf-8"))
         meta = FILE_META.get(pathlib.Path(f).stem, {})
         if meta.get("rung") is None and "ref" in pathlib.Path(f).stem:

@@ -2976,3 +2976,45 @@ Two confounds remain vs the local run: the int path and no-deterministic. The tr
 (1.5612 vs 1.4082) says the deficit is in training, not export. Cost: 6.13 GPU-h for a result the
 batch rule already priced. Rule: cost the update count of a Kaggle arm against the batch table
 BEFORE pushing.
+
+## The live proposer loop (`bench/proposer_loop.py`)
+
+Replay over the measured database (budget 4 arm-equivalents, 9 measured candidates):
+
+- The loop's two KEEP picks were exactly the database's two best settings (combo 5.1117
+  train-tail, a=1.0 arm 5.2204 second). Kills cost 0.29 each, so the grid was covered for
+  4.0 instead of 9.0 arm-equivalents.
+- Both the naive and the learned kill rule discarded 4 arms that truly beat control by
+  0.012-0.028 -- expected: the gate finds wins at 0.05 and above; sub-gate gains sit inside
+  the predictor's 0.032 MAE. Property, not bug.
+- At 9 candidates ordering is indistinguishable from random (random+kill also reaches the
+  best). Ordering pays only when candidates outnumber the budget, i.e. live recombination.
+
+Live mode (`--live N`, ~65 s per killed arm, ~4.5 min per kept arm): propose a recombination
+from measured levels (42 candidates at the current database), train 3 seeds for K=200 steps,
+predict the 700-step endpoint from the curve, continue to 700 only when the predicted delta
+beats control by more than KEEP_GATE (0.02).
+
+First two live iterations (2026-11-24):
+
+- grad_bnd1s0.05: predicted 5.2216 vs ctrl-pred 5.2006 -> killed at 200 steps. The full arm
+  was later measured directly: val 5.4244 vs control 5.4026 (+0.022) -- the kill was right.
+- grad_bnd1s0.1: predicted 5.2234 vs 5.2006 -> killed at 200 steps.
+
+Two findings worth keeping:
+
+1. The predictor's ABSOLUTE level is biased about -0.20 nats (it predicts train-tail-scale
+   values while the decision compares vals), but its DELTA was 0.021 predicted vs 0.022
+   measured. The kill rule runs on deltas, so the bias cancels. Do not quote absolute
+   predictions as vals.
+2. The loop re-proposed grad_bnd1s0.05, a cell the overnight c_amp run had already
+   falsified -- because that run's per-seed rows were lost to a crash. The database is the
+   memory: anything not in it gets re-bought. The kill rule is what makes re-buys cheap.
+
+Bugs found while building (all fixed): `--val data/shards_valid` is TinyStories and the
+training corpus here is wt2 -- different tokenizers, so eval reads token IDs from the wrong
+vocab and reports ~10.3 (use `data/shards_wt2_valid`); rule_screen's label drops the
+boundary-s suffix at a single width (now always carried); run_arm dropped the c suffix
+(a c=1.2 proposal would have been recorded as c=0.1119); the live loop trained the full
+700 steps before deciding (now two-phase, kill at 200); "trained val" printed the train
+tail. Tests: tests/test_proposer.py (4, offline).

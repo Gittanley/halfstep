@@ -138,8 +138,7 @@ def main():
             for r in args.rules for c in args.grad_c]
     arms += [
         (
-            f"{r}_bnd{a:g}"
-            + (f"s{s:g}" if len(args.boundary_s) > 1 else "")
+            f"{r}_bnd{a:g}s{s:g}"
             + ("" if one_c else f"_c{c:g}")
             + ("" if args.boundary_shape == "gauss" else "_" + args.boundary_shape),
             (a, s, args.boundary_shape),
