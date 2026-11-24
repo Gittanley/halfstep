@@ -1894,3 +1894,91 @@ result (A1, A4/A2 partially, B7, B12, B13 locally, C16, C19, D24, D25, and the "
 in A2, which is 0.0096 nats not 0.04-0.07), because the repo has spent the last weeks measuring exactly
 these axes. The genuinely open and cheap ones are the six marked PRICED with a cost under two hours:
 A3, A5, C20, B11, C17, B8.
+
+## Tier 21: open problems worth attacking (recorded 2026-11-25, ordered, first one greenlit)
+
+Unlike Tier 20, these are problems this repo has an advantage on: small models, a large measured
+ledger, and per-tensor dumps nobody publishes. Each states the measurement that would falsify it.
+Every item below is priced. P21.5 has the user's download approval.
+
+### P21.1 The ternary threshold is a quantisation problem, and nobody derived it (CPU, then 1 arm)
+
+BitNet fixes the decision boundary at `t = 0.5*gamma` for every row. That is optimal only if `w/gamma`
+is symmetric and continuous, and it is not: rows are 34.2% exact zeros with heavy tails. Minimising
+`E[(w - Q_t(w))^2]` over a zero-inflated symmetric mixture gives a `t*` that moves with the zero
+fraction and the kurtosis. Cost is one scalar per row, or a correction absorbed into `gamma` for free.
+Build: derivation plus a row-level damage measurement in `bench/mathlab.py` on the shipped codes (no
+GPU). Gate: the predicted `t*` must sit within 2% of the measured damage optimum; then one micro arm
+(3 seeds, ~4 min) decides whether val follows. Falsifier: damage optimum at 0.5 across every tensor.
+Payoff if true: several of the 45,568 rows re-tuned for free, a fix to a widely used method, and a
+closed form in the paper.
+
+### P21.2 Is the reward of `aug` about ternary, or about stale second moments (30 min GPU)
+
+`aug = (m + c g)/sqrt(v)` beats Adam by 0.075-0.10 nats at three rungs. Unknown: does it help in fp16
+too. If yes, the mechanism is that `v` lags the current gradient and the result stops being a
+quantisation finding; if no, the mechanism is the discrete jump and per-tensor flip rate should predict
+the gain. Build: none (`RuleAdamW` is already precision-agnostic), one flag to run without QAT. Cost:
+2 precisions x 3 seeds at micro, about 30 min. Falsifier: `aug` null on fp16 (then ternary-specific),
+or a null on both (then the wt2 result does not replicate).
+
+### P21.3 Flip-rate-driven bit allocation, replacing the Hessian that cannot price (CPU, ~1 h)
+
+Static diagonal Fisher ranks arms but its predicted/measured ratio drifts 9.8 -> 0.33, so it cannot set
+bits. A dynamic per-tensor signal already exists on disk: `logs/diag_gym.json` (8,064 rows, flip per
+layer). Recompute the per-tensor damage table from `bench/symbolic.py`'s build stage and correlate.
+Gate: `|corr| >= 0.6` across the 34 matrices; below that the idea is dead and says so. Payoff if true:
+allocation from one 200-step run instead of 45k Hessian passes.
+
+### P21.4 Does ternary flatten minima at equal loss (40 min GPU)
+
+The folklore claim "quantisation regularises" is rarely measured at controlled loss. Train micro in
+ternary and in fp16 to the SAME val loss on the same data, then compare Hutchinson Hessian traces. If
+ternary is flatter at equal loss it explains two measured puzzles: depth sharing costing only +0.019
+nats, and the 4-bit embedding costing coherence (distinct-3 0.979 -> 0.879) while costing almost no
+nats. Falsifier: equal traces, or ternary sharper.
+
+### P21.5 Ternary PTQ of a real fp16 model, with a one-line polish (needs download: APPROVED)
+
+What is closed is post-hoc conversion of OUR OWN ternary-trained masters (7.05 bare, best repair
+2.2853). PTQ of a genuinely fp16 checkpoint is open. Stages: (a) Hessian-weighted per-row rounding
+with the row `gamma`; (b) hold codes, polish only the 45,568 row scales with `aug` on ~1M tokens (this
+keeps VRAM at two rows of AdamW state instead of 6 GB of master+moments, which is why the polish is
+the gamma-only variant); (c) compare against a from-scratch ternary model of equal params and tokens.
+Model: `EleutherAI/pythia-160m` (360 MB, downloaded 2026-11-25 to `data/hf/pythia-160m`, 33 s), then
+`pythia-410m` as the second point if the pipeline works. Build: GPTNeoX forward + safetensors loader +
+tokenizer wrapper (`safetensors` 0.8.0 and `tokenizers` 0.15.2 are already installed, no new deps), and
+WikiText-2 PPL as the baseline metric. Gate: the fp16 baseline must reproduce published PPL within 1%
+before any quantised number is quoted. Falsifier: gap stays above 0.5 nats after the polish.
+
+### P21.6 Loop placement for depth sharing (30 min GPU)
+
+Only uniform sharing has been measured (4 unique blocks applied twice: +0.0191 nats, -42.5% params,
+-11% step). Which depths to share is untested: 3 placements (shared early, shared late, shared middle)
+x 3 seeds at the small rung. Falsifier: all placements inside noise, in which case the shipped uniform
+choice stands and the knob is closed.
+
+### P21.7 Does ternary change the gradient noise scale (20 min CPU/GPU)
+
+`bench/gns.py` already measures `B_noise`; it moves 2.3 -> 44.5 inside one run. Compare ternary against
+fp16 at equal loss. Either it explains why batch 8 is the measured optimum, or it kills a story that
+gets repeated. Cheap; run it with P21.2, same sessions.
+
+## Closed -- do not retry, with the number that closed it
+
+| idea | closed by |
+|---|---|
+| entropy coding / lossless packing of ternary codes | best layout base-243 at 0.1988 B/param against 2-bit 0.2004 and a code entropy bound of 0.1981: at most 0.7% of the block bytes, about 40 KB of a 7.45 MiB file |
+| 2-bit or ternary KV cache at ctx 512 | the cache is 2*8*64*4 B = 4 KB per token, so 2 MB of a 2.08 GB allocator (0.1%), and decode here is launch-bound (T=1 9.37 ms vs T=256 9.14 ms), so there is no time to save either. The payoff only exists at 7B and 32k context, which do not fit this card |
+| any lr/law fit from the current ladder | 3 rungs. The ladder fit already failed to transfer (loop4 predicted +0.0649 against +0.0191 measured) and lr response measured inside +-0.03 (0.8x, 1.2x, delayed). A law fitted to three points through a non-transferring fit is a number with no content. Needs a 4th rung first |
+| MoE at fixed params | 3.6-12x cost per active FLOP measured (4 experts top-1 2,847 tok/s; top-2 839 tok/s at 4,045 MiB, at the card limit), the file bytes track TOTAL params at about 2.5 bits/param, and the grouped-GEMM kernel it needs is weeks of work |
+| ARM/NEON hand kernels | the pipelining discipline transfers, the code does not, and there is no ARM device here to verify against. Writing kernels blind repeats the `export.py` mistake (shipped for weeks tested only against a stub) |
+| tokenizer vocabulary sweeps | 16k measured: -0.6% tokens for -26% throughput on TinyStories |
+| near-duplicate removal | under 0.03% of documents remain after exact dedup, with the detector self-tested at J=0.925 on a 5%-edited copy |
+
+## The data gap, stated once
+
+Every closed-form idea above is limited by the same three holes: no fourth rung (so nothing about
+scaling is identifiable), no benchmark axis (so "IQ" is nats on two small corpora), and mostly one
+corpus family per knob. More data, not more algebra, is what unlocks the next tier of laws. The
+cheapest of the three is the benchmark axis (P19.1, one day, no training).

@@ -23,3 +23,4 @@ _tmp/
 model_ref_*.pt-*.pt
 # the shipped artifacts are the deliverable, not rebuildable data
 !model_ref_*.npz
+data/hf/
