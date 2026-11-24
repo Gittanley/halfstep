@@ -3,7 +3,7 @@
 Symbolic recovery of a BitNet-class update law, a boundary-aware gradient surrogate,
 and the measured negatives that bound both
 
-Working paper, 2026-11-23. All numbers were produced by this repository and every one
+Working paper, first draft 2026-11-23; rung-transfer result added 2026-11-24. All numbers were produced by this repository and every one
 names its protocol. Reproduction commands are in Section 8.
 
 ---
@@ -23,6 +23,13 @@ exactly 1, cuts steps by 15.5% (-0.0612 nats). The two compose almost additively
 **-28.9% steps and -0.1389 nats** (se 0.0103), 93% of the sum of parts. Their
 per-step cost is +8.9%, which `torch.compile` more than removes (1.58x wall-clock to
 target).
+
+Both effects were then re-tested at the reference rung (29.6M parameters, WikiText-2,
+3 epochs, 3 paired seeds) rather than left as micro results. They do not decay: the law
+alone is -0.1035 nats (se 0.0310), the boundary surrogate alone -0.1023 (se 0.0316), and
+the combination **-0.1607 (se 0.0333), 32.9% fewer steps**, 78% additive. This is the
+one transfer test in the paper that passed, and the section says why it is also the
+easiest one to trust.
 
 We also report three findings whose value is in what they close. An 8-bit Adam variant
 that stores the second moment in a log domain fails on sparse gradients because one
@@ -159,6 +166,21 @@ Measured (700 steps, 3 paired seeds, AdamW, s=0.25):
 
 The effect peaks inside the swept range, so it is not the edge of a grid.
 
+The width was swept after that first table and the shipped setting is **s=0.05**, not
+0.25; the a=0.5 row above is a mis-set knob:
+
+| s | val | steps | paired vs adam |
+|---:|---:|---:|---|
+| 0.5 | 5.3780 | 602 | -0.0296, se 0.0125 |
+| 0.25 | 5.3461 | 538 | -0.0616, se 0.0107 |
+| 0.15 | 5.3322 | 521 | -0.0755, se 0.0102 |
+| 0.10 | 5.3279 | 508 | -0.0820, se 0.0106 |
+| **0.05** | **5.3114** | **494 (-23.7%)** | **-0.0984, se 0.0108** |
+
+Honest caveat: 0.05 and 0.10 differ by 0.016 nats with between-arm se about 0.015, so
+the ordering inside 0.05-0.15 is a plateau, not a slope. The 9-sigma claims are against
+adam only. Nothing was swept below 0.05.
+
 ### 3.5 Composition
 
 One invocation, four arms, same seeds, one control:
@@ -172,6 +194,35 @@ One invocation, four arms, same seeds, one control:
 
 Sum of parts -0.1493 against measured -0.1389: the combination keeps **93%**. All three
 seeds improved on both arms.
+
+### 3.6 The same four arms at the reference rung
+
+Rung change: 29.6M parameters instead of 4.7M, 8.2M tokens per arm instead of 2.9M,
+307-337 s per arm instead of 66-77 s. Same corpus (WikiText-2), same 3 epochs, same 3
+paired seeds, same 700-step schedule, boundary width 0.05.
+
+| arm | val | steps-to-target | paired vs adam | s/arm |
+|---|---:|---:|---|---:|
+| adam | 5.5381 | 620 | - | 307 |
+| grad | 5.4346 | 477 (-23.1%) | -0.1035, sd 0.0537, se 0.0310 | 315 |
+| boundary 0.05 | 5.4358 | 470 (-24.2%) | -0.1023, sd 0.0547, se 0.0316 | 320 |
+| **grad + boundary** | **5.3774** | **416 (-32.9%)** | **-0.1607, sd 0.0577, se 0.0333** | 337 |
+
+The effects **grew** rather than shrank with rung (grad -0.088 -> -0.104, boundary
+-0.064 -> -0.102). Additivity drops from 93% to 78%: the sum of parts is -0.2058 and the
+combination keeps -0.1607. The combination beats each single arm by -0.0572 and -0.0584,
+i.e. it clears a -0.05 gap against both.
+
+Wall clock, eager, at each arm's own step count: 620 x 307 = 190,340 against
+416 x 337 = 140,192 step-seconds, **1.36x to the control's target loss** even after
+paying the rule's +9.8% per-step cost. Under `torch.compile` the micro measurement was
+1.58x; that was not repeated here.
+
+Why this transfer is the credible one: both tricks are properties of the gradient at the
+ternary decision boundary, and the fraction of weights near a threshold does not depend
+on the width of the model. Depth sharing and SwiGLU changed what the network can
+represent, so their effects moved with capacity. This distinction was not available
+before the reference run; it is the useful part of the result.
 
 ### 3.6 Overhead, and what removes it
 
@@ -246,14 +297,18 @@ time to a loss target; reusing weights (same FLOPs, fewer parameters) does not.
 
 ## 6. What we did not establish, and why it matters
 
-- **Transfer to the shipping rung is unproven for both gradient tricks.** Every number
-  in Section 3 is micro/wt2/700 steps. On this project's own record, effects move with
-  rung: SwiGLU's -0.052 halved under the integer path, and depth sharing went +0.049 ->
-  +0.019 at reference scale. A 4-arm, 2 h reference-rung test is registered as
-  `t15.6-ref` and has not been run.
-- **The combination is measured at one amplitude each.** Whether a=0.5 is still optimal
-  once the `grad` rule is active is unmeasured; the two could share a saturating term at
-  larger scale.
+- **Transfer is established between two rungs, not to the shipping artifact.** Section
+  3.6 clears the micro-to-reference step (4.7M -> 29.6M). The shipped model was trained
+  with plain AdamW and flat STE, so no claim is made that a retrain with these rules
+  would land at the same nats on TinyStories; it would need its own ~12 h run, and the
+  candidate is registered rather than launched.
+- **The combination is measured at one amplitude and one width each.** Whether a=0.5 is
+  still optimal once the `grad` rule is active, or whether s=0.05 is optimal at the
+  reference rung, is unmeasured; only the reference run used 0.05, and it was not
+  re-swept there.
+- **The rung-transfer *direction* is not a law.** Two knobs grew with scale (these) and
+  two shrank (SwiGLU, depth sharing); the mechanism proposed in 3.6 is a reading of four
+  cases, not a predictive rule.
 - **One machine, one card, no tensor cores.** Nothing here speaks to what a pipelined
   int8 tensor-core GEMM would do; our hand-written `mma.sync` probe reached 0.73 T-MAC/s
   = 1.1% of the int8 peak, which is a statement about our kernel, not about the hardware.
@@ -281,7 +336,7 @@ python -m bench.ste_dump dump --steps 200      # 44 s, writes data/ste_dump.npz
 python -m bench.ste_dump fit --rows 20000      # 122 s, PySR, prints R^2
 python -m bench.rule_screen --rules adam grad --boundary 0.5 --steps 700 --seeds 3
 python -m bench.rule_screen --rules adam --boundary 0.5 1.0 --steps 700 --seeds 3
-python -m tools.jobs run t15.6-ref            # reference-rung test, ~2 h, NOT yet run
+python -m tools.jobs run t15.6-ref            # reference rung, 4 arms x 3 seeds, 89 min
 python -m bench.score model_ref_codes.npz --batches 512
 python -m pytest tests -q
 ```

@@ -1991,7 +1991,7 @@ unless stated.
 
 Two of these close questions that were open: **error feedback does nothing at a single pass** (the gain
 people report comes from repeated rounding of accumulating updates in training), and **rotation is not a
-general lever** — its 0.0335 -> 0.0166 result on the real model came from per-channel outliers, which this
+general lever** -- its 0.0335 -> 0.0166 result on the real model came from per-channel outliers, which this
 synthetic weight matrix does not have until one is added by hand.
 
 ## The dead ends, retested on the real weights
@@ -2047,7 +2047,7 @@ What each one now says:
 - **The 8-bit optimizer state died of its encoder.** On a quadratic with 14 decades of curvature across
   parameters, 8 bits of `sqrt(v)` with a per-group scale costs 3.2% of the loss and 8 bits of `log2(v)`
   costs 0.04%. Halving the Adam state from 2 GB to 1 GB at the reference rung is therefore a format
-  question, not a precision question — untested on the real model, so it is a priced option, not a result.
+  question, not a precision question -- untested on the real model, so it is a priced option, not a result.
 
 ## The low rows are already at the right bit depth (2026-11-23)
 
@@ -2496,7 +2496,7 @@ corr(damage, row L2) -0.021.
 **Exact first-order coefficient as a mask rank.** `g = E[dL/dE]` from one backward pass over 8 held-out
 batches (`bench/fisher_quant.py::grad_sum`), ranking rows by `|g_j . (q4_j - mw_j)|`; the top 30% of rows
 carry 79% of that damage. Masked table, 64 batches paired against the int8 build:
-`mix84_30_grad` **+0.0011 +- 0.0001** vs the shipped Fisher-ranked mask **+0.0009** — 2 s.e. worse, and it
+`mix84_30_grad` **+0.0011 +- 0.0001** vs the shipped Fisher-ranked mask **+0.0009** -- 2 s.e. worse, and it
 saves the same 1.40 MiB. The shipped mask stands.
 
 Why none of them work: the embedding is tied, so a row is also an input vector that every block reads.
@@ -2731,3 +2731,114 @@ Two controls on the T14.3 winner, both 700 steps, 3 paired seeds, same protocol 
 Flat to within 0.003 nats across a 10x range, so the fitted value is not a lucky constant and there is no
 tuning left in it. The gate remains 30% fewer steps; the rule delivers 18.0%, so it is recorded as a real
 but sub-gate effect and AdamW stays the default.
+
+## Can run metadata project nats? No, and the control says why (2026-11-24)
+
+`bench/surrogate.py` curates all 45 paired arms recorded in this document as
+(knob, class, delta, se, parameters, corpus, path) and asks whether a model on RUN METADATA can price an
+arm before it is run. Predictions are paired deltas against the arm's own control, which is the quantity
+every gate already uses.
+
+Three predictors, leave-one-arm-out over all 45:
+
+| predictor | MAE | median |
+|---|---:|---:|
+| zero (assume no effect) | **0.3987** | 0.0759 |
+| ridge on class + log2 params + corpus + path | 0.4257 | 0.1934 |
+| knob seen before, mean of its other arms | 0.0157 (4 arms) | - |
+| knob never seen, class kernel | 0.4323 | - |
+
+The ridge model is WORSE than predicting zero: the deltas carry essentially no linear signal in the
+metadata. What the data does contain is a heavy tail (mtp +2.05, sgd +2.22, a lesion +3.01) over a dense
+cluster of near-nulls (median |delta| 0.076).
+
+The decisive measurement is the control: give the same pipeline a target that IS a function of metadata,
+`0.30 * log2(params/4.7)`, and ridge recovers it at **MAE 0.0077 against a zero baseline of 0.1622** (21x).
+So the search and the features are capable; the real deltas simply are not a function of them. A symbolic
+search on 45 heterogeneous rows would fit noise, and the reason is the dataset, not PySR.
+
+Consequence for decisions: this can triage an arm whose expected loss is in the nats range (mtp, sgd,
+a lesion), and it cannot screen a 0.05-nat effect. Its honest output for a new knob is the class mean with
+an interval near 0.5 nats, which is 10x the gate. Rung transfer is priced at 0.03 nats per octave of
+parameters, taken from the only two knobs measured at two rungs (depth sharing moved 0.030 per octave,
+SwiGLU 0.003-0.024), so a micro win asked about at reference widens rather than extrapolating.
+
+Usable query: `python -m bench.surrogate predict grad+boundary --klass opt --params 29.6` returns
+-0.1389 +- 0.0803, which says "likely still negative, possibly halved" and not "you may skip the run".
+Tests: `tests/test_surrogate.py` (4), including a guard that fails if new data ever does acquire a
+metadata law, forcing this section to be rewritten rather than silently reused.
+
+## An arm's own curve predicts its endpoint; its metadata does not (2026-11-24)
+
+The same question as the metadata surrogate above, asked with a better dataset. Every screening arm already
+logs all 700 steps, so `bench/trajectory.py` reads 87 complete runs out of `logs/rule_*.json` (including the
+reference-rung run) and asks how well the first K steps predict the run's own tail mean. Ridge on [tail mean at
+K, slope over the previous 25, within-window spread, log K], leave-one-run-out.
+
+Absolute level, all 87 runs, target spread sd 0.1291:
+
+| K | ridge MAE | p90 | persistence (tail mean at K) |
+|---:|---:|---:|---:|
+| 25 | 0.0926 | 0.1580 | 2.7614 |
+| 50 | 0.0754 | 0.1156 | 1.7776 |
+| 100 | 0.0605 | 0.0976 | 1.2260 |
+| 200 | 0.0438 | 0.0743 | 0.7296 |
+| 400 | 0.0383 | 0.0589 | 0.2915 |
+| 600 | 0.0411 | 0.0628 | 0.0560 |
+
+The number a gate reads is the PAIRED delta against the same seed's control (54 pairs, 43 true wins at the
+0.05 gate):
+
+| K | delta MAE | p90 | decisions kept |
+|---:|---:|---:|---:|
+| 50 | 0.0593 | 0.0779 | 49/54 |
+| 100 | 0.0517 | 0.0917 | 54/54 |
+| 200 | 0.0320 | 0.0559 | 53/54 |
+| 400 | 0.0184 | 0.0343 | 54/54 |
+
+Reading: at 200 steps the paired delta is predicted to 0.032 nats, about 1.5x better than the 0.05 gate, so a
+screening arm can be judged at 3.5x lower cost. At 100 steps the error equals the gate (0.052) and the
+decisions only look perfect because the arms in this family are large; it would not resolve a true 0.05. The
+single flip at K=200 is a near-tie (true -0.059, early -0.0488), which is the honest failure mode.
+
+Scope, stated because it decides where this may be used: all 87 runs are rule and boundary variants of one
+config, schedule and corpus, spanning two rungs (4.7M micro and 29.6M reference). A run whose curve has a
+different shape (new architecture, new schedule, resumed cosine) is outside this fit, and the metadata
+surrogate above is what happens when that assumption is stretched: nothing.
+
+Why this works where the metadata model did not: 87 runs x 700 steps is 60,900 labelled points, and each run
+supervises its own curve. The information that predicts a training outcome is in the trajectory, not in the
+config string. Consequence for scheduling: run 200 steps, predict, and finish only arms whose prediction is
+inside or better than the gate.
+
+## The rule and the boundary surrogate at the reference rung (T15.6b, 2026-11-24)
+
+`logs/t15.6-ref-20261124-034246.log`, 89.4 min, reference rung (29.6M params), WikiText-2,
+3 epochs = 8.2M tokens per arm, 3 paired seeds, 700-step cosine, boundary width 0.05.
+Gate was: the combination must beat both single arms and adam by at least 0.05 nats.
+
+| arm | val | steps-to-target | paired vs adam | s/arm |
+|---|---:|---:|---|---:|
+| adam | 5.5381 | 620 | - | 307 |
+| grad (c=0.1119, b=4.2017) | 5.4346 | 477 (-23.1%) | -0.1035, sd 0.0537, se 0.0310 | 315 |
+| adam + boundary s=0.05 | 5.4358 | 470 (-24.2%) | -0.1023, sd 0.0547, se 0.0316 | 320 |
+| **grad + boundary s=0.05** | **5.3774** | **416 (-32.9%)** | **-0.1607, sd 0.0577, se 0.0333** | 337 |
+
+Gate PASS: the combination beats grad by -0.0572 and adam+boundary by -0.0584, both beyond 0.05.
+
+Additivity falls from 93% at micro to 78% here (sum of parts -0.2058). Per-step wall-clock
+cost of the combination is 337/307 = +9.8%, matching the +8.9% measured at micro, so the
+gain is not bought with a cheaper step. Wall clock to adam's target loss:
+620 x 307 = 190,340 vs 416 x 337 = 140,192 step-seconds = **1.36x eager**.
+
+The direction matters: both gradient-side tricks GAINED with rung (-0.088 -> -0.104 and
+-0.064 -> -0.102), while SwiGLU (-0.052 -> -0.030 under the int path) and depth sharing
+(+0.049 -> +0.019) lost. The proposed reason is that these two touch the ternary decision
+boundary, whose local statistics do not depend on model width, while the other two change
+what the network can represent. Four cases is a reading, not a law.
+
+Not measured: whether a=0.5 or s=0.05 is still optimal once both rules act together
+(only one amplitude and one width were run at this rung), and whether a full TinyStories
+retrain with these rules lands at the same or better nats than the shipped 1.5050. That
+retrain is a shipping candidate, ~12 h locally or ~3.1 h on 2xT4.
+

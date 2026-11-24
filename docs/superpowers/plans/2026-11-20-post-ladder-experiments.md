@@ -1564,3 +1564,26 @@ T13.9 and T13.10 are the two items that could make a 147M competitive on procedu
 priced and neither is started. T13.8 is the checker bench that T13.9 and T13.3 both consume, costs no GPU,
 and therefore goes first. Tier 17 is a 4-minute evaluation before it is a schedule: the merge is scored on the
 existing checkpoint with no training, and only a merge that beats tying from birth buys the cooldown.
+
+**T14.6 (measured, 2026-11-24): the nats surrogate over run metadata.** `bench/surrogate.py` holds all 45
+recorded arms; leave-one-out MAE is 0.3987 for a zero predictor, 0.4257 for ridge, 0.0157 where the knob was
+seen before (4 arms) and 0.4323 for a new knob. The control decides the reading: with a synthetic target
+`0.30*log2(params/4.7)` the same ridge recovers it at 0.0077 against 0.1622 zero, so the method and the
+features are adequate and the deltas are the thing with no law in them. Keep the tool for triage of nats-scale
+arms; it is not a screen for the 0.05 gate and must not be used to retire one. Rung transfer is priced at
+0.03 nats/octave from the two knobs measured at two rungs.
+
+**T14.7 (measured, 2026-11-24): the prediction that does work is the run's own curve.** `bench/trajectory.py`
+reads 87 full 700-step runs out of `logs/rule_*.json`. Paired delta predicted from the first K steps against
+the same seed's control: MAE 0.0517 at K=100, **0.0320 at K=200**, 0.0187 at K=400; gate decisions kept 54/54
+at K=100 and 53/54 at K=200. So a screening arm can be judged at 200 steps, 3.5x cheaper, inside one
+config/schedule/corpus family. Not transferable to a new architecture or a resumed cosine, and the metadata
+surrogate next to it (T14.6) shows what happens when the family assumption is violated.
+
+
+**T15.6e (measured 2026-11-24): T15.6b PASSED at the reference rung.** 89.4 min, `logs/t15.6-ref-20261124-034246.log`:
+adam 5.5381/620 steps | grad 5.4346/477 (-0.1035, se 0.0310) | boundary s=0.05 5.4358/470 (-0.1023, se 0.0316) |
+**combo 5.3774/416 (-0.1607, se 0.0333, -32.9% steps)**, beating each single arm by -0.0572/-0.0584 (gate 0.05).
+Additivity 78% (micro 93%). +9.8% per step, 1.36x eager wall clock to the control target. Both gradient-side arms
+GREW with rung, unlike SwiGLU and depth sharing, which shrank. NEXT (must be asked for, not started): TinyStories
+reference retrain with grad+boundary s=0.05 (~12 h local, ~3.1 h on 2xT4) scored at 512 batches against 1.5050.

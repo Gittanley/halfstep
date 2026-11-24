@@ -1132,6 +1132,20 @@ that needs the body.
   def bench(f, n=10)  #:18  
   def main()  #:26  
 
+# bench/surrogate.py (250 lines)
+  ARMS = ...  #:30
+  FIELDS = ...  #:78
+  def load()  #:81  
+  def _mean(xs)  #:85  
+  def _sd(xs)  #:89  
+  def predict(arm, train)  #:96  
+  def loo(arms=None)  #:127  
+  def summary(rows, gate=0.05)  #:137  
+  def _design(arms, klass=None)  #:159  
+  def ridge_loo(arms=None, lam=1.0, target=None)  #:172  
+  def control(lam=1.0)  #:187  
+  def main(argv=None)  #:196  
+
 # bench/symbolic.py (229 lines)
   CKPT = ...  #:33
   SHIP = ...  #:34
@@ -1199,6 +1213,19 @@ that needs the body.
   def train(corpus, vocab_size=8192, sample_bytes=200_000_000, out_prefix="data/tokenizer/ts8k")  #:21  
   def measure(sp, corpus, offset_bytes, length_bytes)  #:42  
   def main(argv=None)  #:52  
+
+# bench/trajectory.py (152 lines)
+  CUTS = ...  #:23
+  TAIL = ...  #:24
+  def runs(pattern="logs/rule_*.json")  #:27  
+  def target(r)  #:40  
+  def features(curve, k)  #:44  
+  def ridge_loo(X, y, lam=1.0)  #:53  
+  def table(rs=None)  #:63  
+  def pairs(rs=None)  #:82  
+  def delta_table(rs=None, k=200, gate=0.05)  #:100  
+  def decisions(rs=None, k=100, gate=0.05)  #:115  
+  def main()  #:137  
 
 # tests/__init__.py (0 lines)
 
@@ -1675,6 +1702,12 @@ that needs the body.
   def test_factorized_head_uses_the_same_loss_path()  #:133  
   def test_micro_rung_builds_and_steps()  #:141  
 
+# tests/test_surrogate.py (33 lines)
+  def test_a_law_that_exists_is_recovered()  #:6  
+  def test_real_deltas_have_no_metadata_law()  #:13  
+  def test_an_unseen_knob_is_bounded_by_its_class()  #:21  
+  def test_transfer_uncertainty_grows_with_parameter_distance()  #:29  
+
 # tests/test_swiglu.py (24 lines)
   def test_swiglu_at_two_thirds_width_keeps_the_parameter_count()  #:9  
   def test_swiglu_block_runs_and_backpropagates()  #:17  
@@ -1696,6 +1729,14 @@ that needs the body.
   def test_count_corpus_walks_directories()  #:71  
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
+
+# tests/test_trajectory.py (35 lines)
+  RS = ...  #:3
+  def test_features_are_finite_and_windowed()  #:6  
+  def test_early_prediction_beats_persistence()  #:12  
+  def test_prediction_improves_with_more_steps()  #:19  
+  def test_paired_delta_at_200_steps_is_inside_the_gate_with_margin()  #:26  
+  def test_the_target_is_the_tail_mean_not_the_last_value()  #:33  
 
 # tools/buildtime.py (52 lines)
   def commits(limit=200)  #:16  
