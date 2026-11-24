@@ -1459,6 +1459,89 @@ step, so any nats number stays eager.
   two knobs whose optima are flat or known; parked behind T15.1b.
 - **Offline PySR + evolutionary loop**: that is T15.3, ranked 2 here.
 
+## Tier 17: on-the-fly layer sharing (merge after specialization, then recover)
+
+Proposal, stated so it can be tested: train every block unshared, then at 70% of the run tie the most
+similar blocks (average their weights), and spend the last 30% of steps recovering. Claimed benefit:
+same FLOPs, half the parameters, "the same brains", without committing to sharing from step 0.
+
+Two thirds of that already has a measured answer here, and it rules out the cheap half:
+
+| arm, tied from step 0 | params | byte saving | measured |
+|---|---:|---:|---|
+| `share_attn` (one qkv+proj for all 8 depths) | 22,299,648 (-24.8%) | 1.40 MiB | **-0.0732 nats, se 0.0873 = null** (micro/wt2, 5 paired seeds) |
+| `share_mlp` (one FFN for all 8 depths) | 14,959,616 (-49.5%) | 2.80 MiB | **+0.3668, se 0.0757** |
+| `loop4` (4 blocks applied twice) | 17,048,576 (-42.5%) | 2.40 MiB | **+0.0191** (TinyStories reference, 12.0M tokens, 1 seed) |
+| `combo` (loop4 + `share_attn`) | 13,902,848 (-53.1%) | projected 5.81 MiB artifact | not measured |
+
+So the attention tie is already free, and the whole remaining prize is the **MLP**: 0.3668 nats is what
+tying MLPs costs from birth, and it is the only number a merge schedule could plausibly beat. The 4.8-5.5
+MiB artifact the proposal targets is exactly the row that requires it; attention-only gives 6.05 MiB.
+
+### T17.1 Merge-only evaluation: the cheapest answer there is (2-5 min, no training)
+
+The merge is a pure function of weights, so it can be scored on the existing `ck.pt-094000.pt` with no
+training and no cooldown:
+
+1. For all 28 block pairs, build the merged block under three rules: (a) arithmetic mean then
+   re-ternarise with a fresh per-row gamma; (b) keep the block whose gamma is larger; (c) choose each code
+   by the larger `|w|` of the two.
+2. Evaluate each candidate on 32 held-out batches (~131k tokens, ~3 s per eval) and record the delta
+   against the unmerged checkpoint.
+3. Also evaluate attention-only tying across all 8 blocks, for the row the proposal assumes is free.
+
+Cost: load plus 28 x 3 evals, **about 4 minutes on the local card**. Gate: the best pair's merge delta.
+Interpretation: **under +0.02 nats the cooldown is unnecessary** and the merged model can be exported
+immediately; between +0.02 and +0.05 it is a candidate that needs the short recovery in T17.4; at or above
++0.05 it cannot beat tying from birth (+0.0191, measured, for a bigger cut), and the schedule is closed.
+
+### T17.2 The pairing criterion is the measured delta, not weight cosine
+
+Independently trained blocks in different depths have weight cosines near zero, so "tie the most similar
+pair" selects on noise. T17.1 produces the honest criterion for free: sort the 28 rows by measured loss
+delta and pair greedily. This is strictly better than the proposed cosine phase and costs nothing extra.
+If the 28 deltas are flat within se, the pairing question is moot and adjacent pairs are as good as any.
+
+### T17.3 The only live prize is the MLP, and it should be priced as such
+
+- Attention tie: measured null from step 0. Merging late has to beat free, which is possible but worth
+  nothing on its own.
+- MLP tie: +0.3668 from step 0. A merge that recovers most of that would be the first result in this repo
+  that makes an FFN cheaper without paying quality. That is the experiment; it is also the unlikely one.
+- Both together: the `combo` row, 5.81 MiB projected, still unmeasured at any rung.
+
+### T17.4 Cooldown budget: 1,000-2,000 steps, not 30% of the run
+
+30% of the reference run is 28,200 steps, **about 8 h** on this card, to save 1.4-2.8 MiB. That is two
+thirds of a full retrain. If a cooldown is needed at all it should be 1,000-2,000 steps (~17-34 min) at
+10-20% of peak LR, which is how the quantisation hardening recovers: a small jump, a short repair. Record
+the loss immediately after the merge and the loss after the cooldown separately; the difference is the
+number that decides whether the schedule is worth anything.
+
+### T17.5 Implementation requirements (each has already cost a day somewhere in this repo)
+
+- **Tie by identity.** The exporter dedupes by `p.data_ptr()` and writes `meta_alias`, so the merged block
+  must be the same tensor read at both depths. A copy keeps both in the file and the saving disappears.
+- **Reset, do not average, the Adam moments** of the merged block at merge time. Averaging `v` from two
+  different blocks double-counts curvature; bias correction absorbs a reset.
+- **Re-derive gamma per row** after averaging: the mean of two ternary rows is not ternary and has a
+  different `mean|w|`. Reuse `trainer/q158.py::quantize_ternary`.
+- **Score at the artifact level** (`bench/score.py`, 512 batches), never with a training loss from an
+  unscheduled run; that mistake is already trap 44.
+- `ModelCfg` needs a pairing mechanism: `share_mlp`/`share_attn` tie every block to block 0, so a pair
+  list (`share_pairs=[(0,1),(2,3),...]`) is new code, not a flag.
+
+### T17.6 Ordering and kills
+
+1. T17.1 merge-only evaluation (4 min, no gate on training). **Kill the whole tier if the best pair delta
+   is >= +0.05 and the best MLP pair is worse than the attention pair by more than 0.02** - that combination
+   says merging specialized blocks is strictly worse than tying them from birth.
+2. If a candidate exists: T17.4 cooldown at 2,000 steps on the existing checkpoint, scored with
+   `bench/score.py`. Gate: recovers at least 80% of the merge delta and lands within 0.01 nats of the
+   from-birth tie for the same parameter count.
+3. Only then: `ModelCfg.share_pairs` and a shipping candidate. The from-scratch `combo` retrain stays the
+   default route, because it is measured, it is smaller, and it needs no merge machinery.
+
 ## Definition of done for this plan
 
 Tier 1 finished with a table of results in `docs/MEASURED.md`; T2.1 answered, because it currently
@@ -1478,4 +1561,5 @@ ceiling arithmetic in T13.0 is what says so. T13.7 is the endpoint that arithmet
 on 3B tokens in 8 weeks of quota, gated on a 9-minute probe and on beating an equal-quota 60M control.
 T13.9 and T13.10 are the two items that could make a 147M competitive on procedural benchmarks; both are
 priced and neither is started. T13.8 is the checker bench that T13.9 and T13.3 both consume, costs no GPU,
-and therefore goes first.
+and therefore goes first. Tier 17 is a 4-minute evaluation before it is a schedule: the merge is scored on the
+existing checkpoint with no training, and only a merge that beats tying from birth buys the cooldown.
