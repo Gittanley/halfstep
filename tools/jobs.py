@@ -152,6 +152,42 @@ JOBS: dict[str, Job] = {
         next_pass="rerun t15.6-ref with --boundary-s set to the winning width (edit the job's stage)",
         next_fail="s=0.25 is a plateau or the peak; keep it and run t15.6-ref unchanged",
     ),
+    "t15.6a2": Job(
+        name="t15.6a2",
+        what="narrow it further: the bump width was monotone down from 0.5 to 0.15, so s=0.05 and 0.10 "
+        "against 0.15 as the anchor (T15.6a)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "micro",
+                "--rules",
+                "adam",
+                "--boundary",
+                "0.5",
+                "--boundary-s",
+                "0.05",
+                "0.1",
+                "0.15",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/rule_boundary_s2.json",
+            ]
+        ],
+        tokens_per_seed=2.87e6,
+        rate=40000.0,
+        arms=4,
+        gate="take the width with the best paired delta; a narrower width that is worse than 0.15 closes "
+        "the sweep, and the reference run uses the best measured width",
+        next_pass="set t15.6-ref --boundary-s to the best width and launch it",
+        next_fail="0.15 stands; launch t15.6-ref at 0.15",
+    ),
     "t15.6-ref": Job(
         name="t15.6-ref",
         what="the boundary STE surrogate and the grad rule, alone and combined (-28.9% steps at micro), "
@@ -169,6 +205,8 @@ JOBS: dict[str, Job] = {
                 "grad",
                 "--boundary",
                 "0.5",
+                "--boundary-s",
+                "0.05",
                 "--seeds",
                 "{seeds}",
                 "--steps",

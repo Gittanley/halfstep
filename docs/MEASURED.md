@@ -832,6 +832,34 @@ is 16.8 M-MAC, and the int8 pipe measured 4.6 T-MAC/s only on 25x larger GEMMs, 
 integer attention would spend its gain on 64 small launches. The remaining 2x on attention needs a
 hand-written flash-style fp32 backward, which is the deferred fused-step item.
 
+## The boundary width, swept twice (T15.6a, 2026-11-24)
+
+`bench/rule_screen.py --rules adam --boundary 0.5 --boundary-s <w> ...`, wt2 micro, 700 steps,
+3 paired seeds, one adam control per invocation. `s` is the width of the Gaussian bump centred on
+`|w|/gamma = 0.5`; the row normalisation keeps the mean gradient scale at exactly 1, so this is a
+redistribution, not a learning-rate change.
+
+| s | val | steps to adam's target | paired vs adam |
+|---:|---:|---:|---|
+| adam | 5.4076 | 634 | - |
+| 0.5 | 5.3780 | 602 (-5.0%) | -0.0296, se 0.0125 |
+| 0.25 | 5.3461 | 538 (-15.1%) | -0.0616, se 0.0107 |
+| 0.15 | 5.3322 | 521 (-17.8%) | -0.0755, se 0.0102 |
+
+Second invocation, same protocol, narrower:
+
+| s | val | steps | paired vs adam |
+|---:|---:|---:|---|
+| adam | 5.4098 | 647 | - |
+| 0.05 | 5.3114 | 494 (-23.7%) | -0.0984, se 0.0108 |
+| 0.10 | 5.3279 | 508 (-21.5%) | -0.0820, se 0.0106 |
+| 0.15 | 5.3381 | 523 (-19.2%) | -0.0717, se 0.0101 |
+
+Reading: the width is monotone down to 0.05 in point estimate, but 0.05 against 0.10 differ by
+0.0164 with a between-arm se near 0.015, so the ordering **inside 0.05-0.15 is a plateau within
+noise**; the differences against adam (9 sigma) are not. The reference run therefore uses s=0.05
+(best point estimate) and the plateau is the honest description.
+
 ## Batch 32 with gradient checkpointing: 16,527 tok/s
 
 Integer path (`int_gemm` + `int_dw` + `int_head`), reference rung, 6 steps after 2 warmup:

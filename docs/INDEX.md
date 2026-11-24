@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (695 lines, 74.1 KB)
+## NOTES.md (696 lines, 74.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2705 lines, 157.6 KB)
+## docs/MEASURED.md (2733 lines, 158.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -112,77 +112,78 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The integer quantiser and the tied head (stage C, continued)  #:755
   int8 head GEMM: the 20 ms becomes worth taking  #:789
   Attention is already causal, and the integer pipe cannot help it  #:820
-  Batch 32 with gradient checkpointing: 16,527 tok/s  #:835
-  A packing bug that only gradient checkpointing exposed  #:856
-  The wide batch costs quality per token (it buys throughput per second)  #:864
-  Equal wall clock: the wide batch wins  #:884
-  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:901
-  Where the integer step's time actually goes (batch 32, checkpointing)  #:935
-  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:955
-  The forward GEMM tile is at its optimum; the shape is what costs  #:968
-  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:989
-  SwiGLU under the integer path costs throughput  #:1014
-  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1030
-  Two more attempted levers, both measured null  #:1051
-  The tensor-core question (T4 only, gated by one probe)  #:1063
-  Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1087
-  Where the depth capacity lives: the FFN, not the attention  #:1108
-  Ternary error feedback: a null at the only resolution that was affordable  #:1129
-  Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1138
-  The combo config: 4 blocks, one shared attention  #:1177
-  Static-scale epilogue: nothing to win (idea E, closed)  #:1194
-  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1213
-  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1230
-  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1242
-  Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1264
-  Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1281
-  Artifact metrics in bits per byte (and a correction to the archived loss)  #:1299
-  Full artifact metrics (`bench/artifact_metrics.py`)  #:1322
-  The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1357
-  The whole stack as one equation, and where it says to spend the next GPU hour  #:1385
-  The loss as an attackable law: three terms pinned by three different measurements  #:1435
-  Derivable algorithm math, and the one case where derivation loses to training  #:1481
-  The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions  #:1515
-  Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever  #:1588
-  The ramp test, and the whole batch axis at one token budget  #:1622
-  Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1659
-  The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1690
-  The embedding table, mixed by a derivation rather than by a uniform bit count  #:1719
-  Where the allocation stops: the measured marginal curve  #:1757
-  The diagonal bound ranks these arms but cannot choose the fraction  #:1779
-  Can the online-softmax running max be removed? (`bench/attn_bound.py`)  #:1806
-  Cross entropy without the logit tensor (`trainer/loss.py`)  #:1843
-  The math testbed (`bench/mathlab.py`)  #:1866
-  Four more rules priced in the testbed  #:1886
-  Linear attention is priced by the norm of its feature argument, not by the head width  #:1899
-  Precision sweeps: what is free, at a fixed point  #:1922
-  The remaining arithmetic questions, priced 2026-11-23  #:1942
-  The dead ends, retested on the real weights  #:1969
-  The low rows are already at the right bit depth (2026-11-23)  #:2024
-  Re-exporting a loaded artifact was not idempotent (fixed)  #:2043
-  Where the 1,026 ms step actually goes (2026-11-23)  #:2053
-  Three more speed items measured, one kept for correctness (2026-11-23)  #:2090
-  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2158
-  Repetition at three passes: the compute law still holds (2026-11-23)  #:2186
-  The 8-bit optimizer state, now built  #:2203
-  combo retrain: dry run and export verified  #:2250
-  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2258
-  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2277
-  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2307
-  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2328
-  One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2351
-  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2387
-  Symbolic search on a measured target (T11.6, 2026-11-23)  #:2415
-  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2449
-  The step dumped as numpy math (2026-11-23)  #:2479
-  Replacing a function instead of rewriting it (2026-11-23)  #:2518
-  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2534
-  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2556
-  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2583
-  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2609
-  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2633
-  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2660
-  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2684
+  The boundary width, swept twice (T15.6a, 2026-11-24)  #:835
+  Batch 32 with gradient checkpointing: 16,527 tok/s  #:863
+  A packing bug that only gradient checkpointing exposed  #:884
+  The wide batch costs quality per token (it buys throughput per second)  #:892
+  Equal wall clock: the wide batch wins  #:912
+  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:929
+  Where the integer step's time actually goes (batch 32, checkpointing)  #:963
+  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:983
+  The forward GEMM tile is at its optimum; the shape is what costs  #:996
+  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:1017
+  SwiGLU under the integer path costs throughput  #:1042
+  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1058
+  Two more attempted levers, both measured null  #:1079
+  The tensor-core question (T4 only, gated by one probe)  #:1091
+  Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1115
+  Where the depth capacity lives: the FFN, not the attention  #:1136
+  Ternary error feedback: a null at the only resolution that was affordable  #:1157
+  Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1166
+  The combo config: 4 blocks, one shared attention  #:1205
+  Static-scale epilogue: nothing to win (idea E, closed)  #:1222
+  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1241
+  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1258
+  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1270
+  Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1292
+  Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1309
+  Artifact metrics in bits per byte (and a correction to the archived loss)  #:1327
+  Full artifact metrics (`bench/artifact_metrics.py`)  #:1350
+  The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1385
+  The whole stack as one equation, and where it says to spend the next GPU hour  #:1413
+  The loss as an attackable law: three terms pinned by three different measurements  #:1463
+  Derivable algorithm math, and the one case where derivation loses to training  #:1509
+  The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions  #:1543
+  Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever  #:1616
+  The ramp test, and the whole batch axis at one token budget  #:1650
+  Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1687
+  The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1718
+  The embedding table, mixed by a derivation rather than by a uniform bit count  #:1747
+  Where the allocation stops: the measured marginal curve  #:1785
+  The diagonal bound ranks these arms but cannot choose the fraction  #:1807
+  Can the online-softmax running max be removed? (`bench/attn_bound.py`)  #:1834
+  Cross entropy without the logit tensor (`trainer/loss.py`)  #:1871
+  The math testbed (`bench/mathlab.py`)  #:1894
+  Four more rules priced in the testbed  #:1914
+  Linear attention is priced by the norm of its feature argument, not by the head width  #:1927
+  Precision sweeps: what is free, at a fixed point  #:1950
+  The remaining arithmetic questions, priced 2026-11-23  #:1970
+  The dead ends, retested on the real weights  #:1997
+  The low rows are already at the right bit depth (2026-11-23)  #:2052
+  Re-exporting a loaded artifact was not idempotent (fixed)  #:2071
+  Where the 1,026 ms step actually goes (2026-11-23)  #:2081
+  Three more speed items measured, one kept for correctness (2026-11-23)  #:2118
+  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2186
+  Repetition at three passes: the compute law still holds (2026-11-23)  #:2214
+  The 8-bit optimizer state, now built  #:2231
+  combo retrain: dry run and export verified  #:2278
+  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2286
+  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2305
+  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2335
+  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2356
+  One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2379
+  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2415
+  Symbolic search on a measured target (T11.6, 2026-11-23)  #:2443
+  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2477
+  The step dumped as numpy math (2026-11-23)  #:2507
+  Replacing a function instead of rewriting it (2026-11-23)  #:2546
+  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2562
+  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2584
+  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2611
+  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2637
+  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2661
+  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2688
+  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2712
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

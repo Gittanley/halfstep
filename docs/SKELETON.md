@@ -1701,7 +1701,7 @@ that needs the body.
   def commits(limit=200)  #:16  
   def main()  #:32  
 
-# tools/jobs.py (779 lines)
+# tools/jobs.py (817 lines)
   LOG_DIR = ...  #:34
   RUNLOG = ...  #:35
   PAIRED = ...  #:37
@@ -1713,20 +1713,20 @@ that needs the body.
     def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:65  
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:95  
   def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:103  
-  def _cuda() -> bool  #:540  
-  def _cuda_name() -> str  #:546  
-  def _lock_state() -> str  #:552  
-  def _size(path: pathlib.Path) -> int  #:563  
-  def _mem() -> tuple[int, int]  #:569  
-  def _stamp() -> str  #:575  
-  def _parse(text: str) -> dict[str, Any]  #:579  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:589  
-  def cmd_list() -> int  #:601  
-  def cmd_doctor() -> int  #:609  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:639  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:708  
-  def cmd_next() -> int  #:741  
-  def main(argv: list[str] | None = None) -> int  #:756  
+  def _cuda() -> bool  #:578  
+  def _cuda_name() -> str  #:584  
+  def _lock_state() -> str  #:590  
+  def _size(path: pathlib.Path) -> int  #:601  
+  def _mem() -> tuple[int, int]  #:607  
+  def _stamp() -> str  #:613  
+  def _parse(text: str) -> dict[str, Any]  #:617  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:627  
+  def cmd_list() -> int  #:639  
+  def cmd_doctor() -> int  #:647  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:677  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:746  
+  def cmd_next() -> int  #:779  
+  def main(argv: list[str] | None = None) -> int  #:794  
 
 # tools/kaggle_drive.py (243 lines)
   ROOT = ...  #:23
