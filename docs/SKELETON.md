@@ -2095,18 +2095,18 @@ that needs the body.
   def stage(shards: str) -> pathlib.Path  #:19  
   def main()  #:34  
 
-# tools/skeleton.py (145 lines)
+# tools/skeleton.py (146 lines)
   ROOT = ...  #:19
   CODE_DIRS = ...  #:20
   DOC_FILES = ...  #:21
-  DOC_DIRS = ...  #:22
-  CU_RE = ...  #:23
-  CU_SKIP = ...  #:24
-  def _first_line(text, limit=120)  #:27  
-  def _signature(lines, node)  #:34  
-  def _py(path, rel, doc=True)  #:44  
-  def _cu(path, rel)  #:68  
-  def build_skeleton()  #:81  
-  def build_index()  #:106  
-  def main(argv=None)  #:128  
+  DOC_DIRS = ...  #:23
+  CU_RE = ...  #:24
+  CU_SKIP = ...  #:25
+  def _first_line(text, limit=120)  #:28  
+  def _signature(lines, node)  #:35  
+  def _py(path, rel, doc=True)  #:45  
+  def _cu(path, rel)  #:69  
+  def build_skeleton()  #:82  
+  def build_index()  #:107  
+  def main(argv=None)  #:129  
 

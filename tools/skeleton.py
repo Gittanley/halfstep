@@ -18,7 +18,8 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CODE_DIRS = ("trainer", "bench", "tests", "tools")
-DOC_FILES = ("README.md", "AGENTS.md", "NOTES.md", "docs/MEASURED.md", "docs/AUDIT.md")
+DOC_FILES = ("README.md", "AGENTS.md", "NOTES.md", "docs/MEASURED.md", "docs/AUDIT.md",
+             "docs/PLAN.md", "docs/GRAVEYARD.md", "docs/PAPER.md")
 DOC_DIRS = ("docs/superpowers/plans",)
 CU_RE = re.compile(r"^(__global__|__device__|extern \"C\"|int|void|static)\b.*\(")
 CU_SKIP = re.compile(r"^\s*(//|/\*|\*)")
