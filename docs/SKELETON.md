@@ -1271,18 +1271,19 @@ that needs the body.
   def measure(sp, corpus, offset_bytes, length_bytes)  #:42  
   def main(argv=None)  #:52  
 
-# bench/trajectory.py (152 lines)
-  CUTS = ...  #:23
-  TAIL = ...  #:24
-  def runs(pattern="logs/rule_*.json")  #:27  
-  def target(r)  #:40  
-  def features(curve, k)  #:44  
-  def ridge_loo(X, y, lam=1.0)  #:53  
-  def table(rs=None)  #:63  
-  def pairs(rs=None)  #:82  
-  def delta_table(rs=None, k=200, gate=0.05)  #:100  
-  def decisions(rs=None, k=100, gate=0.05)  #:115  
-  def main()  #:137  
+# bench/trajectory.py (161 lines)
+  CUTS = ...  #:24
+  TAIL = ...  #:25
+  SKIP = ...  #:31
+  def runs(pattern="logs/rule_*.json")  #:34  
+  def target(r)  #:49  
+  def features(curve, k)  #:53  
+  def ridge_loo(X, y, lam=1.0)  #:62  
+  def table(rs=None)  #:72  
+  def pairs(rs=None)  #:91  
+  def delta_table(rs=None, k=200, gate=0.05)  #:109  
+  def decisions(rs=None, k=100, gate=0.05)  #:124  
+  def main()  #:146  
 
 # tests/__init__.py (0 lines)
 
