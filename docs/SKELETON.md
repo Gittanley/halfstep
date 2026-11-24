@@ -193,14 +193,14 @@ that needs the body.
     def close(self)  #:122  
     def __del__(self)  #:137  
 
-# trainer/diag.py (180 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
+# trainer/diag.py (184 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
   def codes_stats(model, band=0.25)  #:22  (code array per layer, aggregate + per-layer stats) for the current master weights.
   def _groups(model)  #:65  named_parameters split by block index; everything outside blocks is one 'core' group.
   def _opt_stats(model, opt)  #:78  Per group: grad norm, Adam m/v norms, cos(grad, m) -- how much signal rides in the gradient.
   def _tok_stats(tok_loss)  #:107  Distribution of the per-token loss: where the loss lives is information about what is left to learn.
   def sample(model, prev=None, band=0.25, opt=None, tok_loss=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
-  def grad_norm(model)  #:161  
-  def feature_names(model=None)  #:169  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
+  def grad_norm(model)  #:164  
+  def feature_names(model=None)  #:172  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
 
 # trainer/eval.py (49 lines) -- trainer/eval.py -- held-out loss over a fixed set of batches.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
@@ -526,7 +526,7 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/advisor.py (449 lines)
+# bench/advisor.py (499 lines)
   TAIL = ...  #:32
   FILES = ...  #:33
   FILE_META = ...  #:34
@@ -540,25 +540,26 @@ that needs the body.
   _SKIP = ...  #:127
   def diag_names(row)  #:130  
   def diag_feats(row, k)  #:138  
-  def setting_feats(row)  #:149  
-  def key(r)  #:153  
-  def control_feats(rows, k, rung)  #:158  
-  def design(rows, k, use_diag=True, fix_curve=False)  #:169  
-  class Ens(torch.nn.Module)  #:177  
-    def __init__(self, n_in, width=32, members=5)  #:180  
-    def forward(self, x)  #:195  
-  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:199  
-  def predict_net(net, X)  #:217  
-  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:223  
-  def fit(ks=(100, 200))  #:240  
-  def levels(rows, wide)  #:264  
-  def advise(k=200, top=5, wide=False)  #:282  
-  def delta_targets(rows)  #:333  
-  def delta_design(rows)  #:355  
-  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:361  
-  def _has_delta(rows, r)  #:377  
-  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:381  
-  def main()  #:430  
+  def diag_summary(row, k=None)  #:149  
+  def setting_feats(row)  #:184  
+  def key(r)  #:188  
+  def control_feats(rows, k, rung, summary=False)  #:193  
+  def design(rows, k, use_diag=True, fix_curve=False, summary=False): # diag width varies by row format (legacy 6-key vs enriched); zero-pad so mixed rows form one matrix  #:208  
+  class Ens(torch.nn.Module)  #:224  
+    def __init__(self, n_in, width=32, members=5)  #:227  
+    def forward(self, x)  #:242  
+  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:246  
+  def predict_net(net, X)  #:264  
+  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False, summary=False)  #:270  
+  def fit(ks=(100, 200))  #:287  
+  def levels(rows, wide)  #:314  
+  def advise(k=200, top=5, wide=False)  #:332  
+  def delta_targets(rows)  #:383  
+  def delta_design(rows)  #:405  
+  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:411  
+  def _has_delta(rows, r)  #:427  
+  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:431  
+  def main()  #:480  
 
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
@@ -680,6 +681,20 @@ that needs the body.
   def rows_of(model)  #:31  
   def measure(model, enc, params)  #:36  
   def main(ckpt="ck2.pt")  #:79  
+
+# bench/controller.py (213 lines)
+  BOX = ...  #:31
+  def _clip_action(action)  #:34  
+  def apply_action(model, opt, action)  #:45  
+  def run_controlled( rung, seed, steps, policy, train_dir, eval_batches, device, ctrl_every=50, base=None, band=0.25, )  #:61  
+  def corner_policy(_state)  #:141  
+  def ramp_c_policy(state)  #:146  
+  def ramp_a_policy(state)  #:151  
+  def lr08_policy(_state)  #:156  
+  def lr12_policy(_state)  #:161  
+  def lr_delay_policy(state)  #:166  
+  POLICIES = ...  #:171
+  def main()  #:181  
 
 # bench/data_path.py (93 lines)
   DEV = ...  #:20
@@ -1144,12 +1159,12 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (208 lines)
+# bench/rule_screen.py (223 lines)
   RUNGS = ...  #:29
   RULES = ...  #:30
   def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:33  
-  def steps_to(curve, target)  #:90  
-  def main()  #:97  
+  def steps_to(curve, target)  #:105  
+  def main()  #:112  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1341,6 +1356,14 @@ that needs the body.
 # tests/conftest.py (8 lines)
   def pytest_sessionstart(session)  #:6  
 
+# tests/test_advisor.py (61 lines)
+  def _row(i, diag_keys=None, steps=(10, 200))  #:8  
+  LEGACY = ...  #:26
+  ENRICHED = ...  #:27
+  def test_legacy_and_enriched_diag_rows_share_one_matrix_width()  #:36  
+  def test_diag_summary_is_finite_for_legacy_enriched_and_missing()  #:42  
+  def test_summary_mode_beats_raw_width_on_synthetic_signal(): # 40 rows, target driven by one summary stat; summary design must fit it, raw-width design dilutes it  #:49  
+
 # tests/test_attn_bound.py (32 lines)
   def test_score_bound_is_never_below_the_realised_maximum()  #:9  
   def test_static_shift_reproduces_the_exact_softmax_when_the_range_allows_it()  #:25  
@@ -1383,6 +1406,12 @@ that needs the body.
   def test_regime_shares_match_the_recorded_transfer_argument()  #:36  
   def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
   def test_every_rung_carries_its_trust_statement()  #:50  
+
+# tests/test_controller.py (45 lines)
+  def _rig()  #:10  
+  def test_apply_action_mutates_boundaries_and_clips_to_the_measured_box()  #:19  
+  def test_run_controlled_records_state_transitions_and_a_ramp_reaches_the_box_edge()  #:27  
+  def test_controlled_run_matches_the_fixed_corner_when_the_policy_is_silent()  #:41  
 
 # tests/test_cost_model.py (91 lines)
   CFG = ...  #:14

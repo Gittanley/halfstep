@@ -3038,3 +3038,54 @@ that are already good; here an early layer's own distribution scores 5-6 nats, a
 contrast injects that error into every position. Dynamic selection picks by cosine
 similarity, not quality, and lands between the fixed arms. DoLa is closed without a
 generation run: a distribution that much worse under teacher forcing cannot prose better.
+
+## Closed-loop controller falsifier (T14.10)
+
+`bench/controller.py` runs a policy against the live optimizer every 50 steps; the policy
+reads the diag state and returns `{c, a, s, lr_mult}` overrides. Falsifier at micro/wt2,
+700 steps, 3 paired seeds, gate >0.05 nats paired:
+
+| policy | action | mean val | paired delta | se |
+|---|---|---:|---:|---:|
+| corner | static c=0.1119, a=0.5, s=0.05 | 5.2506 | -- | -- |
+| ramp_c | c: 0 -> 1.2 linear in step_frac | 5.2084 | -0.0422 | 0.0046 |
+| ramp_a | a: 1.0 -> 0.5 (hard early, soft late) | 5.1565 | -0.0942 | 0.0039 |
+
+ramp_c is below the gate; **ramp_a passes: a time-varying boundary amplitude beats the
+static corner by 0.094 nats.** The static corner was the best measured constant setting, so
+schedule shape on `a` is a real lever and closed-loop control has headroom. Not yet confirmed
+at a larger rung or horizon.
+
+lr trust traces (1 seed each, for the advisor's lr manifold, not verdicts): lr 0.8x 5.2784,
+1.2x 5.2586, delayed decay 5.2688 vs corner 5.2506 -- all within +-0.03.
+
+## RHO-1 token masking (SLM)
+
+`bench/slm_screen.py`: plain half the budget, snapshot a frozen reference, second half trains
+only on the top-60% of tokens by excess NLL vs the reference; control = plain over the same
+total budget and schedule. micro/wt2, 3 paired seeds:
+
+ctrl 4.9914 | slm 5.1714 | paired **+0.1800** (se 0.0061, worse in every seed). REJECTED.
+The frozen-reference filter discards tokens a 4.7M model still needs. (The screen's printed
+summary line has the sign flipped; `logs/slm.json` is the record.)
+
+## Enriched diag features: raw width overfits, summaries win (T14.9)
+
+The enriched observation vector (per-linear near/zero/gamma, per-group grad/Adam norms and
+cos(g,m), token-loss stats, held-out vp probe; 96 keys at micro) was re-collected over the 18
+diag_gym arms (~22 min). Feeding all 192 raw features (96 values + 96 drifts) to the chooser
+makes leave-one-setting-out LOO WORSE than the old 6 scalars: own-curve 0.0246 vs 0.0188.
+Raising the ridge does not rescue it (0.0306 at lam 3e-2). The fix is aggregation:
+`bench/advisor.py::diag_summary` compresses the block to 15 numbers (flip mean/std/max and
+early-vs-late split, near/zero/gamma means, grad-norm mean/std, mean cos(g,m), m/v means,
+t_p90, t_frac2, flip drift):
+
+| diag features | own-curve LOO (K=200) |
+|---|---:|
+| none | 0.0251 |
+| old 6 scalars | 0.0188 |
+| raw 192 | 0.0246 |
+| **summary 15** | **0.0144** |
+
+ctrl-curve summary 0.0273 ~ no-diag 0.0251: the gain needs the arm's own early diag trace.
+`design`/`control_feats` zero-pad mixed legacy(12)/enriched(192) rows into one matrix.
