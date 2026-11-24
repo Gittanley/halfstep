@@ -3336,6 +3336,23 @@ R2 0.9990, and the 0.1119 that came out is not a tuned value - the gain is the D
 which is the only part the fit did not explain. `c` can only be settled on val, not derived from the
 dump.
 
+The constant has a broad interior optimum, not a knife edge. Same config, 3 paired seeds
+(`logs/rule_caug.json`), paired against the same run's Adam arm (5.4108):
+
+| c | val | paired vs Adam | steps to target |
+|---:|---:|---:|---:|
+| 0.06 | 5.3367 | -0.0741 (se 0.0046) | 634 |
+| **0.1119** | **5.3178** | **-0.0930 (se 0.0121)** | **620** |
+| 0.25 | 5.3265 | -0.0843 (se 0.0084) | 625 |
+| 0.5 | 5.7239 | +0.3132 (se 0.0302) | 700 (never reaches target) |
+
+So the by-product constant lands inside a plateau 0.06-0.25 (spread 0.019 nats) and the rule breaks
+above about 0.3. Two caveats recorded with it: the same arm re-run in a separate process moves by up
+to 0.008 nats (aug at c=0.1119 measured 5.3257 in `logs/rule_aug.json` and 5.3178 here), which is the
+same size as the gap between 0.1119 and 0.25; and Adam's own optimum is not swept, so the comparison
+is "better than Adam at its shipped lr", not "better than a retuned Adam" (an lr-1.2 Adam control was
+flat at +0.0020).
+
 This is also the answer to "fit (eta*, c*) = f(N, d, T)": the form carries no N, d or T, and `v`
 cancels. Anything that changes with scale must enter through the per-layer distribution of
 `x = g / sqrt(v)`, not through a constant that could be refit. There is no closed-form
