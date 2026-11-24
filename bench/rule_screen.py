@@ -92,8 +92,8 @@ def run(
                         ]
                     )
                 )
-            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl)
-            row.update(step=step, loss=out["loss"], gn=diag_grad(model), vp=vp)
+            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl, vp=vp)
+            row.update(step=step, loss=out["loss"], gn=diag_grad(model))
             diag.append(row)
     dt = time.perf_counter() - t0
     out = {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}

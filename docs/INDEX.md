@@ -5,7 +5,7 @@ Read this before any long doc; the plans under `docs/superpowers/plans` are hist
 current state, and `docs/MEASURED.md` is authoritative for numbers.
 
 ## README.md (335 lines, 16.6 KB)
-  FLOAT_OPS — GPU arithmetic throughput meters, five tiers each way  #:1
+  FLOAT_OPS - GPU arithmetic throughput meters, five tiers each way  #:1
   Build & run  #:35
   Results on this machine (GTX 1650 SUPER, cc 7.5, 20 SMs, 1280 cores)  #:56
   Integer results (same machine, OC off, ~1877 MHz)  #:87
@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (729 lines, 83.3 KB)
+## NOTES.md (733 lines, 84.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3173 lines, 183.6 KB)
+## docs/MEASURED.md (3237 lines, 187.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -200,6 +200,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The update rule is exactly recoverable (replay of `data/ste_dump.npz`)  #:3093
   Engine comparison on the same dump  #:3125
   Time-varying boundary amplitude does not transfer to the small rung  #:3158
+  The searched update rule trains better at micro (T14.13)  #:3175
+  The chooser is a two-term extrapolation law (T14.14)  #:3213
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -235,6 +237,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1710 lines, 113.5 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1734 lines, 115.2 KB)
   (history; outline omitted - grep the file if you need it)
 

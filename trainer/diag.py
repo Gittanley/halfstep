@@ -122,8 +122,16 @@ def _tok_stats(tok_loss):
     return row
 
 
-def sample(model, prev=None, band=0.25, opt=None, tok_loss=None):
-    """One diagnostic row. `prev` is the previous sample's (codes, weights) or None."""
+def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None):
+    (
+        """One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+
+    `vp` is the held-out probe, which the caller measures separately; when it did not run the key
+    is still present as NaN, so a row's keys always match feature_names() and a missing
+    measurement cannot look like a measured zero.
+    """
+        ""
+    )
     codes, st = codes_stats(model, band=band)
     # np.array(copy=True): .numpy() on a float32 CPU tensor is a VIEW of the live weight, so holding
     # it would make every later difference exactly zero.
@@ -158,6 +166,7 @@ def sample(model, prev=None, band=0.25, opt=None, tok_loss=None):
             num += float(np.dot(d, d))
             den += float(np.dot(b.astype(np.float64), b.astype(np.float64)))
         row["upd"] = float(np.sqrt(num / max(den, 1e-30)))
+    row["vp"] = float(vp) if vp is not None else float("nan")
     return row, (codes, flat_now)
 
 

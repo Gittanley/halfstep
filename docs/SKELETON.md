@@ -193,14 +193,14 @@ that needs the body.
     def close(self)  #:122  
     def __del__(self)  #:137  
 
-# trainer/diag.py (184 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
+# trainer/diag.py (193 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
   def codes_stats(model, band=0.25)  #:22  (code array per layer, aggregate + per-layer stats) for the current master weights.
   def _groups(model)  #:65  named_parameters split by block index; everything outside blocks is one 'core' group.
   def _opt_stats(model, opt)  #:78  Per group: grad norm, Adam m/v norms, cos(grad, m) -- how much signal rides in the gradient.
   def _tok_stats(tok_loss)  #:107  Distribution of the per-token loss: where the loss lives is information about what is left to learn.
-  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
-  def grad_norm(model)  #:164  
-  def feature_names(model=None)  #:172  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
+  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+  def grad_norm(model)  #:173  
+  def feature_names(model=None)  #:181  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
 
 # trainer/eval.py (49 lines) -- trainer/eval.py -- held-out loss over a fixed set of batches.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
@@ -1159,6 +1159,14 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
+# bench/rule_geometry.py (105 lines)
+  BETAS = ...  #:22
+  WD = ...  #:23
+  def units(d, c=0.1119, b=4.2017)  #:26  
+  def table(g, rules)  #:45  
+  def by_quintile(g, rules)  #:63  
+  def main()  #:72  
+
 # bench/rule_screen.py (223 lines)
   RUNGS = ...  #:29
   RULES = ...  #:30
@@ -1286,6 +1294,21 @@ that needs the body.
   def _load_eq()  #:158  
   def price(batches=128, device=None, const=None)  #:166  
   def main(argv=None)  #:212  
+
+# bench/symbolic_chooser.py (162 lines)
+  K = ...  #:27
+  STEPS = ...  #:28
+  SETTING = ...  #:29
+  def feats(row, k=K)  #:32  
+  def targets(rows)  #:37  
+  def groups(rows)  #:41  
+  def loo_ridge(X, y, g)  #:45  
+  def baseline_tail(rows)  #:63  
+  def baseline_extr(rows, k=K)  #:67  
+  def mae(p, y)  #:71  
+  def search(X, y, niterations=80, maxsize=14)  #:75  
+  def loo_form(X, y, g, expr)  #:98  
+  def main()  #:132  
 
 # bench/sysmodel.py (258 lines)
   NAT_PER_BPB = ...  #:29
@@ -1879,6 +1902,12 @@ that needs the body.
 # tests/test_swiglu.py (24 lines)
   def test_swiglu_at_two_thirds_width_keeps_the_parameter_count()  #:9  
   def test_swiglu_block_runs_and_backpropagates()  #:17  
+
+# tests/test_symbolic_chooser.py (49 lines)
+  def _synthetic(seed=0, n=100)  #:11  
+  def test_it_recovers_a_law_written_with_free_symbols()  #:31  
+  def test_it_refits_a_law_written_with_literals()  #:37  
+  def test_a_shuffled_target_is_not_recovered()  #:43  
 
 # tests/test_sysmodel.py (46 lines)
   @pytest.mark.parametrize( "got,said", [ (sm.params(512, 8, 2048, 8192, 512), 29639680), (sm.params(512, 8, 2048, 8192, 512, uniq=4), 17048576), (sm.params(512, 8, 2048, 8192, 512, uniq=4, share_attn=True), 13902848), (sm.macs_fwd(512, 8, 2048, 8192, 512), 33554432), (sm.artifact_bytes(512, 8, 2048, 8192, 512), 10981312), ], ) def test_structure_matches_the_published_numbers(got, said)  #:23  

@@ -3171,3 +3171,67 @@ micro-rung win was a property of a starved 2.1M-token run, not of the schedule s
 the closed-loop controller keeps its static corner until an effect survives a horizon test.
 Note the contrast with the gradient-side effects, which GREW with rung (wt2 reference: grad
 -0.1035, boundary -0.1607). A schedule SHAPE is a different thing from a schedule VALUE.
+
+## The searched update rule trains better at micro (T14.13)
+
+`bench/rule_screen.py --rules adam grad --steps 700 --seeds 3` (micro rung, wt2, int path,
+3 paired seeds, 66-68 s per arm). `grad` is AdamW with the PySR normaliser
+`(m + 0.1119 g) / sqrt(v + (g/4.2017)^2)` in place of `m / sqrt(v)`; moments, bias correction,
+weight decay and the lr schedule are identical, so one line of arithmetic differs.
+
+| rule | val (mean of 3) | paired vs adam | steps to target |
+|---|---:|---:|---:|
+| adam | 5.4112 | - | 637 |
+| **grad** | **5.3190** | **-0.0923 (sd 0.0079, se 0.0046)** | **518 (-18.7%)** |
+
+Gate was 0.05 nats paired, so this passes at the micro rung.
+
+The obvious alternative explanation is effective step size: the rule's update is larger
+(|u| +20.7%), so a bigger lr could produce the same win. That is falsified by an lr-matched
+control - `--rules adam --lr-scale 1.2` measured 5.4132, i.e. +0.0020 against plain adam.
+The gain is the direction, not the magnitude.
+
+Mechanism, from `bench/rule_geometry.py` (first-order screen on the real dump; replay residual
+9.3e-05 against the measured dw/lr, so the state is reproduced):
+
+| rule | -g.u vs adam | mean abs u | cos(u, g) |
+|---|---:|---:|---:|
+| adam | 1.0000 | 0.19351 | 0.2883 |
+| clip | 0.9969 | 0.19348 | 0.2883 |
+| tag | 1.1827 | 0.27016 | 0.2883 |
+| **grad** | **1.5589** | **0.23357** | **0.4872** |
+| mix | 2.9106 | 0.54569 | 1.0000 |
+
+The extra descent is concentrated in the largest-|g| quintile (1.58x adam there, unchanged in
+the lower four), so the c*g term is a high-gradient-coordinate response, not a denoiser. The
+screen also ranks `mix` (half of sign(g)) highest at 2.91x, which is exactly why a first-order
+screen cannot decide: it rewards following the raw gradient, which trains worse. The arm decides.
+
+STATUS: micro only, one corpus. The transfer test at the small rung (2 arms x 3 seeds,
+~45 min) has not been run, so this is a candidate, not a result about the shipped recipe.
+
+## The chooser is a two-term extrapolation law (T14.14)
+
+`bench/symbolic_chooser.py`: 105 runs over 17 settings, first K = 200 steps, target = the run's
+own tail mean at 700 steps, leave-one-SETTING-out. Baselines first.
+
+| predictor | LOO MAE |
+|---|---:|
+| tail (no extrapolation) | 0.7399 |
+| linear extrapolation from the tail slope | 0.8824 |
+| OLS on all 8 features | 0.0169 |
+| **2-term law** `1.20 t + 70.6 sl - 1.71` (PySR form, constants refit per fold) | **0.0133** |
+
+Self-tests, because a LOO implementation that leaks looks exactly like this: a synthetic law
+plus 0.01 noise is recovered at 0.0084 (OLS 0.0087), and the same pipeline on a permuted target
+returns 0.49. `tests/test_symbolic_chooser.py` pins both.
+
+Two bugs were found by these checks and are worth recording: `rows_sel` (a boolean array) was
+used as a list index, and literal floats in a sympy expression are Numbers, not Symbols, so
+"refit the constants" silently refit nothing and the first 0.0123 was a fixed-constant number.
+
+Meaning: the endpoint is dominated by the tail level and its slope. The 8-feature linear model
+already captures that, so the enriched-diag MLP (own-curve 0.0144) was not adding information
+about the endpoint - its value, if any, is in the settings a law cannot see. Caveat: the target
+is the run's own train tail, not held-out val, so the absolute level is biased (the earlier
+-0.20 nat offset); only deltas and rankings are usable.
