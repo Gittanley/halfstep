@@ -754,3 +754,8 @@ bench/hfmodel.py: GPT-NeoX qkv is interleaved per head and rotary is HALF-SPLIT 
 tools/bench_lint.py: 3 static checks for bug classes ruff cannot see (corpus mismatch, summary-before-JSON, missing encoding); 0 findings on the tree, 3 tests.
 Gotcha: a whole-tree scan counts _tmp/ and kaggle/out/ copies of trainer/ as duplicates -- exclude them, they are untracked and imported by nothing.
 python -m tools.jobs doctor now runs tools.bench_lint --strict and exits 1 on a finding; self-tested (a crafted bad module in bench/ makes it exit 1, removing it exits 0).
+bench/windows.py: three-window screen beats the one-number screen at every K (K=200 MAE 0.0312->0.0280, p90 0.0806->0.0691) -- adopt it.
+bench/windows.py: kept arms' gap is 86% formed in the first seventh of the run (-0.0942 of -0.1098) -- early kill reads a real effect.
+bench/windows.py: 2 seeds reproduce the 3-seed keep/kill call 100% on 25 arms; 1 seed is wrong 6.7% of the time on arms within one gate. Two-seed screens from now on.
+Repeatability floor 0.008 nats (aug c=0.1119 measured twice): no claim below that is real.
+Lesson: standardising the intercept column (sd 0, scaled by 1e-12) inflated the MAE 2.4x; always keep the intercept unscaled in a ridge fit.

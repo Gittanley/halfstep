@@ -431,3 +431,74 @@ CPU or twenty minutes of GPU, and each attacks efficiency on one axis.
 Every item above either (a) turns a constant the project already uses into a derived number, (b) tests
 a mechanism rather than a knob, or (c) measures an axis the ledger is missing. Nothing here repeats a
 graveyard entry, and every gate is a number that can come back negative.
+---
+
+# Part VI -- methodology: making the harness cheaper and more trustworthy
+
+The measured record now has enough runs (75 paired arms, 105 runs, all with full 700-step curves) to
+audit the harness itself. Two of its defaults turned out to be expensive in the wrong place, and both
+fixes are CPU-only re-analysis of data already on disk: `bench/windows.py`, `logs/windows.json`.
+
+## The three-window read, adopted
+
+The screen used to read one number at step K: the mean loss over the last 25 steps. It now reads the
+mean of each of three equal windows inside those first K steps. Measured leave-one-pair-out over the
+75 banked pairs:
+
+| K | protocol | features | MAE | p90 | corr |
+|---|---|---|---:|---:|---:|
+| 200 | one window | 2 | 0.0312 | 0.0806 | 0.939 |
+| 200 | **three windows** | 4 | **0.0280** | **0.0691** | 0.957 |
+| 300 | one window | 2 | 0.0187 | 0.0510 | 0.982 |
+| 300 | **three windows** | 4 | **0.0181** | **0.0386** | 0.983 |
+| 400 | one window | 2 | 0.0144 | 0.0353 | 0.988 |
+| 400 | **three windows** | 4 | **0.0128** | **0.0282** | 0.991 |
+
+The gain is modest in MAE and large in the tail (p90 down 14-24%), which is the region where a kill
+decision goes wrong. Window slopes were tested and add nothing: they are exact linear combinations of
+the three means.
+
+A mechanism result comes with it. Over the 58 pairs the gate keeps, the gap is already 86% formed in
+the first seventh of the run and grows only from -0.0942 to -0.1098 -- so an early kill reads a real
+effect rather than an extrapolation. Windows 1-7 of the kept arms: -0.0942, -0.0996, -0.0959, -0.0973,
+-0.1023, -0.1065, -0.1098.
+
+## Seeds: two is enough, three only near the gate
+
+Same dataset, asking how often a 1- or 2-seed subsample would make the same keep/kill call as the
+three-seed mean at a 0.05 gate:
+
+| seeds | wrong call (all 25 arms) | mean abs error | wrong call, arms within one gate of the threshold |
+|---|---:|---:|---:|
+| 1 | 1.3% | 0.0175 | **6.7%** (1 of 15) |
+| 2 | 0.0% | 0.0088 | **0.0%** (0 of 15) |
+| 3 | 0.0% | 0.0000 | 0.0% |
+
+So a single seed is nearly always right, and the 6.7% it gets wrong is exactly the class of arm the
+screen exists to judge. Two seeds are free of that failure on this data. **Rule: two seeds screen, three
+seeds for any arm landing within one gate width of the threshold.** A screen costs 33% less than before.
+
+The harness's own repeatability floor is 0.008 nats: the same arm (`aug` c=0.1119) measured in two
+separate processes gave paired deltas -0.0851 and -0.0930. No claim smaller than that is real.
+
+## New methodology items
+
+| id | item | why | cost | gate |
+|---|---|---|---|---|
+| M1 | **Adopt the three-window read** as the standard screen log format | done: it is a better prediction at every K, and the mechanism check is free | 0 (re-analysis) | already measured above |
+| M2 | **Two-seed default, three near the gate** | 33% cheaper screens with no measurable loss of correct calls | 0 (rule change) | revisit if a 2-seed screen ever reports a delta within 0.01 of the gate |
+| M3 | **Pre-registration line**: before an arm launches, write the predicted delta, its interval, and the number that kills it | the predictor's absolute level was biased -0.20 and nobody noticed for weeks because nothing compared prediction to outcome | 10 min per arm, CPU | over 20 arms, mean signed bias `< 0.02` and MAE `<= 0.05` |
+| M4 | **Two-rung bracket** for every mechanism arm: micro (65 s) and small (7 min) in one batch | rung transfer has failed three times (ramp_a 24x smaller at small; MSE-optimal scale; depth-sharing projection) and each failure cost a full arm plus a retraction | 8 min per arm | catches a rung loss for under 8 minutes; if a bracket agrees twice, quote the small rung |
+| M5 | **Arm-equivalents as the cost unit**: report every methodology change as nats per 100 GPU-minutes | tools are currently justified by opinion; this makes them compete on one axis | 0 (reporting) | any new tool must state its nats/100min |
+| M6 | **Selection-overfitting check**: split the valid set in half, screen on A, confirm on B, count verdicts that flip | the same 329k-token valid set has judged 100+ arms; nobody has measured how much of each win is selection | 10 lines in `bench/rule_screen.py` + one re-screen | flip rate `<= 10%`; above that, the valid pool must rotate |
+| M7 | **Interaction registry**: any two levers proposed for shipping need a measured joint arm first | combo x emb4 and aug x combo are assumed multiplicative on 90-93% additivity found on other pairs | 0 (rule) | no exceptions; an unmeasured joint is not shipped |
+| M8 | **Falsifier-first**: no arm launches without the number that would kill it written down | already true in practice, never stated as a rule | 0 | a run without a gate is not a run |
+
+## What the harness still cannot do
+
+- It cannot price an arm in nats/MB without a measured mask: the diagonal Fisher bound ranks but does
+  not price (ratio drifts 9.8x to 0.33x).
+- It has no benchmark axis, so every capability claim is a BPB claim (P19.1 is the fix).
+- It cannot see a 0.008-nat effect, and half the plan's items claim less than that.
+- All 75 pairs come from two corpora and three rungs; a fourth rung or a third corpus family would
+  cost more than the entire measurement budget so far.

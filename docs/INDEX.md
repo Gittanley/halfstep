@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (756 lines, 92.5 KB)
+## NOTES.md (761 lines, 93.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3447 lines, 198.7 KB)
+## docs/MEASURED.md (3468 lines, 200.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -209,6 +209,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   `aug` is not a quantisation effect (T21.2)  #:3383
   Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3400
   The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3432
+  The screening protocol, measured (methodology)  #:3448
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -239,7 +240,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (433 lines, 32.8 KB)
+## docs/PLAN.md (504 lines, 38.0 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -292,6 +293,11 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Tier 2 (30-90 min of GPU)  #:415
   Tier 4 (price first, do not start)  #:423
   Why these and not more  #:429
+  Part VI -- methodology: making the harness cheaper and more trustworthy  #:436
+  The three-window read, adopted  #:442
+  Seeds: two is enough, three only near the gate  #:466
+  New methodology items  #:484
+  What the harness still cannot do  #:497
 
 ## docs/GRAVEYARD.md (147 lines, 13.5 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

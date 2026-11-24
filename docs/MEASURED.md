@@ -3445,3 +3445,24 @@ measured damage spans 1.7x to 245x -- weight-level rounding error cannot rank th
 all; the role of the matrix (writing into the residual stream, and depth position) does.
 STATUS: closed. A GPTQ/OBS solver, an MSE-optimal scale, and a gamma polish are all dead on
 post-hoc ternary of a real fp16 model. The only route is QAT during training, or keep 8 bits.
+## The screening protocol, measured (methodology)
+
+`bench/windows.py` re-analyses the 75 paired arms already on disk; nothing new was trained.
+
+**Three-window read vs one-window read** (leave-one-pair-out, target = full-run paired delta):
+K=200 MAE 0.0312 -> 0.0280, p90 0.0806 -> 0.0691; K=300 0.0187 -> 0.0181, p90 0.0510 -> 0.0386;
+K=400 0.0144 -> 0.0128, p90 0.0353 -> 0.0282. Window slopes are linear combinations of the means and
+add nothing. The kept arms' gap is 86% formed in the first seventh of the run (-0.0942 of -0.1098), so
+the early read is a measurement, not an extrapolation.
+
+**Seeds needed** (same pairs, 0.05 gate, subsampling the three paired seeds): 1 seed makes the wrong
+keep/kill call 1.3% of the time overall but 6.7% of the time on arms within one gate of the threshold;
+2 seeds 0.0% in both; mean absolute error 0.0175 / 0.0088 / 0.0000 for 1 / 2 / 3 seeds. Adopted: two
+seeds screen, three near the gate.
+
+**Repeatability floor** 0.008 nats: `aug` c=0.1119 measured in two processes gave paired deltas
+-0.0851 and -0.0930. No claim below that is real.
+
+**Harness defects this measurement found in its own analysis code**: standardising the intercept
+column (sd 0, amplified by 1e-12) raised the three-window MAE from 0.0280 to 0.0679 -- a 2.4x error in
+the first number produced, caught only by comparing against the persistence baseline.

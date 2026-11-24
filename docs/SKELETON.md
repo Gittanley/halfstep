@@ -1459,6 +1459,17 @@ that needs the body.
   def decisions(rs=None, k=100, gate=0.05)  #:124  
   def main()  #:146  
 
+# bench/windows.py (175 lines)
+  KS = ...  #:25
+  def window_means(curve, k, n=3)  #:28  
+  def tail_mean(curve, k)  #:35  
+  def feats_single(a, c, k)  #:40  
+  def feats_windows(a, c, k)  #:44  
+  def loo(X, y, lam=1e-3)  #:50  
+  def gap_curve(ps, n=7)  #:65  
+  def seed_sensitivity(rs=None, gate=0.05, band=0.05)  #:80  
+  def main()  #:132  
+
 # tests/__init__.py (0 lines)
 
 # tests/_nvcc.py (84 lines)
@@ -2028,6 +2039,11 @@ that needs the body.
   def test_prediction_improves_with_more_steps()  #:19  
   def test_paired_delta_at_200_steps_is_inside_the_gate_with_margin()  #:26  
   def test_the_target_is_the_tail_mean_not_the_last_value()  #:33  
+
+# tests/test_windows.py (31 lines)
+  def test_loo_recovers_a_linear_law(): # The intercept column must not be standardised: a constant column has sd 0 and # scaling it by 1/1e-12 injects float noise. Before that fix this MAE was 0.068.  #:6  
+  def test_window_means_separate_an_early_drop_from_a_late_one()  #:17  
+  def test_a_single_window_cannot_tell_two_shapes_apart(): # Same last-25 mean, different history: the one-number protocol is blind to it.  #:25  
 
 # tools/bench_lint.py (144 lines)
   CORPUS = ...  #:23
