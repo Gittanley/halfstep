@@ -867,6 +867,26 @@ that needs the body.
   def block_names(model)  #:66  
   def main(argv=None)  #:71  
 
+# bench/hfdataset.py (11 lines)
+  def wikitext_train_ids(tok, path: str = "data/hf/wt2raw/wikitext-2-raw-v1/train-00000-of-00001.parquet") -> list[int]  #:8  
+
+# bench/hfmodel.py (211 lines)
+  class NeoX  #:24  
+    def __init__(self, path: str = "data/hf/pythia-160m", dtype=torch.float64, device="cpu")  #:25  
+    def _grab(self, key: str, val: torch.Tensor) -> None  #:43  
+    def _ln(self, x, weight, bias)  #:48  
+    def _rope(self, q, k, pos)  #:53  
+    def hidden_stds(self, idx)  #:70  
+    def forward(self, idx)  #:95  
+  def tokenizer(path: str = "data/hf/pythia-160m")  #:129  
+  def wikitext_test(path: str = "data/hf/wt2raw/wikitext-2-raw-v1/test-00000-of-00001.parquet") -> str  #:133  
+  def ppl(model: NeoX, ids: list[int], ctx: int = 2048, stride: int = 2048) -> dict  #:138  
+  def ternary_rows(w: torch.Tensor, scale: str = "absmean") -> torch.Tensor  #:150  
+  def gain_rows(w: torch.Tensor, uniform: float | None = None) -> torch.Tensor  #:164  
+  def grid_rows(w: torch.Tensor, bits: int) -> torch.Tensor  #:178  
+  def linear_keys(model: NeoX) -> list[str]  #:185  
+  def quantise_linears_(model: NeoX, mode: str = "ternary", only: str | None = None) -> int  #:189  
+
 # bench/hybrid.py (135 lines)
   EXE = ...  #:20
   CONFIGS = ...  #:24
@@ -1102,6 +1122,33 @@ that needs the body.
   def label_of(k)  #:232  
   def run_arm(k, steps, seeds=3)  #:240  
   def live(iters=2, seed=0, steps=700)  #:268  
+
+# bench/pythia_damage.py (93 lines)
+  def stats(model: NeoX) -> dict  #:22  
+  def main(argv=None)  #:38  
+
+# bench/pythia_form.py (95 lines)
+  KINDS = ...  #:22
+  def row_fit(w: torch.Tensor) -> dict  #:25  
+  def main()  #:40  
+
+# bench/pythia_obs.py (99 lines)
+  CTX = ...  #:21
+  SEQ = ...  #:22
+  def hessian(x: torch.Tensor, lam: float = 1e-2) -> torch.Tensor  #:25  
+  def absmean(w: torch.Tensor) -> torch.Tensor  #:30  
+  def obs(w: torch.Tensor, hinv: torch.Tensor) -> torch.Tensor  #:35  
+  def main(argv: list[str]) -> None  #:50  
+
+# bench/pythia_ppl.py (59 lines)
+  def main(argv=None)  #:21  
+
+# bench/pythia_qat.py (126 lines)
+  def ste_ternary(w: torch.Tensor) -> torch.Tensor  #:26  
+  def codes_of(w)  #:33  
+  def _args(argv)  #:38  
+  def _diag_row(step, loss, keys, masters, prev_codes)  #:52  
+  def main(argv=None)  #:66  
 
 # bench/qat_lock.py (56 lines)
   def main()  #:22  

@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (750 lines, 91.3 KB)
+## NOTES.md (753 lines, 92.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3398 lines, 195.9 KB)
+## docs/MEASURED.md (3447 lines, 198.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -207,6 +207,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The searched rule, in closed form (T18.3)  #:3282
   The ternary dead zone: MSE says 0.9, val says 0.5 (T21.1)  #:3361
   `aug` is not a quantisation effect (T21.2)  #:3383
+  Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3400
+  The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3432
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

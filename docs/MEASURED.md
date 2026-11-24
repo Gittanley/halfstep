@@ -3396,3 +3396,52 @@ The gain is the same size as in the ternary path (-0.0851) and the same fraction
 and a bounded fraction of the RMS-normalised gradient corrects for that. This moves `aug` from a
 quantisation footnote to a general optimizer claim, and it makes the fp16 replication the test that
 matters (not run: needs autocast plus a grad scaler in the screen).
+
+## Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)
+
+Protocol: full WikiText-2 test, 286,720 tokens, fp32 CUDA, ~62 s per arm. The loader
+(`bench/hfmodel.py`) reproduces `GPTNeoXForCausalLM` to 3.683138 vs 3.683132 nats per token.
+
+| variant | NLL | PPL |
+|---|---:|---:|
+| fp32 | 3.2869 | **26.759** |
+| int8 per-row | 3.2923 | 26.906 |
+| int4 per-row | 4.5124 | 91.139 |
+| ternary absmean | 11.8638 | **142,036.8** |
+| ternary-ls (codes refit) | 12.6852 | 322,919.3 |
+| ternary-gain (codes fixed, row LS scale) | 10.4384 | 34,145.9 |
+| ternary-g134 (uniform 1.34x scale) | 10.4780 | 35,525.5 |
+| ternary, layer 0 int8 | 10.0648 | 23,501.9 |
+| ternary, layers 0-1 int8 | 10.0117 | 22,285.5 |
+| ternary, layers 0-2 int8 | 9.1949 | 9,846.7 |
+
+Readings: int8 is nearly free on a real fp16 model, int4 costs 3.4x, ternary collapses
+5,300x. A least-squares row scale is worse than absmean whether the codes are recomputed
+or held -- the fourth independent instance of "MSE-optimal scale is worse on loss".
+
+Damage is not distributed evenly. On the first 16,384 tokens (fp32 slice base PPL 26.657):
+attn.dense 46.19 (x1.73) | attn.query_key_value 2,976.8 (x111.7) |
+mlp.dense_h_to_4h 540.9 (x20.3) | **mlp.dense_4h_to_h 6,538.5 (x245.3)**.
+Per layer alone: l0 690.1 (x25.9), and every later layer alone only 1.3-3.1x.
+Cumulative l0..li is super-multiplicative: 690 / 2,763 / 9,401 / 34,924 / 41,288 / 32,879 /
+95,171 / 91,317 / 132,282 / 156,489 / 106,778 / **673,383** -- the network has no redundancy
+to absorb the error. Residual-stream std drops 4.13 -> 2.31 (0.559) at the last layer but is
+NOT predictable from per-row gains: LayerNorm makes each block scale-invariant, so a
+weight-level gain cannot propagate through depth (predicted 1.6e6, measured 0.559).
+
+### The best possible ternary solver is bought for 1.2x PPL, not 5,300x
+`bench/pythia_obs.py` prices the closed-form minimum-output-error solver (OBS / GPTQ greedy
+error feedback on the exact calibration Hessian, 8,192 calibration tokens, `layers.0[...]`):
+
+| module | out rel L2 absmean | out rel L2 OBS | gain |
+|---|---:|---:|---:|
+| mlp.dense_4h_to_h | 0.4788 | 0.4598 | 1.04x |
+| attention.query_key_value | 0.5647 | 0.5248 | 1.08x |
+| attention.dense | 0.5213 | 0.4489 | 1.16x |
+
+Damage tracks the square of the output error, so the ceiling of ANY solver is 1.3x PPL.
+The collapse is 5,300x. Also note the output error is flat across modules (0.48-0.56) while
+measured damage spans 1.7x to 245x -- weight-level rounding error cannot rank the damage at
+all; the role of the matrix (writing into the residual stream, and depth position) does.
+STATUS: closed. A GPTQ/OBS solver, an MSE-optimal scale, and a gamma polish are all dead on
+post-hoc ternary of a real fp16 model. The only route is QAT during training, or keep 8 bits.
