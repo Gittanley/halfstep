@@ -1,0 +1,289 @@
+"""Settings -> endpoint, and settings -> proposal.
+
+Two jobs, deliberately separated because they are different questions:
+
+  kill   can the first K steps of a run predict its own endpoint? (already answered yes by
+         bench/trajectory.py; this repeats it including the weight-state features, so the
+         early-kill gate can be read off one place)
+  advise can a model of (setting, early curve) -> endpoint PROPOSE a setting that beats the
+         measured best, when the proposal itself is then trained and verified?
+
+The second one is the honest version of "gymnasium world model": a surrogate is allowed to
+propose, never to conclude. Any proposal printed here is a hypothesis until an arm is run.
+
+Settings are the rule family only: rule in {adam, grad}, boundary amplitude a, boundary width s,
+gradient coefficient c, lr scale. Rung enters as a feature so micro and reference runs share one fit.
+
+    python -m bench.advisor fit
+    python -m bench.advisor advise
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import pathlib
+import re
+
+import numpy as np
+import torch
+
+TAIL = 25
+FILES = "logs/rule_*.json"
+FILE_META = {  # parameters that live outside the arm label
+    "rule_c03": {"c": 0.3},
+    "rule_c06": {"c": 0.6},
+    "rule_c12": {"c": 1.2},
+    "rule_lr": {"lr_scale": 0.5},
+    "rule_lr1152": {"lr_scale": 1.152},
+    "rule_boundary_ref": {"rung": "reference"},
+}
+LABEL = re.compile(
+    r"(?P<rule>adam|grad|clip|tag|mix)(_bnd(?P<a>[\d.]+)(s(?P<s>[\d.]+))?)?(_c(?P<c>[\d.]+))?(_tri)?$"
+)
+
+
+def parse(run, file, meta):
+    m = LABEL.search(run["label"])
+    if not m:
+        return None
+    a = float(m.group("a") or 0.0)
+    s = float(m.group("s") or 0.25) if a else 0.0
+    rule = m.group("rule")
+    if rule in ("clip", "tag", "mix"):
+        return None  # different rule family; the proposer only searches adam/grad
+    return {
+        "file": file,
+        "label": run["label"],
+        "seed": run["seed"],
+        "rule": 1.0 if rule == "grad" else 0.0,
+        "a": a,
+        "s": s,
+        "c": float(m.group("c") or meta.get("c", 0.1119)),
+        "lr_scale": float(meta.get("lr_scale", 1.0)),
+        "rung": 1.0 if meta.get("rung") == "reference" else 0.0,
+        "target": float(np.mean(run["curve"][-TAIL:])),
+        "curve": run["curve"],
+        "diag": run.get("diag"),
+    }
+
+
+def load():
+    rows = []
+    for f in sorted(glob.glob(FILES)):
+        d = json.loads(pathlib.Path(f).read_text(encoding="utf-8"))
+        meta = FILE_META.get(pathlib.Path(f).stem, {})
+        if meta.get("rung") is None and "ref" in pathlib.Path(f).stem:
+            meta = {**meta, "rung": "reference"}
+        for label, runs in d["runs"].items():
+            for run in runs:
+                r = parse({**run, "label": label}, pathlib.Path(f).stem, meta)
+                if r:
+                    rows.append(r)
+    d = json.loads(pathlib.Path("logs/diag_gym.json").read_text(encoding="utf-8"))
+    for run in d["runs"]:
+        r = parse(run, "diag_gym", {})
+        if r:
+            rows.append(r)
+    return rows
+
+
+def curve_feats(curve, k):
+    w = np.array(curve[:k], dtype=float)
+    tail = float(np.mean(w[-TAIL:]))
+    prev = float(np.mean(w[-2 * TAIL : -TAIL])) if k > 2 * TAIL else tail
+    return [tail, (tail - prev) / TAIL, float(np.std(w[-TAIL:])), float(np.log(k))]
+
+
+DIAG_NAMES = ["near", "zero", "w_rms", "gamma", "flip", "upd"]
+
+
+def diag_feats(row, k):
+    d = row.get("diag")
+    if not d:
+        return [0.0] * (2 * len(DIAG_NAMES))
+    rows = [x for x in d if x["step"] < k] or d[:1]
+    last, first = rows[-1], rows[0]
+    drift = [(last[n] - first[n]) / max(last["step"] - first["step"], 1) for n in DIAG_NAMES]
+    return [last[n] for n in DIAG_NAMES] + drift
+
+
+def setting_feats(row):
+    return [row["rule"], row["a"], row["s"], row["c"], row["lr_scale"], row["rung"]]
+
+
+def key(r):
+    """One arm, regardless of which log file it was run in."""
+    return (r["rule"], round(r["a"], 3), round(r["s"], 3), round(r["c"], 4), r["lr_scale"], r["rung"])
+
+
+def control_feats(rows, k, rung):
+    """What a proposer actually knows about a setting never run: the control's own early curve."""
+    base = [r for r in rows if r["rung"] == rung and r["label"] == "adam"]
+    if not base:
+        return [], []
+    return (
+        list(np.mean([curve_feats(r["curve"], k) for r in base], axis=0)),
+        list(np.mean([diag_feats(r, k) for r in base], axis=0)),
+    )
+
+
+def design(rows, k, use_diag=True, fix_curve=False):
+    X = []
+    for r in rows:
+        cf, df = control_feats(rows, k, r["rung"]) if fix_curve else (curve_feats(r["curve"], k), diag_feats(r, k))
+        X.append(setting_feats(r) + cf + (df if use_diag else []))
+    return np.array(X, dtype=float)
+
+
+class Ens(torch.nn.Module):
+    """Small ensemble of MLPs: mean and spread, so a proposal can be penalised by its own doubt."""
+
+    def __init__(self, n_in, width=32, members=5):
+        super().__init__()
+        self.members = torch.nn.ModuleList(
+            torch.nn.Sequential(
+                torch.nn.Linear(n_in, width),
+                torch.nn.Tanh(),
+                torch.nn.Linear(width, width),
+                torch.nn.Tanh(),
+                torch.nn.Linear(width, 1),
+            )
+            for _ in range(members)
+        )
+        self.mu = None
+        self.sd = None
+
+    def forward(self, x):
+        return torch.cat([m(x) for m in self.members], dim=1)
+
+
+def fit_net(X, y, lam=1e-3, epochs=300, seed=0):
+    torch.manual_seed(seed)
+    Xt = torch.tensor(X, dtype=torch.float32)
+    mu, sd = Xt.mean(0), Xt.std(0).clamp_min(1e-6)
+    Xt = (Xt - mu) / sd
+    yt = torch.tensor((y - y.mean()) / y.std(), dtype=torch.float32)[:, None]
+    net = Ens(X.shape[1])
+    opt = torch.optim.Adam(net.parameters(), lr=3e-2, weight_decay=lam)
+    for _ in range(epochs):
+        opt.zero_grad()
+        loss = ((net(Xt) - yt) ** 2).mean()
+        loss.backward()
+        opt.step()
+    net.mu, net.sd = mu, sd
+    net.ym, net.ys = float(y.mean()), float(y.std())
+    return net
+
+
+def predict_net(net, X):
+    with torch.no_grad():
+        p = net(torch.tensor((X - net.mu.numpy()) / net.sd.numpy(), dtype=torch.float32)).numpy()
+    return p.mean(1) * net.ys + net.ym, p.std(1) * net.ys
+
+
+def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False):
+    X = design(rows, k, use_diag, fix_curve)
+    y = np.array([r["target"] for r in rows])
+    files = np.array([r["file"] for r in rows]) if group == "file" else np.array([str(key(r)) for r in rows])
+    pred = np.zeros(len(y))
+    for f in np.unique(files):
+        test = files == f
+        if ridge_only:
+            keep = ~test
+            w = np.linalg.solve(X[keep].T @ X[keep] + np.eye(X.shape[1]), X[keep].T @ y[keep])
+            pred[test] = X[test] @ w
+        else:
+            net = fit_net(X[~test], y[~test])
+            pred[test] = predict_net(net, X[test])[0]
+    return float(np.mean(np.abs(pred - y))), float(np.percentile(np.abs(pred - y), 90))
+
+
+def fit(ks=(100, 200)):
+    rows = load()
+    print(
+        f"rows {len(rows)}  files {len(set(r['file'] for r in rows))}  "
+        f"target sd {np.std([r['target'] for r in rows]):.4f}"
+    )
+    out = {}
+    print("  leave-one-SETTING-out is the only number a proposal may rest on: the arm it scores was")
+    print("  never run, and its curve is the control's, not its own.")
+    for k in ks:
+        for group, name, use_diag, ridge in (
+            ("file", "seen arm, other file", True, True),
+            ("file", "seen arm, other file", True, False),
+            ("setting", "new arm, own curve", True, False),
+            ("setting", "new arm, ctrl curve", True, False),
+            ("setting", "new arm, ctrl curve, no diag", False, False),
+        ):
+            fix = "ctrl curve" in name
+            mae, p90 = loo(rows, k, use_diag, ridge, group, fix)
+            out[f"{k}:{name}"] = mae
+            print(f"  K {k:3d}  {name:26s} mae {mae:.4f} p90 {p90:.4f}")
+    return out
+
+
+def advise(k=200, top=5):
+    rows = load()
+    X, y = design(rows, k), np.array([r["target"] for r in rows])
+    net = fit_net(X, y)
+    grid = []
+    for rule in (0.0, 1.0):
+        for a in (0.0, 0.25, 0.5, 0.75):
+            for s in (0.02, 0.05, 0.08, 0.15) if a else (0.0,):
+                for c in (0.0, 0.1119, 0.3):
+                    for lr in (1.0, 1.15):
+                        grid.append((rule, a, s, c, lr))
+    # held out: the controlling run is adam, so a proposal is scored against its own control's
+    # measured endpoint, not against the fit's intercept
+    ctrl = float(
+        np.mean([r["target"] for r in rows if r["file"] == "diag_gym" and r["label"] == "adam" and r["rung"] == 0.0])
+    )
+    out = []
+    for rule, a, s, c, lr in grid:
+        if rule == 0.0 and c != 0.1119:
+            continue  # c does nothing without the grad rule
+        feats = setting_feats({"rule": rule, "a": a, "s": s, "c": c, "lr_scale": lr, "rung": 0.0})
+        # curve is unknown before the run: use the mean of the adam arm's own first k steps
+        base = [r for r in rows if r["file"] == "diag_gym" and r["label"] == "adam"]
+        cf = np.mean([curve_feats(r["curve"], k) for r in base], axis=0)
+        df = np.mean([diag_feats(r, k) for r in base], axis=0)
+        m, sd = predict_net(net, np.array([feats + list(cf) + list(df)], dtype=float))
+        out.append(
+            {
+                "rule": "grad" if rule else "adam",
+                "a": a,
+                "s": s,
+                "c": c,
+                "lr": lr,
+                "pred": float(m[0]),
+                "sd": float(sd[0]),
+                "vs_ctrl": float(m[0] - ctrl),
+            }
+        )
+    out.sort(key=lambda r: r["pred"] + 0.5 * r["sd"])
+    print(f"  control (adam, measured) {ctrl:.4f}")
+    for r in out[:top]:
+        print(
+            f"  {r['rule']:4s} a={r['a']:<5g} s={r['s']:<5g} c={r['c']:<7g} lr={r['lr']:<5g} "
+            f"pred {r['pred']:.4f} +- {r['sd']:.4f}  vs ctrl {r['vs_ctrl']:+.4f}"
+        )
+    print("  a proposal is a hypothesis: it must be trained and scored before it is quoted")
+    return out[:top]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["fit", "advise"])
+    ap.add_argument("--k", type=int, default=200)
+    ap.add_argument("--top", type=int, default=5)
+    a = ap.parse_args()
+    if a.cmd == "fit":
+        fit()
+    else:
+        advise(a.k, top=a.top)
+
+
+if __name__ == "__main__":
+    main()

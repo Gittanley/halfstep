@@ -18,6 +18,8 @@ import torch
 from bench.qat_screen import paired
 from trainer.configs import LADDER
 from trainer.data import Shards
+from trainer.diag import grad_norm as diag_grad
+from trainer.diag import sample as diag_sample
 from trainer.eval import eval_loss, heldout_batches
 from trainer.loop import TrainCfg, lr_at, train_step
 from trainer.model import TinyLM
@@ -28,8 +30,21 @@ RUNGS = {r.name: r for r in LADDER}
 RULES = ["adam", "grad", "clip", "tag", "mix"]
 
 
-def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None,
-        boundary=None):
+def run(
+    rung,
+    seed,
+    steps,
+    rule,
+    train_dir,
+    eval_batches,
+    device,
+    lr_scale=1.0,
+    grad_c=None,
+    grad_b=None,
+    boundary=None,
+    diag_every=None,
+    band=0.25,
+):
     torch.manual_seed(seed)
     np.random.seed(seed)
     model = TinyLM(rung.model).to(device)
@@ -47,15 +62,23 @@ def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, 
     )
     shards = Shards(train_dir)
     gen = np.random.default_rng(seed)
-    curve, t0 = [], time.perf_counter()
+    curve, diag, t0 = [], [], time.perf_counter()
+    prev = None
     for step in range(steps):
         for g in opt.param_groups:
             g["lr"] = lr_at(step, cfg)
         x, y = shards.batch(cfg.batch_size, cfg.seq_len, gen)
         out = train_step(model, opt, (torch.from_numpy(x), torch.from_numpy(y)), cfg)
         curve.append(out["loss"])
+        if diag_every and step % diag_every == 0:
+            row, prev = diag_sample(model, prev, band=band)
+            row.update(step=step, loss=out["loss"], gn=diag_grad(model))
+            diag.append(row)
     dt = time.perf_counter() - t0
-    return {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}
+    out = {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}
+    if diag_every:
+        out["diag"] = diag
+    return out
 
 
 def steps_to(curve, target):
@@ -74,14 +97,33 @@ def main():
     ap.add_argument("--train", default="data/shards_wt2")
     ap.add_argument("--val", default="data/shards_wt2_valid")
     ap.add_argument("--lr-scale", type=float, default=1.0, help="multiplies cfg.lr; the LR-matched control")
-    ap.add_argument("--grad-c", type=float, default=None, help="coefficient of g in the grad rule")
+    ap.add_argument(
+        "--grad-c",
+        nargs="+",
+        type=float,
+        default=[None],
+        metavar="C",
+        help="coefficient of g per arm; one arm per value (T14.3 used 0.1119)",
+    )
     ap.add_argument("--grad-b", type=float, default=None, help="scale of g inside the sqrt of the grad rule")
-    ap.add_argument("--boundary", nargs="+", type=float, default=[], metavar="A",
-                    help="ternary STE boundary multipliers: one arm per amplitude A (T15.6)")
-    ap.add_argument("--boundary-s", nargs="+", type=float, default=[0.25],
-                    help="width(s) of the threshold bump; one arm per width (T15.6a)")
-    ap.add_argument("--boundary-shape", default="gauss", choices=["gauss", "tri"],
-                    help="bump shape: exp or exp-free triangular")
+    ap.add_argument(
+        "--boundary",
+        nargs="+",
+        type=float,
+        default=[],
+        metavar="A",
+        help="ternary STE boundary multipliers: one arm per amplitude A (T15.6)",
+    )
+    ap.add_argument(
+        "--boundary-s",
+        nargs="+",
+        type=float,
+        default=[0.25],
+        help="width(s) of the threshold bump; one arm per width (T15.6a)",
+    )
+    ap.add_argument(
+        "--boundary-shape", default="gauss", choices=["gauss", "tri"], help="bump shape: exp or exp-free triangular"
+    )
     ap.add_argument("--out", default="logs/rule_screen.json")
     args = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -91,21 +133,30 @@ def main():
     res = {}
     # `--boundary` adds one arm per (rule, amplitude) rather than replacing the plain arm: the controls
     # have to come from the same run to stay paired.
-    arms = [(r, None, r) for r in args.rules]
+    one_c = len(args.grad_c) == 1
+    arms = [(r + ("" if one_c else f"_c{c:g}"), None, r, None if one_c else c)
+            for r in args.rules for c in args.grad_c]
     arms += [
         (
-            f"{r}_bnd{a:g}" + (f"s{s:g}" if len(args.boundary_s) > 1 else "")
+            f"{r}_bnd{a:g}"
+            + (f"s{s:g}" if len(args.boundary_s) > 1 else "")
+            + ("" if one_c else f"_c{c:g}")
             + ("" if args.boundary_shape == "gauss" else "_" + args.boundary_shape),
             (a, s, args.boundary_shape),
             r,
+            None if one_c else c,
         )
         for s in args.boundary_s
         for a in args.boundary
         for r in args.rules
+        for c in args.grad_c
     ]
-    for label, boundary, rule in arms:
+    for label, boundary, rule, grad_c in arms:
         res[label] = [
-            run(RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev, boundary=boundary)
+            run(
+                RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev,
+                boundary=boundary, grad_c=grad_c, grad_b=args.grad_b,
+            )
             for s in range(args.seeds)
         ]
         vals = [r["val"] for r in res[label]]
@@ -117,7 +168,7 @@ def main():
     base = res.get("adam", [])
     # without the control arm there is nothing to compare to: use the first arm's own final loss, so
     # steps-to-target still means "steps to the level this run ends at" rather than 0 for every arm
-    ref = base or res[args.rules[0]]
+    ref = base or res[next(iter(res))]
     target = float(np.mean([np.mean(r["curve"][-50:]) for r in ref]))
     print("control final train loss %.4f" % target)
     for rule, runs in res.items():

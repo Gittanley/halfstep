@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (700 lines, 74.8 KB)
+## NOTES.md (704 lines, 76.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (2844 lines, 162.6 KB)
+## docs/MEASURED.md (2911 lines, 166.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -187,6 +187,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Can run metadata project nats? No, and the control says why (2026-11-24)  #:2735
   An arm's own curve predicts its endpoint; its metadata does not (2026-11-24)  #:2771
   The rule and the boundary surrogate at the reference rung (T15.6b, 2026-11-24)  #:2814
+  A surrogate can propose settings; the first proposal it made was wrong (2026-11-24)  #:2846
+  Merging trained blocks after the fact destroys the model (T17.1, 2026-11-24)  #:2892
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1
@@ -222,6 +224,6 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
 ## docs/superpowers/plans/2026-11-19-tinystories-edge-training.md (411 lines, 35.1 KB)
   (history; outline omitted - grep the file if you need it)
 
-## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1589 lines, 104.9 KB)
+## docs/superpowers/plans/2026-11-20-post-ladder-experiments.md (1611 lines, 106.3 KB)
   (history; outline omitted - grep the file if you need it)
 

@@ -1478,7 +1478,17 @@ So the attention tie is already free, and the whole remaining prize is the **MLP
 tying MLPs costs from birth, and it is the only number a merge schedule could plausibly beat. The 4.8-5.5
 MiB artifact the proposal targets is exactly the row that requires it; attention-only gives 6.05 MiB.
 
-### T17.1 Merge-only evaluation: the cheapest answer there is (2-5 min, no training)
+### T17.1 Merge-only evaluation: CLOSED, merging destroys the model (measured 2026-11-24)
+
+Result (`bench/merge_eval.py`, `ck.pt-090000.pt`, 32 held-out batches, deployed ternary+int8
+function): base 1.4914; every merge rule on both pairings lands between **+6.03 and +6.68 nats**
+(stride rowmax +6.0314 is the best of eight). Two blocks at different depths compute different
+functions and no per-tensor average recovers either. T17.2's 28-pair search is therefore closed
+unbuilt: it would have sorted a table of broken models. Depth sharing must exist from step 0, as
+`ModelCfg.depth` already does. Cost actually spent: 45 min build + 2 min GPU.
+
+Original text kept for the record:
+
 
 The merge is a pure function of weights, so it can be scored on the existing `ck.pt-094000.pt` with no
 training and no cooldown:
@@ -1587,3 +1597,15 @@ adam 5.5381/620 steps | grad 5.4346/477 (-0.1035, se 0.0310) | boundary s=0.05 5
 Additivity 78% (micro 93%). +9.8% per step, 1.36x eager wall clock to the control target. Both gradient-side arms
 GREW with rung, unlike SwiGLU and depth sharing, which shrank. NEXT (must be asked for, not started): TinyStories
 reference retrain with grad+boundary s=0.05 (~12 h local, ~3.1 h on 2xT4) scored at 512 batches against 1.5050.
+
+### T14.8 The proposer is real, but only inside the measured box (MEASURED 2026-11-24)
+
+`bench/advisor.py` fits an MLP ensemble on (setting, control early curve, diagnostics) -> endpoint and
+scores it leave-one-SETTING-out: a never-run setting is predicted to **0.025 nats** (K=200, target sd
+0.0822), 2x better than needed to rank a shortlist against the 0.05 gate. Its first proposal -- `grad`
+with c=0 -- was then trained and LOST by 0.0955 nats, because c was measured flat at 0.1119/0.3/0.6/1.2
+and the fit extrapolated one step past the edge.
+
+Rule that follows: a proposal is an extrapolation until an arm is run, and the proposer's search grid
+must be clipped to the convex hull of the measured settings. Follow-up (not started): fit the proposer
+with a monotone/envelope penalty on axes whose measured span is flat, and re-test on held-out arms.

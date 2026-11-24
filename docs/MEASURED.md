@@ -2842,3 +2842,70 @@ Not measured: whether a=0.5 or s=0.05 is still optimal once both rules act toget
 retrain with these rules lands at the same or better nats than the shipped 1.5050. That
 retrain is a shipping candidate, ~12 h locally or ~3.1 h on 2xT4.
 
+
+## A surrogate can propose settings; the first proposal it made was wrong (2026-11-24)
+
+`bench/advisor.py` fits an ensemble of small MLPs on (setting, early curve, weight-state diagnostics)
+-> endpoint, over the 87 logged runs. Leave-one-SETTING-out is the only split a proposal may rest on:
+the arm being scored was never run, and its curve is replaced by the control arm's own first K steps.
+Target sd 0.0822 nats.
+
+| split | K=100 | K=200 |
+|---|---:|---:|
+| seen arm, other file (ridge) | 0.0430 | 0.0357 |
+| seen arm, other file (net) | 0.0354 | 0.0153 |
+| new arm, own curve | 0.0321 | 0.0188 |
+| new arm, control curve | 0.0254 | 0.0259 |
+| new arm, control curve, no diagnostics | 0.0247 | 0.0250 |
+
+Reading: a never-run setting's endpoint is predictable to ~0.025 nats, which is 3x better than the
+0.05 gate and enough to rank a shortlist. The weight-state diagnostics add nothing once the curve is
+the control's, so the setting surface -- not the dynamics -- is what generalises.
+
+The proposed optimum was `grad` with c=0 and no boundary. Trained in one paired invocation (micro,
+wt2, 700 steps, 3 seeds each, means only, per-seed rows lost to a crash before the JSON was written):
+
+| arm | val |
+|---|---:|
+| grad c=0 | 5.4233 |
+| grad c=0.1119 | 5.3278 |
+| grad c=0 + boundary a=0.5 s=0.05 | 5.3210 |
+| **grad c=0.1119 + boundary a=0.5 s=0.05** | **5.2497** |
+| grad c=0 + boundary a=1.0 s=0.05 | 5.4359 |
+| grad c=0.1119 + boundary a=1.0 s=0.05 | 5.4197 |
+| grad c=0 + boundary a=0.5 s=0.02 | 5.3320 |
+| grad c=0.1119 + boundary a=0.5 s=0.02 | 5.2696 |
+| grad c=0 + boundary a=1.0 s=0.02 | 5.4199 |
+| grad c=0.1119 + boundary a=1.0 s=0.02 | 5.4031 |
+
+The proposal lost by 0.0955 in the plain arm and by 0.0713 inside the boundary arm. Its error is
+structural: c=0, c=0.3, c=0.6 and c=1.2 were all measured near 5.32, so the fit read a flat axis as
+"lower is better" and extrapolated past the edge of the measured range. A proposal outside the
+measured box is an extrapolation and must be trained before it is mentioned.
+
+The same invocation measured the amplitude x width interaction, which was previously an open item:
+the boundary optimum sits at a=0.5 with s=0.05 (5.2497), a=1.0 is worse at both widths
+(5.4197 / 5.4031), and s=0.02 is 0.020 behind s=0.05 inside noise. So the amplitude is not
+monotone at narrow width, and the reference rung's single (a=0.5, s=0.05) point was already the
+right corner of the measured surface.
+
+## Merging trained blocks after the fact destroys the model (T17.1, 2026-11-24)
+
+Depth sharing costs +0.0191 nats when the tying exists from step 0. Post hoc is different in kind.
+`bench/merge_eval.py` merges depth pairs of `ck.pt-090000.pt` (8 blocks, 29,639,680 params) into 4,
+then scores the deployed function (ternary codes, int8 acts) on 32 held-out batches:
+
+| pairing | rule | params | val | vs base |
+|---|---|---:|---:|---:|
+| -- (base) | -- | 29,639,680 | 1.4914 | -- |
+| stride (i, i+4) | mean | 17,048,576 | 8.1670 | +6.6756 |
+| stride | absmax | 17,048,576 | 7.7863 | +6.2949 |
+| stride | rowmax | 17,048,576 | 7.5228 | +6.0314 |
+| adjacent (2i, 2i+1) | mean | 17,048,576 | 7.9518 | +6.4604 |
+| adjacent | absmax | 17,048,576 | 7.8238 | +6.3324 |
+| adjacent | rowmax | 17,048,576 | 8.0907 | +6.5993 |
+
++6 nats is not a compromise, it is a different model: block j at depth j and depth j+4 compute
+different functions, and no per-tensor averaging recovers either. The 28-pair search in T17.2 is
+therefore closed before it was built; the criterion it was meant to produce is unnecessary because
+no pair merges. Depth sharing must be trained in, as `ModelCfg.depth` already does.

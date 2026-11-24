@@ -193,6 +193,12 @@ that needs the body.
     def close(self)  #:122  
     def __del__(self)  #:137  
 
+# trainer/diag.py (83 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
+  def codes_stats(model, band=0.25)  #:20  (code array per layer, aggregate stats) for the current master weights.
+  def sample(model, prev=None, band=0.25)  #:46  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+  def grad_norm(model)  #:74  
+  def feature_names()  #:82  
+
 # trainer/eval.py (49 lines) -- trainer/eval.py -- held-out loss over a fixed set of batches.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
@@ -517,6 +523,30 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
+# bench/advisor.py (289 lines)
+  TAIL = ...  #:32
+  FILES = ...  #:33
+  FILE_META = ...  #:34
+  LABEL = ...  #:42
+  def parse(run, file, meta)  #:47  
+  def load()  #:72  
+  def curve_feats(curve, k)  #:92  
+  DIAG_NAMES = ...  #:99
+  def diag_feats(row, k)  #:102  
+  def setting_feats(row)  #:112  
+  def key(r)  #:116  
+  def control_feats(rows, k, rung)  #:121  
+  def design(rows, k, use_diag=True, fix_curve=False)  #:132  
+  class Ens(torch.nn.Module)  #:140  
+    def __init__(self, n_in, width=32, members=5)  #:143  
+    def forward(self, x)  #:158  
+  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:162  
+  def predict_net(net, X)  #:180  
+  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:186  
+  def fit(ks=(100, 200))  #:203  
+  def advise(k=200, top=5)  #:227  
+  def main()  #:276  
+
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
   def quantise(e, k, m)  #:33  
@@ -670,6 +700,20 @@ that needs the body.
   def write_deduped(path, out_path, normalised=False)  #:187  
   def exact_overlap(a_path, b_path)  #:210  
   def decontaminate(train_path, valid_path, out_path)  #:223  
+
+# bench/diag_gym.py (184 lines)
+  OUT = ...  #:30
+  ARMS = ...  #:31
+  TAIL = ...  #:39
+  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, )  #:42  
+  def load(path=OUT)  #:81  
+  def target(r)  #:85  
+  def curve_feats(curve, k)  #:89  
+  def diag_feats(r, k)  #:96  
+  def ridge_loo(X, y, lam=1.0, groups=None)  #:109  
+  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:122  
+  def mechanism(path=OUT, k=100)  #:149  
+  def main()  #:163  
 
 # bench/distill.py (112 lines)
   def fresh(seed, rung)  #:29  
@@ -940,6 +984,13 @@ that needs the body.
   def _fmt(v)  #:1093  
   def main(argv=None) -> None  #:1101  
 
+# bench/merge_eval.py (98 lines)
+  def pairs(depth, groups)  #:24  
+  @torch.no_grad() def merge_weights(model, group, rule)  #:33  
+  @torch.no_grad() def apply_merge(model, groups, rule)  #:52  
+  def score(model, batches, dev)  #:59  
+  def main()  #:67  
+
 # bench/method_screen.py (259 lines)
   RUNGS = ...  #:23
   ARMS = ...  #:24
@@ -1055,12 +1106,12 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (138 lines)
-  RUNGS = ...  #:27
-  RULES = ...  #:28
-  def run(rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None)  #:31  
-  def steps_to(curve, target)  #:61  
-  def main()  #:68  
+# bench/rule_screen.py (189 lines)
+  RUNGS = ...  #:29
+  RULES = ...  #:30
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:33  
+  def steps_to(curve, target)  #:84  
+  def main()  #:91  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1355,6 +1406,12 @@ that needs the body.
   def test_device_mlp_trains_a_fixed_batch_down()  #:85  
   def test_reported_loss_is_the_cross_entropy_of_the_logits_the_model_produced()  #:103  
 
+# tests/test_diag.py (49 lines)
+  def _model()  #:9  
+  def test_stats_are_fractions_and_positive()  #:17  
+  def test_first_sample_has_no_history_then_a_step_shows_movement()  #:25  
+  def test_flip_is_the_same_quantity_code_snapshot_reports()  #:38  
+
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6
   class _Tok  #:9  
@@ -1589,6 +1646,14 @@ that needs the body.
   def test_the_artifact_loads_into_the_real_forward()  #:133  
   def test_eight_bit_adam_state_needs_the_log_domain()  #:157  
   def test_a_fitted_codebook_reconstructs_better_than_a_uniform_grid()  #:164  
+
+# tests/test_merge_eval.py (57 lines)
+  def _model()  #:9  
+  def test_stride_pairing_puts_equal_depth_distance_together()  #:18  
+  def test_mean_merge_averages_and_is_written_to_every_member()  #:23  
+  def test_rowmax_takes_the_row_whose_scale_is_larger()  #:32  
+  def test_absmax_keeps_the_larger_magnitude_element()  #:44  
+  def test_one_dimensional_tensors_are_always_averaged()  #:53  
 
 # tests/test_moe.py (82 lines)
   def test_routed_ffn_costs_n_experts_plus_wrapper()  #:15  
