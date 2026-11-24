@@ -74,11 +74,26 @@ def run(
             # per-token loss on diag steps only: one extra forward, amortised over diag_every steps
             with torch.no_grad():
                 lg = model(torch.from_numpy(x))
-            tl = torch.nn.functional.cross_entropy(
-                lg.reshape(-1, lg.shape[-1]), torch.from_numpy(y).reshape(-1), reduction="none"
-            ).reshape(x.shape)
+                tl = torch.nn.functional.cross_entropy(
+                    lg.reshape(-1, lg.shape[-1]),
+                    torch.from_numpy(y).to(device).reshape(-1),
+                    reduction="none",
+                ).reshape(x.shape)
+                # held-out probe: the controller's val signal, 4 fixed batches
+                vp = float(
+                    np.mean(
+                        [
+                            float(
+                                torch.nn.functional.cross_entropy(
+                                    model(bx.to(device)).reshape(-1, lg.shape[-1]), by.to(device).reshape(-1)
+                                )
+                            )
+                            for bx, by in eval_batches[:4]
+                        ]
+                    )
+                )
             row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl)
-            row.update(step=step, loss=out["loss"], gn=diag_grad(model))
+            row.update(step=step, loss=out["loss"], gn=diag_grad(model), vp=vp)
             diag.append(row)
     dt = time.perf_counter() - t0
     out = {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}

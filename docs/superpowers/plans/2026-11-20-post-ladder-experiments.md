@@ -1668,3 +1668,43 @@ the 0.0247 baseline. Gate: the enriched vector must reach clearly below 0.02, ot
 conclusion is that the remaining signal is not in the observable state and the chooser stays a
 kill-oracle. PySR enters only after ridge-LOO names the 5-8 surviving features, and only against a
 measured target (the update-rule precedent, R^2 0.9990 -> the grad+boundary combo).
+
+### T14.10 The online supervisor harness: actions inside the run, staged action space (BUILT 2026-11-24, measurement pending)
+
+The user's gymnasium loop: run on the big batch, save the state, feed the supervisor, let it tune
+params online and keep learning. `bench/controller.py` is that loop's skeleton: a grad+boundary run
+at the measured corner (c=0.1119, a=0.5, s=0.05) that every ctrl_every steps emits the enriched
+state row (T14.9: per-linear flip, group grad/Adam norms, token-loss stats, held-out val probe,
+step_frac, lr), hands it to a policy callable, applies the returned action to the LIVE optimizer
+(`RuleAdamW.rule` rebuilt via `_make_grad`) and the LIVE boundary tuples (`QATLinear.boundary`),
+and logs every (state, action) transition to JSON for offline supervisor training. Actions are
+clipped to the measured box: c in [0, 1.2], a in [0, 1], s in [0.02, 0.5], lr_mult in [0.25, 4].
+
+Trust gate measured before any controller runs: on the 96-row database the ensemble's own std
+predicts its error (pearson 0.186), and gating on the lowest-std quartile cuts LOO MAE from
+0.0136 to 0.0068 -- the low-uncertainty zone is real, so a controller may act only inside it.
+
+Action-space staging (Google's suggestion, accepted because it matches the measured surface):
+first (grad_c, boundary_a, boundary_s) only -- lr stays at the cosine, because the measured lr
+response is weak (lr_half -0.0524, lr2x +0.4098) and the ensemble has never seen mid-range lr.
+Before lr enters the action space, four ~60 s micro traces with smooth lr perturbation
+(`lr08`, `lr12`, `lr_delay` policies are built) widen the trusted manifold; the advisor is then
+refit with those rows before any policy may output lr_mult.
+
+GPU queue after the RHO-1 screen frees the card, in order (none starts unasked):
+1. Re-collect the 18 diag_gym arms with enriched rows, refit, compare LOO MAE to 0.0247 (~24 min).
+2. Controller falsifier: corner vs ramp_c vs ramp_a, 3 seeds x 700 steps micro (~33 min). Gate:
+   a time-varying knob must beat the constant corner by > 0.05 nats paired; a flat c surface
+   predicts ramp_c fails, and if both ramps fail the closed-loop controller has no measured
+   headroom and stays an offline kill-oracle.
+3. lr trust traces: lr08/lr12/lr_delay x 1 seed (~4 min), then advisor refit.
+
+### T14.11 The three-page factorisation (PARKED, priors measured)
+
+The user's "zip alike compression with 3 pages": separate vocabularies for input, mid (the NN's
+working representation) and output. The measured relatives: the tied embedding is 66% of the
+artifact; a rank-96 factorised embedding lost +0.614 nats; the additive codebook embedding was
+dead (trained embedding has no cluster structure); 4-bit embedding codes cost coherence. The
+three-page form is the same factorisation family with a mid page of its own size, so any version
+must first beat the measured fact that the trained embedding does not compress without quality
+loss. Parked unless the artifact-bytes axis reopens with a retrain budget.

@@ -124,7 +124,7 @@ def curve_feats(curve, k):
 
 
 DIAG_NAMES = ["near", "zero", "w_rms", "gamma", "flip", "upd"]
-_SKIP = {"step", "loss", "gn"}
+_SKIP = {"step", "loss", "gn", "n"}
 
 
 def diag_names(row):

@@ -135,6 +135,9 @@ def sample(model, prev=None, band=0.25, opt=None, tok_loss=None):
         row[f"near{i}"] = a
         row[f"zero{i}"] = b
         row[f"gamma{i}"] = c
+    pcodes = None if prev is None else prev[0]
+    for i, code in enumerate(codes):
+        row[f"flip{i}"] = 0.0 if pcodes is None else float(np.count_nonzero(code != pcodes[i]) / code.size)
     if opt is not None:
         row.update(_opt_stats(model, opt))
     if tok_loss is not None:
@@ -176,5 +179,6 @@ def feature_names(model=None):
     names += [f"gamma{i}" for i in range(n_layers)]
     groups = list(_groups(model))
     names += [f"{p}{g}" for g in groups for p in "gmvc"]
-    names += ["t_p90", "t_top10", "t_frac2", "t_posq1", "t_posq4"]
+    names += [f"flip{i}" for i in range(n_layers)]
+    names += ["t_p90", "t_top10", "t_frac2", "t_posq1", "t_posq4", "vp"]
     return names
