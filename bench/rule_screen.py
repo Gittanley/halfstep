@@ -40,6 +40,8 @@ def run(
     device,
     lr_scale=1.0,
     grad_c=None,
+    thresh=0.5,
+    qat_on=True,
     grad_b=None,
     boundary=None,
     diag_every=None,
@@ -49,7 +51,8 @@ def run(
     np.random.seed(seed)
     model = TinyLM(rung.model).to(device)
     # ternary weights, int8 acts: the rule acts on STE gradients. `boundary` swaps only the backward curve
-    apply_qat(model, acts="token", boundary=boundary)
+    if qat_on:
+        apply_qat(model, acts="token", boundary=boundary, thresh=thresh)
     cfg = rung.train
     cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps, "lr": cfg.lr * lr_scale})
     opt = RuleAdamW(
@@ -145,6 +148,18 @@ def main():
     ap.add_argument(
         "--boundary-shape", default="gauss", choices=["gauss", "tri"], help="bump shape: exp or exp-free triangular"
     )
+    ap.add_argument(
+        "--thresh",
+        nargs="+",
+        type=float,
+        default=[0.5],
+        help="dead zone(s) in units of gamma; one run per value, label suffix _t<thresh> (T21.1)",
+    )
+    ap.add_argument(
+        "--no-qat",
+        action="store_true",
+        help="train plain fp32 (no ternary weights, no int8 acts): is the rule about quantisation at all (T21.2)",
+    )
     ap.add_argument("--out", default="logs/rule_screen.json")
     args = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -155,7 +170,19 @@ def main():
     # `--boundary` adds one arm per (rule, amplitude) rather than replacing the plain arm: the controls
     # have to come from the same run to stay paired.
     one_c = len(args.grad_c) == 1
-    arms = [(r + ("" if one_c else f"_c{c:g}"), None, r, None if one_c else c) for r in args.rules for c in args.grad_c]
+    one_t = len(args.thresh) == 1
+    arms = [
+        (
+            r + ("" if one_c else f"_c{c:g}") + ("" if one_t else f"_t{t:g}"),
+            None,
+            r,
+            None if one_c else c,
+            t,
+        )
+        for r in args.rules
+        for c in args.grad_c
+        for t in args.thresh
+    ]
     arms += [
         (
             f"{r}_bnd{a:g}s{s:g}"
@@ -164,13 +191,14 @@ def main():
             (a, s, args.boundary_shape),
             r,
             None if one_c else c,
+            args.thresh[0],
         )
         for s in args.boundary_s
         for a in args.boundary
         for r in args.rules
         for c in args.grad_c
     ]
-    for label, boundary, rule, grad_c in arms:
+    for label, boundary, rule, grad_c, thresh in arms:
         res[label] = [
             run(
                 RUNGS[args.rung],
@@ -182,6 +210,8 @@ def main():
                 dev,
                 boundary=boundary,
                 grad_c=grad_c,
+                thresh=thresh,
+                qat_on=not args.no_qat,
                 grad_b=args.grad_b,
             )
             for s in range(args.seeds)

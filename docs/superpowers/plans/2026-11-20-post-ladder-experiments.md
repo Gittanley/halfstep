@@ -1982,3 +1982,25 @@ Every closed-form idea above is limited by the same three holes: no fourth rung 
 scaling is identifiable), no benchmark axis (so "IQ" is nats on two small corpora), and mostly one
 corpus family per knob. More data, not more algebra, is what unlocks the next tier of laws. The
 cheapest of the three is the benchmark axis (P19.1, one day, no training).
+
+### P21.1-P21.2 results (MEASURED, do not retry)
+
+P21.1 CLOSED NULL. `bench/thresh_law.py`: with the per-row scale re-fitted in closed form, the
+MSE-optimal ternary dead zone is `t* = 0.897 +- 0.058` (corr with the row's zero fraction +0.902), and
+it beats `t = 0.5` by 18.2% reconstruction MSE. On val it is a null: t=0.5 5.4142 | t=0.75 5.4123 |
+t=0.9 5.4151 (`logs/rule_thresh.json`, micro/wt2, 700 steps, 3 seeds). Second MSE-optimal that failed to
+move val, after the closed-form `gamma*`. No further row-statistic dead-zone fits.
+
+P21.2 ANSWERED: NOT a quantisation effect. `aug` in plain fp32 beats Adam by -0.0891 (se 0.0148) with no
+ternary weights and no int8 acts (`logs/rule_fp32.json`), the same size as the ternary result. The
+mechanism is stale second moments, so the claim is a general optimizer one and fp16 is the replication
+that matters.
+
+### The 200-step protocol (user's framing, now named)
+
+Every arm in this repo can be judged from 200 steps: train 200, take the tail-mean of the loss curve,
+and the paired delta against a control predicts the 700-step delta to 0.032 nats (measured across 87
+runs; `bench/trajectory.py`), which is the size of the gates used here. A lab with one card can
+reproduce the whole method with 200-step dumps: fit the update rule on a dump, price a candidate on an
+early curve, and only pay for the horizon that survives. That is a protocol contribution in its own
+right and it needs to be stated as one in the paper (P19.3).

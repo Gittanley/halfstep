@@ -3357,3 +3357,42 @@ This is also the answer to "fit (eta*, c*) = f(N, d, T)": the form carries no N,
 cancels. Anything that changes with scale must enter through the per-layer distribution of
 `x = g / sqrt(v)`, not through a constant that could be refit. There is no closed-form
 scale-transfer law for this rule to find; only a measured gain per rung.
+
+### The ternary dead zone: MSE says 0.9, val says 0.5 (T21.1)
+
+BitNet fixes the switch at `t = 0.5` in `round(w/gamma)`. When the per-row scale is re-fitted in closed
+form (`gamma = sum|w| over nonzeros / count`), the dead zone that minimises RECONSTRUCTION MSE is much
+wider: `bench/thresh_law.py` on the 34 weight matrices of `ck.pt-090000.pt` gives
+
+| statistic | value |
+|---|---:|
+| `t*` mean (sd) | 0.897 (0.058) |
+| `t*` range | 0.76 (emb, pos) to 1.00 (blocks.0/2.proj) |
+| corr(`t*`, zero fraction at 0.5) | +0.902 |
+| corr(`t*`, log-kurtosis) | -0.587 |
+| MSE gain, `t*` vs 0.5 | mean 18.23%, max 26.98% (blocks.0.proj) |
+
+So the derivation holds: heavy-tailed rows with more exact zeros want a wider dead zone, and `t*` is
+predicted from the row's zero fraction. MEASURED on val, micro/wt2 700 steps, 3 seeds
+(`logs/rule_thresh.json`): t=0.5 **5.4142** (634 steps to target) | t=0.75 5.4123 (-0.0019) | t=0.9
+5.4151 (+0.0009). A 18% MSE reduction buys **nothing**. This is the second time a reconstruction-MSE
+optimum failed to move val (the closed-form `gamma*` gave -15% MSE and val 3.7277), so the rule is
+recorded: under QAT the master's reconstruction error is not the objective, and no row-statistic
+dead-zone fit will be tried again.
+
+### `aug` is not a quantisation effect (T21.2)
+
+`aug = (m + c g)/sqrt(v)` beat Adam by 0.075-0.093 nats in the ternary/int8 path at three rungs. The
+obvious reading was that it suits the discrete jump of the ternary grid. MEASURED with no QAT at all
+(plain fp32 weights and activations, micro/wt2, 700 steps, 3 paired seeds, `logs/rule_fp32.json`):
+
+| arm | val | paired vs Adam | steps to target | s/arm |
+|---|---:|---:|---:|---:|
+| adam (fp32) | 5.7670 | - | 626 | 56 |
+| **aug (fp32)** | **5.6780** | **-0.0891 (sd 0.0257, se 0.0148)** | **490** | 59 |
+
+The gain is the same size as in the ternary path (-0.0851) and the same fraction of updates
+(-22%). So the mechanism is not the quantiser: it is that the second moment lags the current gradient,
+and a bounded fraction of the RMS-normalised gradient corrects for that. This moves `aug` from a
+quantisation footnote to a general optimizer claim, and it makes the fp16 replication the test that
+matters (not run: needs autocast plus a grad scaler in the screen).

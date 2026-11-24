@@ -237,3 +237,15 @@ def test_boundary_amplitude_above_one_is_rejected():
     w = torch.randn(8, 8)
     with pytest.raises(ValueError, match="boundary amplitude"):
         ternary_boundary(w, 1.5)
+
+
+def test_a_wider_dead_zone_zeroes_more_of_the_row():
+    """T21.1: `t` is the dead zone in units of gamma, so a larger `t` must zero strictly more."""
+    # row mean |w| = 1, so |w| IS r: 0.4 and 0.7 sit between the two dead zones and 1.9, 1.0 above both
+    w = torch.tensor([[1.9, -1.0, 0.7, -0.4]])
+    tight = ternary_ste(w, 0.5)
+    wide = ternary_ste(w, 0.9)
+    assert int((wide == 0).sum()) > int((tight == 0).sum())
+    # t = 0.5 must still be the exporter's rule, bit for bit
+    codes, gamma = quantize_ternary(w.numpy())
+    assert torch.equal(tight, torch.from_numpy(codes * gamma))
