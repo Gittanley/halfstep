@@ -239,43 +239,53 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (237 lines, 13.1 KB)
+## docs/PLAN.md (383 lines, 26.5 KB)
   The plan: one file, ordered by what it costs to start  #:1
-  How the tiers are ordered  #:14
-  T0 -- no GPU, cheap, do first  #:41
-  T0.1 Finish the docs spine  #:43
-  T0.2 Assemble the paper (P19.3)  #:48
-  T0.3 The checker bench (T13.8)  #:55
-  T0.4 Flip-rate bit allocation vs Fisher (P21.3)  #:61
-  T0.5 Derive before you run (standing)  #:67
-  T1 -- under 20 min of GPU  #:74
-  T1.1 Fit the deployed scales (T11.5, the cheap half)  #:76
-  T1.2 Ternary vs fp16 gradient noise scale (P21.7)  #:82
-  T1.3 147M probe (T13.7a)  #:88
-  T1.4 One-step curvature check on the current artifact  #:93
-  T2 -- 30-90 min of GPU  #:100
-  T2.1 GQA at the reference rung (t12.6-gqa), 49 min  #:102
-  T2.2 Variance term F1 (T8.1), 53.5 min  #:106
-  T2.3 Memorisation A/B (T8.5), 61 min  #:111
-  T2.4 Vocabulary 4096 (T10.3), 1 h build + 1 arm  #:115
-  T2.5 RoPE, one arm (T10.4)  #:119
-  T2.6 Depth-sharing placement (P21.6), 30 min  #:123
-  T2.7 Doc-length filtering, ~1 h  #:127
-  T3 -- 2-3 h of GPU or quota, when it changes what ships  #:133
-  T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact  #:137
-  T3.2 Embedding trained at 4 bits (T10.1) -- 3.1 h  #:145
-  T3.3 `aug` at TinyStories reference (P19.2) -- 3.1 h  #:152
-  T3.4 SwiGLU reference confirmation -- 3.25 h  #:159
-  T3.5 Alpha-transfer F3 (T8.3), 105 min per seed  #:164
-  T4 -- 6 h+ local, or weeks of quota, needs a written gate first  #:170
-  T4.1 Fused CUDA transformer step, decode included  #:172
-  T4.2 Ternary QAT of a real fp16 checkpoint  #:178
-  T4.3 Long native context  #:183
-  T4.4 The dense 147M endpoint (T13.7)  #:187
-  T4.5 Pipelined tensor-core int8 GEMM (T13.6)  #:192
-  T5 -- speculative, blocked, or low value. Do not start these.  #:198
-  Interactions, kept explicit  #:215
-  Standing gates (copy verbatim into any new arm)  #:232
+  Contents  #:14
+  How the tiers are ordered  #:20
+  T0 -- no GPU, cheap, do first  #:47
+  T0.1 Finish the docs spine  #:49
+  T0.2 Assemble the paper (P19.3)  #:54
+  T0.3 The checker bench (T13.8)  #:61
+  T0.4 Flip-rate bit allocation vs Fisher (P21.3)  #:67
+  T0.5 Derive before you run (standing)  #:73
+  T1 -- under 20 min of GPU  #:80
+  T1.1 Fit the deployed scales (T11.5, the cheap half)  #:82
+  T1.2 Ternary vs fp16 gradient noise scale (P21.7)  #:88
+  T1.3 147M probe (T13.7a)  #:94
+  T1.4 One-step curvature check on the current artifact  #:99
+  T2 -- 30-90 min of GPU  #:106
+  T2.1 GQA at the reference rung (t12.6-gqa), 49 min  #:108
+  T2.2 Variance term F1 (T8.1), 53.5 min  #:112
+  T2.3 Memorisation A/B (T8.5), 61 min  #:117
+  T2.4 Vocabulary 4096 (T10.3), 1 h build + 1 arm  #:121
+  T2.5 RoPE, one arm (T10.4)  #:125
+  T2.6 Depth-sharing placement (P21.6), 30 min  #:129
+  T2.7 Doc-length filtering, ~1 h  #:133
+  T3 -- 2-3 h of GPU or quota, when it changes what ships  #:139
+  T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact  #:143
+  T3.2 Embedding trained at 4 bits (T10.1) -- 3.1 h  #:151
+  T3.3 `aug` at TinyStories reference (P19.2) -- 3.1 h  #:158
+  T3.4 SwiGLU reference confirmation -- 3.25 h  #:165
+  T3.5 Alpha-transfer F3 (T8.3), 105 min per seed  #:170
+  T4 -- 6 h+ local, or weeks of quota, needs a written gate first  #:176
+  T4.1 Fused CUDA transformer step, decode included  #:178
+  T4.2 Ternary QAT of a real fp16 checkpoint  #:184
+  T4.3 Long native context  #:189
+  T4.4 The dense 147M endpoint (T13.7)  #:193
+  T4.5 Pipelined tensor-core int8 GEMM (T13.6)  #:198
+  T5 -- speculative, blocked, or low value. Do not start these.  #:204
+  Interactions, kept explicit  #:221
+  Standing gates (copy verbatim into any new arm)  #:238
+  Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:247
+  Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:283
+  A. Settled here, with the measurement that settles it  #:288
+  B. Derivable, needs work, and the work is priced  #:304
+  C. Speculative: may not exist, do not promise  #:317
+  Part IV -- the KV and efficiency axis (wish 3)  #:332
+  What is already measured  #:334
+  Items  #:349
+  The efficiency ledger: every axis, its number, and its bound  #:364
 
 ## docs/GRAVEYARD.md (147 lines, 13.5 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

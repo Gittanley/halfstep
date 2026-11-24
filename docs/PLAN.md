@@ -11,6 +11,12 @@ decision records and are not to be edited again:
 Closed work lives in `docs/GRAVEYARD.md`. Nothing in this file is repeated from there; if an idea
 is not here, the graveyard says why it is dead.
 
+## Contents
+
+Part I (below) is the cost-ordered execution plan, T0 through T5. Part II is the NN axis,
+Part III the math axis split into settled / priced / speculative, Part IV the KV and efficiency
+axis plus a ledger of every axis against its bound.
+
 ## How the tiers are ordered
 
 The ordering rule is the one that actually bites on this box: a GPU arm costs an hour before it
@@ -235,3 +241,143 @@ its naive form. Weeks. Gate: beats the local dp4a path (4.6 T-MAC/s) on a T4 bef
 - Artifact: smallest file within 0.005 nats of the shipped 1.5050.
 - Speed: end-to-end step time on the reference rung, and a faithfulness number in the same answer.
 - Bytes: nats per MiB, computed from a measured pair, never from a closed form alone.
+
+---
+
+# Part II -- the NN axis (wish 1: small networks that supercharge every axis)
+
+The measured record decides what an NN is allowed to be here, so it comes first.
+
+**Where an NN already wins.** `bench/proposer_loop.py` in live mode ran 12 proposals, made 12
+correct kills and 0 keeps, for about 3.4x less GPU than measuring each arm fully. `bench/advisor.py`
+predicts an arm's final nats from its own first 200 steps at leave-one-arm-out MAE 0.0144 (the
+`diag_summary` form), 0.0153 for a seen arm, 0.0188 from its own partial curve only. The 200-step
+tail-mean delta predicts the 700-step delta to 0.032 nats across 105 runs (`bench/trajectory.py`).
+
+**Where an NN loses, and why.** From metadata alone (rung, rule, batch, knobs) a ridge scores 0.4257,
+worse than predicting the mean (0.3987): the metadata carries no law. Predicting a delta from settings
+without a curve scores 0.0501 against a delta sd of 0.0677, which is no signal at all. Raw enriched
+diagnostics (192 numbers) overfit at 0.0246, worse than the 6-feature baseline. A neural chooser loses
+to a two-term closed form (`bench/symbolic_chooser.py`: 0.0133 law vs 0.0169 OLS vs 0.025 net).
+
+**The rule this gives.** An NN earns its place when its input is the arm's own early trajectory; it
+does not when the question is "compare these settings" or "fit this smooth function". Every item below
+respects that.
+
+| id | what | tier | cost | gate |
+|---|---|---|---|---|
+| N1 | **Free training data**: make `diag_every=25` the default in `bench/rule_screen.py`, so every arm ever run adds a full enriched trace instead of being thrown away | T0 | 20 lines | the next arm's JSON carries 96 diag keys; `test_diag` still passes |
+| N2 | **Kill-rule calibration**: measure `early_pred` against the true 700-step delta at K = 100/150/200/300 over the banked runs, and set the KEEP/KILL thresholds from the measured MAE per K | T0 | 30 min CPU | MAE at the chosen K `<= 0.032` nats, otherwise K stays 200 |
+| N3 | **Trajectory model v2**: refit the advisor with per-layer flip/near as separate inputs rather than aggregates, and with flip drift over the first 100 steps | T0 | 1 h CPU | own-curve LOO `<= 0.0114` (a 0.003 gain), else the summary stands |
+| N4 | **Active choice of the next arm**: let the advisor pick the 6 arms with the largest predicted information gain instead of the smallest predicted loss | T1 | 21 min GPU (6 arms x 3 seeds x 65 s) | at least one of the 6 beats the current corner by `>= 0.05` nats; if all 6 land inside 0.03 the surface is explored and this closes |
+| N5 | **Closed-loop controller**: a small policy over (a, c, lr) evaluated every 50 steps, trained on the trajectory database | T2 | 45 min GPU | must beat the static corner at the **small** rung by `>= 0.03`; ramp_a's micro win (-0.0942) did not transfer (-0.0040), so micro cannot settle it |
+| N6 | **Per-tensor, per-step c**: predict the `aug` constant from (flip, near, step_frac) instead of using the measured plateau 0.1119 | T1 | 20 min GPU | beats static c by `>= 0.02` at micro, then repeated at small before it is quoted |
+| N7 | **Damage predictor for bit allocation**: a small net over row statistics predicting measured quantisation damage | T0 | 2 h CPU | `|corr| >= 0.6` against the measured damage table; the same table and gate as T0.4, so the two run together |
+| N8 | **Loss-law surrogate** L(N, D) to answer rung questions without GPU | T5 | 1 h CPU | leave-one-rung-out `<= 0.01` nats; with 6 rungs this is unlikely, and it should be built only if a 7th rung exists |
+| N9 | **Learned document filter** ahead of training | T5 | 1 h | SLM/RHO-1 at equal size was +0.1800; a filter must first beat the plain control by 0.05, and cheap filters have failed twice |
+| N10 | **Speculative drafter** for decode | T5 | needs T4.1 | decode is launch-bound at 9.4 ms/step, so a drafter cannot pay until the loop is fused |
+
+Intertwining: N1 feeds N2, N3, N5 and N6 with free data, so it is first by construction. N7 shares its
+measurement with T0.4 and both close together. N10 is not an NN problem until T4.1 exists.
+
+# Part III -- the math axis (wish 2: settled, needs work, may not exist)
+
+Three classes. The point of the split is that class A is never re-derived, class B has a known route
+and a price, and class C is not promised to anyone.
+
+## A. Settled here, with the measurement that settles it
+
+| claim | form | evidence |
+|---|---|---|
+| the searched update rule | `u = (a + c*x)/sqrt(1 + (x/b)^2)` with `x = g/sqrt(v)`, `a = m/sqrt(v)`; v cancels; `r = u/a` has r(0)=1, r(inf)=c*b=0.4702, peak 1.1050 at x=1.976 | numeric identity against `trainer/steopt.py`; `tests/test_rule_math.py` |
+| the rule's approximation | `aug` (no b) ties the fitted form: 5.3257 vs 5.3279 | `logs/rule_aug.json` |
+| the rule's constant | plateau 0.06-0.25, collapse above 0.3; not derivable from an Adam dump (c* = -0.00003) | `logs/rule_caug.json` |
+| flip rate | `flip = 0.3555 * near^0.826 * (1-tau)^0.671`, LOO MAE 0.0241 | `logs/depth_law.json` |
+| depth invariance of the bump | V_l(s) spans 1.03x across 34 matrices | same |
+| nats to bytes | 1 nat = 0.3428 BPB (0.237621 tok/byte) | `bench/artifact_bpb.py` |
+| byte allocation | Lagrange on measured curves puts the shipped allocation at the corner | `docs/MEASURED.md` |
+| compute law | repetition adds nothing in 1-3 passes; only tokens matter | 2.4241 / 2.1278 / 2.0128 |
+| chunked CE | exact, -21% VRAM, +18.6% step on the int path | `tests/test_chunked_ce.py` |
+| static attention shift | inadmissible: the bound is loose by up to 345 binades | `bench/attn_bound.py` |
+| MSE-optimal scale is worse on loss | four independent instances (gamma*, t*, LS gain, Pythia 1.34x) | `docs/GRAVEYARD.md` section 2 |
+
+## B. Derivable, needs work, and the work is priced
+
+| id | what | route | cost | gate |
+|---|---|---|---|---|
+| M1 | **Why MSE-optimal loses**: loss weights coordinates by H_ii while MSE weights them uniformly, so an MSE-optimal scalar under-weights high-curvature rows | correlate H_ii with w^2 per row on the shipped model, using the existing Fisher code | 40 min CPU | mean per-row corr `>= 0.3`; if it is about 0 the theory is wrong and the four instances stay unexplained |
+| M2 | **Optimal batch from the noise scale**: B* proportional to B_noise (McCandlish et al.); B_noise is measured at both rungs and the batch optimum at b8 | derive B*(D), compare against the measured b4/b8/b16 optimum | 20 min CPU | the predicted optimum lands at 8 +- 1 bucket, else the theory does not explain our own measurement |
+| M3 | **Escape the diagonal bound**: the Fisher ratio drifts 9.8x to 0.33x because it ignores off-diagonal terms; test a block-diagonal (per-row) bound | implement per-row H blocks, compare predicted/measured ratio stability | 2 h CPU | ratio spread narrows to within 2x across masks; only then may it price bytes |
+| M4 | **Flatness at equal loss**: Hutchinson trace of H on the shipped codes against the fp32 masters | extension of `bench/hess_bound.py` | 40 min GPU | relative trace difference outside the estimator spread, reported with its own se |
+| M5 | **Variance/ridge term in the loss law** (F1) | three seeds, paired, prediction against measurement | 53.5 min GPU | keep the term only if it predicts the loop4 miss better than the 2-term law |
+| M6 | **LayerNorm scale invariance, stated formally**: a per-row gain cannot propagate through depth, so a weight-level gain has no depth effect | short proof plus a numeric check on a 2-block model | 30 min CPU | the check reproduces the measured 1.6e6-vs-0.559 falsification |
+| M7 | **KV memory law**: bytes/token `= 2 * L * n_kv * hd * b`, plus the quality cost of lowering b | formula now, measurement in K3 | 10 min | the formula matches the measured allocator difference at two settings |
+| M8 | **Effective step size**: `lr * ||m/sqrt(v)||` explains why `aug` helps without an lr change | compute on the banked dump and compare against the lr-matched control (+0.0020) | 30 min CPU | the effective step of `aug` differs from Adam's by the amount that predicts -0.09 |
+
+## C. Speculative: may not exist, do not promise
+
+- A uP/muP transfer law at 30M. Three rungs, and the ladder alpha does not transfer (predicted +0.0649
+  against +0.0191). A 4th rung is the minimum needed to even ask.
+- A closed form for optimal depth, or for optimal sharing, under ternary QAT. Nothing measured links
+  depth to a coefficient except the flatness of V_l.
+- A convergence guarantee for ternary QAT. What exists is the STE and steady-state analysis in the
+  literature; nothing here tests them.
+- Edge-of-stability or superconvergence prediction of the lr. The lr response is +-0.03 across a 0.8x
+  to 1.2x change, too flat to identify any instability boundary.
+- "Loss = information" as an exact accounting. The bits-per-byte conversion is exact (class A); the
+  claim that a model's loss equals the corpus's mutual information has no measurable form here.
+- KV quantisation below 4 bits. No measurement, and 2-bit KV has a failure mode in the literature
+  that we have not reproduced.
+
+# Part IV -- the KV and efficiency axis (wish 3)
+
+## What is already measured
+
+- The cache is exact: prefill last logit diff 0.00e+00, one cached step 9.54e-07, static cache
+  1.13e-06, greedy text identical.
+- It buys no speed on this box: eager 105 tok/s without cache, 93 with; with a 128-token prompt 95
+  against 99. Forward at T=1 costs 9.366 ms and at T=256 costs 9.137 ms, so the step is launch-bound,
+  not attention-bound.
+- torch cannot capture a decode loop: an in-place cache is skipped as a mutated input, an out-of-place
+  cache builds one graph per size, and `cudagraph_mark_step_begin` re-records at 62 ms/step.
+- KV bytes per token `= 2 * L * n_kv * hd * b`. Reference shape with 8 kv heads at fp16 is 16 KB/token
+  (8 MB at 512 tokens); with `n_kv=2` it is 4 KB/token (2 MB).
+- Depth sharing does not shrink the cache: each depth step needs its own K and V even when the weights
+  are shared.
+- GQA is a parameter lever (-12.5% params, -75 MiB) at +1.5% step time, not a speed lever.
+
+## Items
+
+| id | what | tier | cost | gate |
+|---|---|---|---|---|
+| K1 | **KV ledger** in the serving path: bytes/token and total at n_kv = 8/4/2/1 and b = 16/8/4, from the same code that builds the cache | T0 | 20 min CPU | numbers match the formula and the measured allocator delta |
+| K2 | **Cache speedup curve**: tok/s and ms/step against prompt length 128/256/512, cached and uncached, one process per measurement | T1 | 15 min GPU | reported as a curve; the conclusion is known but the curve is what makes "launch-bound" quotable |
+| K3 | **int8 KV**: per-token absmax on K and V, score nats at 512 context | T2 | 40 min GPU | `<= +0.01` nats paired AND -50% KV bytes |
+| K4 | **4-bit KV** with the same protocol | T3 | 60 min GPU | `<= +0.03` nats; below 4 bits stays class C in Part III until measured |
+| K5 | **KV eviction / sliding window** | T5 | - | worthless at 512 context; only exists past RoPE (T2.5) |
+| K6 | **Fixed-buffer decode loop**, the only real decode lever | T4.1 | part of the fused step | end-to-end decode tok/s, token-identical to eager, faithful step within 1e-5 |
+
+Intertwining: K1 precedes K3/K4, because "-50% bytes" cannot be quoted without a ledger. K3/K4 are the
+cheapest remaining VRAM lever that does not touch training-time quality, which is why they sit above
+the training-side VRAM items. K6 belongs to the fused step and must not be scheduled separately.
+
+## The efficiency ledger: every axis, its number, and its bound
+
+The PySR result is not a one-off; it is one instance of a pattern here -- a measured efficiency gap,
+then a derived or searched rule that closes part of it. So every axis gets a row.
+
+| axis | current measured | the bound it is measured against | efficiency | next lever |
+|---|---|---|---|---|
+| integer GEMM | 4.13 T-MAC/s | 9.66 T-MAC/s (`dp4a` peak) | 42.7% | none cheap; K=512 cannot amortise the epilogue |
+| fp32 matmul | 1.69 TFLOP/s | 1.878 TFLOP/s (cuBLAS) | 90% | none on this card |
+| training step | 1,026 ms reference | no better reference exists | - | fused step (T4.1), 1.23-1.61x |
+| host tax | 9,538 tok/s eager | 11,016 tok/s compiled | 1.155x in hand | compiled is used where it pays |
+| artifact bytes | 7.45 MiB, 0.5159 BPB | ternary block floor 0.1981 B/param | near floor | embedding bits (T3.1/T3.2) |
+| training VRAM | 2,078 MiB | 4,096 MiB available | 51% | checkpointing 952 MiB; Adam8 -164 MiB; chunked CE -422 MiB |
+| decode | 47.7-117 tok/s | launch-bound, not arithmetic-bound | - | K6 only |
+| data | 386M tokens, one pass | 3.0B tokens for the 147M endpoint | 12.9% | quota, not maths |
+| nats | 1.5050 | corpus entropy is the floor | 0.5159 BPB | T3.1 + T3.3 together |
+
+The honest reading: three axes are within 10% of their bound (fp32, artifact bytes, nats per byte given
+the corpus), one is at 42.7% with no cheap route (integer GEMM), and the rest are limited by GPU hours
+rather than by knowledge. That is why the remaining work is quota-shaped, not theory-shaped.
