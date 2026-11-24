@@ -1236,6 +1236,20 @@ that needs the body.
   def fit(rows=20000, iterations=60, seed=0, min_step=20)  #:145  
   def main(argv=None)  #:194  
 
+# bench/ste_engines.py (210 lines)
+  OUT = ...  #:28
+  KNOWN = ...  #:29
+  def load(rows)  #:32  
+  def score(name, pred, y, dt, expr, table)  #:41  
+  def run_operon(Xtr, ytr, Xte, yte, table)  #:48  
+  def run_gplearn(Xtr, ytr, Xte, yte, table)  #:64  
+  def run_pykan(Xtr, ytr, Xte, yte, table)  #:87  
+  def run_pysindy(Xtr, ytr, Xte, yte, table)  #:109  
+  def run_jax_refit(Xall, yall, table)  #:122  
+  def run_exact(Xall, yall, table)  #:160  
+  def jax_opt_steps()  #:174  
+  def main()  #:178  
+
 # bench/step_overlap.py (35 lines)
   def measure(T, reps=5, tries=3)  #:16  
   def main()  #:23  

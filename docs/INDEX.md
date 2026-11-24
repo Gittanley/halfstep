@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (725 lines, 81.5 KB)
+## NOTES.md (729 lines, 83.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3091 lines, 176.1 KB)
+## docs/MEASURED.md (3173 lines, 183.6 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -197,6 +197,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Closed-loop controller falsifier (T14.10)  #:3042
   RHO-1 token masking (SLM)  #:3062
   Enriched diag features: raw width overfits, summaries win (T14.9)  #:3072
+  The update rule is exactly recoverable (replay of `data/ste_dump.npz`)  #:3093
+  Engine comparison on the same dump  #:3125
+  Time-varying boundary amplitude does not transfer to the small rung  #:3158
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

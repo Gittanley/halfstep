@@ -1699,6 +1699,30 @@ GPU queue after the RHO-1 screen frees the card, in order (none starts unasked):
    headroom and stays an offline kill-oracle.
 3. lr trust traces: lr08/lr12/lr_delay x 1 seed (~4 min), then advisor refit.
 
+### T14.10 results (measured)
+
+- Items 1 and 2 done. Controller falsifier at micro: corner 5.2506, ramp_c 5.2084 (-0.0422,
+  se 0.0046, under gate), ramp_a 5.1565 (-0.0942, se 0.0039). Time-varying amplitude won.
+- Horizon test of that win: ramp_a at the SMALL rung (1335 steps, 3 paired seeds, 47 min)
+  measured -0.0040 +- 0.0017 vs the corner (4.8238 vs 4.8198), i.e. 24x smaller and 12x under
+  the 0.05 gate. Schedule SHAPE does not transfer; schedule VALUE does (grad/boundary effects
+  grew with rung at wt2 reference). Closed: no controller is built on a micro-only effect.
+- lr traces done (1 seed): lr08 5.2784, lr12 5.2586, lr_delay 5.2688 vs corner 5.2506, all
+  inside +-0.03. lr stays out of the action space.
+
+### T14.12 Recovering the update rule exactly (DONE, CPU only)
+
+The dump behind the PySR fit (`data/ste_dump.npz`) stores pre-step moments, `step`, and the
+measured `dw`. Replaying AdamW one step forward (moment update, bias correction at t = step+1,
+decoupled wd) reproduces all 921,600 rows at **R2 1.000000** (`bench/ste_engines.py
+--skip operon gplearn pykan pysindy`). So the optimiser step is a known rule, and every
+symbolic form is a compression of it: PySR's 3-parameter form keeps 96.4% of the variance on
+ternary rows and its b*g term is load-bearing (0.738 without). Engine comparison on the same
+split: exact 1.000000 | jax refit of the PySR form + wd 0.9667 | pyoperon 0.1577 | gplearn
+0.1576 | pysindy 0.1278 | pykan collapsed. feyn has no distribution here; AI-Feynman needs a
+FORTRAN toolchain. The remaining symbolic-search target is therefore not discovery but a rule
+that TRAINS better, judged by val on an arm with the replay as the exact reference.
+
 ### T14.11 The three-page factorisation (PARKED, priors measured)
 
 The user's "zip alike compression with 3 pages": separate vocabularies for input, mid (the NN's

@@ -3089,3 +3089,85 @@ t_p90, t_frac2, flip drift):
 
 ctrl-curve summary 0.0273 ~ no-diag 0.0251: the gain needs the arm's own early diag trace.
 `design`/`control_feats` zero-pad mixed legacy(12)/enriched(192) rows into one matrix.
+
+## The update rule is exactly recoverable (replay of `data/ste_dump.npz`)
+
+`bench/ste_dump.py` writes 200 steps of a real ternary run (micro rung, WikiText-2, AdamW
+betas (0.9, 0.95), wd 0.1, clip 1.0): per sampled element `g` (post-clip), `w`, and the
+moments `m`, `v` BEFORE the step, plus `code`, `step`, `lr`, and `dw` measured as
+`w_after - w_before`. 921,600 rows over 36 tensors, 44 s to dump.
+
+Rolling the stored state forward through AdamW's own arithmetic reproduces every row:
+
+    m1 = 0.9*m + 0.1*g              v1 = 0.95*v + 0.05*g^2
+    pred = -(0.1*w + (m1/(1-0.9^t)) / (sqrt(v1/(1-0.95^t)) + 1e-8)),   t = step + 1
+
+| test | R2 |
+|---|---:|
+| exact replay, all 921,600 rows | **1.000000** |
+| ... ternary rows only | 1.000000 |
+| ... plain (code 99) rows only | 1.000000 |
+
+Mean |residual| is 3.96e-04 at step 0, 2.15e-04 at step 1, 6e-06 by step 50: float32 storage
+rounding, nothing else. `python -m bench.ste_engines --skip operon gplearn pykan pysindy`
+reproduces it.
+
+Two wrong turns, both recorded because each cost a round:
+
+- Using the stored `m`, `v` directly as the bias-corrected moments scores only R2 0.777.
+  The dump stores pre-step state, so the moment update has to be replayed before any
+  comparison; the residual at step 0 is then the whole signal (|y| ~ 1, pred ~ 0).
+- The PySR form's constants are already at its optimum. A jax gradient refit on all 921,600
+  rows moved (0.9027, 0.1119, 4.2017) to (0.9052, 0.1228, 4.2021) and left R2 at 0.9339.
+  Adding the true decay term `-0.1*w` lifts the full dump to 0.9673 (it fixes the plain rows,
+  which have no gradient term) but ternary rows stay at 0.9642.
+
+### Engine comparison on the same dump
+
+20,000 train / 20,000 test rows, target `dw/lr`, features `g, w, m, v`; library engines get a
+standardised target. `bench/ste_engines.py`, `logs/ste_engines.json`.
+
+| engine | budget | test R2 | sec |
+|---|---|---:|---:|
+| exact AdamW replay | closed form | **1.000000** | 0.0 |
+| jax refit of PySR form + wd term | 300 GD steps, all rows | 0.9667 | 12 |
+| PySR form as discovered (3 params) | - | 0.9339 | - |
+| pyoperon GP (+sqrt, pop 1000 gen 800) | 22 s | 0.1577 | 22 |
+| gplearn GP (+protected sqrt, pop 1000 gen 20) | 27 s | 0.1576 | 27 |
+| pysindy poly2 STLSQ | - | 0.1278 | 0.0 |
+| pykan 3-5-1 + auto_symbolic | 30 LBFGS steps, 4k rows | 0.0000 (constant) | 708 |
+
+pykan collapsed to a constant on the raw target; with a standardised target its own test loss
+was 0.554 (R2 ~ 0.45) but that run was stopped, so it is not a completed measurement. The GP
+engines saturate near 0.16 at any budget: they cannot express `m / sqrt(v)` from four
+variables, while PySR's operator set and simplification found it. feyn/QLattice has no
+distribution for this platform (`pip install feyn` -> no matching distribution) and
+AI-Feynman needs a FORTRAN toolchain, so neither was measured.
+
+Consequences:
+
+1. The optimiser step is not an unknown. It is exactly reproducible from measured data, and
+   every fitted form is a compression of a known rule, not a discovery. The user's "the
+   project is predictable math" holds for this layer.
+2. The PySR form is a 3-parameter 96.4%-variance compression on ternary rows. Its `b*g` term
+   (0.12) is load-bearing: dropping it costs 0.22 R2 (0.964 -> 0.738). It stands in for the
+   bias correction a step-free form cannot express.
+3. What symbolic search can still buy is a rule that trains BETTER than AdamW, judged by
+   validation loss on a real arm, with this replay as the exact reference to diff against.
+
+## Time-varying boundary amplitude does not transfer to the small rung
+
+`bench/controller.py --policies corner ramp_a --rung small --steps 1335 --seeds 3`
+(3 epochs WikiText-2, ~8.2M tokens per arm, 7.8 min per seed, `logs/ctrl_ramp_small.json`):
+
+| policy | seed 0 | seed 1 | seed 2 | mean |
+|---|---:|---:|---:|---:|
+| corner (c=0.1119, a=0.5, s=0.05 static) | 4.8256 | 4.8168 | 4.8291 | 4.8238 |
+| ramp_a (a: 1.0 -> 0.5 linear) | 4.8197 | 4.8161 | 4.8237 | 4.8198 |
+
+Paired delta **-0.0040 +- 0.0017** (2.4 sigma, 12x under the 0.05 gate). At the micro rung the
+same policy measured -0.0942 +- 0.0039, so the effect shrinks by 24x when the rung grows: the
+micro-rung win was a property of a starved 2.1M-token run, not of the schedule shape. Closed;
+the closed-loop controller keeps its static corner until an effect survives a horizon test.
+Note the contrast with the gradient-side effects, which GREW with rung (wt2 reference: grad
+-0.1035, boundary -0.1607). A schedule SHAPE is a different thing from a schedule VALUE.
