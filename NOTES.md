@@ -759,3 +759,8 @@ bench/windows.py: kept arms' gap is 86% formed in the first seventh of the run (
 bench/windows.py: 2 seeds reproduce the 3-seed keep/kill call 100% on 25 arms; 1 seed is wrong 6.7% of the time on arms within one gate. Two-seed screens from now on.
 Repeatability floor 0.008 nats (aug c=0.1119 measured twice): no claim below that is real.
 Lesson: standardising the intercept column (sd 0, scaled by 1e-12) inflated the MAE 2.4x; always keep the intercept unscaled in a ridge fit.
+
+bench/control_cache.py -- 44,505 banked control seed-steps = 63.6 arm-equivalents; default micro control trained 8 times, spread 0.0092 sd 0.0027 -- reuse it.
+bench/control_cache.py -- determinism ON: two 60-step runs bit-identical; OFF: vals 0.0057 apart, curve max diff 0.1896 -- noise is reduction scheduling.
+bench/control_cache.py -- determinism shifts the level (+0.0115 at 200 steps micro), so `deterministic` is in the cache key and absolute vals never cross the flag.
+bench/rule_screen.py -- cache: 4 seed-runs 28 s -> 6 s, identical vals; --fresh / --cache "" / --no-deterministic.

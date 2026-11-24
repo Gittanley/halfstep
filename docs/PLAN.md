@@ -494,6 +494,32 @@ separate processes gave paired deltas -0.0851 and -0.0930. No claim smaller than
 | M7 | **Interaction registry**: any two levers proposed for shipping need a measured joint arm first | combo x emb4 and aug x combo are assumed multiplicative on 90-93% additivity found on other pairs | 0 (rule) | no exceptions; an unmeasured joint is not shipped |
 | M8 | **Falsifier-first**: no arm launches without the number that would kill it written down | already true in practice, never stated as a rule | 0 | a run without a gate is not a run |
 
+### M9 -- control reuse, adopted (`bench/control_cache.py`)
+
+A screen pays for its control every time. Measured cost of that habit: **44,505 banked control
+seed-steps = 63.6 arm-equivalents of 700 steps**. The same micro control config was trained **8
+separate times** with means 5.4050 / 5.4073 / 5.4076 / 5.4098 / 5.4106 / 5.4108 / 5.4112 / 5.4142
+-- **spread 0.0092 nats, sd 0.0027**. The screens chase 0.02-0.05 nats, so that spread was paid
+twice: once in GPU time, once in decision noise.
+
+Adopted, with the number that made it safe:
+
+| knob | result |
+|---|---|
+| determinism off, two identical 60-step runs | val 6.816665 vs 6.822371 (0.0057 apart), curve max diff 0.1896, mean 0.0075 |
+| determinism on, same two runs | val 6.834272 both, **curves bit-identical** |
+| determinism on vs off, 200-step 2-seed micro | 6.0800 vs 6.0685 (**+0.0115 systematic**) |
+| cached vs fresh control, determinism on, 4 seed-runs | identical vals, wall clock 28 s -> **6 s** |
+
+Rules that follow:
+
+- `bench/rule_screen.py` now enables determinism by default (`--no-deterministic` opts out) and caches
+  every seed-run by signature in `logs/controls.json` (`--fresh` recomputes, `--cache ""` disables).
+- `deterministic` is IN the signature: a det-on row can never be reused by a det-off run. Absolute vals
+  are not comparable across the flag; paired deltas inside one run share it and are unaffected.
+- The cache does not average out start-up variation, it removes the source (reduction order). A cached
+  control is exact, not an estimate of one.
+
 ## What the harness still cannot do
 
 - It cannot price an arm in nats/MB without a measured mask: the diagonal Fisher bound ranks but does

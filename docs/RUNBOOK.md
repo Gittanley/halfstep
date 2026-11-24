@@ -15,6 +15,7 @@ The state of knowledge lives in four files, in this order:
 ```
 python -m tools.jobs doctor            # GPU, free VRAM, GPU lock, data files, git state
 python -m tools.jobs next              # the order to spend GPU time in, with the command for each
+python -m bench.control_cache report   # what control training is already paid for, and its spread
 python -m tools.jobs list              # every pending job, its cost in minutes, its gate
 python -m tools.jobs run <job> --dry   # 20 steps, 2 seeds: does the command run at all (about 1 min)
 python -m tools.jobs run <job> --yes   # pay the quoted minutes and write docs/RUNLOG.md
@@ -123,6 +124,7 @@ changed, run `python -m tools.kaggle_drive upload` once, which takes about 20 mi
 | symptom | cause | action |
 |---|---|---|
 | `another GPU job holds .gpu.lock` | a real job is running | wait, or `nvidia-smi` to confirm and let it finish |
+| a screen says `reused N of M seed-runs` | that is the cache in `logs/controls.json` working; force a re-train with `--fresh` (screens run with determinism on, so a reused row is exact) |
 | `doctor` says a data file is MISSING | it was never built | see `trainer/data.py` and the plan; do not retrain into a missing corpus |
 | CUDA out of memory | batch too large for 4 GB | add `--act-ckpt`, keep batch 8; batch 32 needs checkpointing |
 | loss becomes NaN | GPU overclock, not the code | reset clocks, resume from the previous checkpoint (a checkpoint written after the NaN is worthless) |

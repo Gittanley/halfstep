@@ -3466,3 +3466,36 @@ seeds screen, three near the gate.
 **Harness defects this measurement found in its own analysis code**: standardising the intercept
 column (sd 0, amplified by 1e-12) raised the three-window MAE from 0.0280 to 0.0679 -- a 2.4x error in
 the first number produced, caught only by comparing against the persistence baseline.
+
+
+## Reusing the control: what reproducibility actually costs (methodology)
+
+The complaint that started this: every screen trains its own reference arm, so the same control is
+bought repeatedly. Measured with `python -m bench.control_cache report`:
+
+- Banked control training: **44,505 seed-steps = 63.6 arm-equivalents of 700 steps**.
+- The default micro control (adam, 700 steps, wt2, qat, thresh 0.5, lr_scale 1.0) was trained **8
+  separate times**: 5.4050, 5.4073, 5.4076, 5.4098, 5.4106, 5.4108, 5.4112, 5.4142. Spread
+  **0.0092 nats, sd 0.0027**. Effects the screens chase are 0.02-0.05 nats.
+
+Reproducibility probe (`python -m bench.control_cache probe --steps 60`, micro, same seed):
+
+| runs | val | curve |
+|---|---|---|
+| determinism on, twice | 6.834272, 6.834272 | bit-identical (sha256 equal) |
+| determinism off, twice | 6.816665, 6.822371 | max diff 0.1896, mean 0.0075, last step 0.0077 |
+
+So the run-to-run variation is reduction scheduling, it lives in both the training curve and the
+held-out forward, and determinism removes it rather than averaging it.
+
+Cost of that choice: determinism shifts the absolute level. Micro, 200 steps, 2 seeds: det on
+**6.0800** vs det off **6.0685** (+0.0115); at 60 steps the shift is +0.012..+0.018. Consequence,
+now encoded in the cache signature: `deterministic` is a cache key, absolute vals are never compared
+across the flag, and paired deltas inside one run are unaffected because both arms share it.
+
+Cache in use (`bench/rule_screen.py`, `logs/controls.json`): a 40-step 2-arm 2-seed screen went from
+**28 s to 6 s** on the second run, with identical vals, and the arm that was already measured is not
+re-bought. `--fresh` recomputes, `--cache ""` disables, `--no-deterministic` opts out of the
+guarantee. Tests: `tests/test_control_cache.py` (a missing knob raises instead of silently missing
+the cache, every knob moves the key, put/load round trip, report separates the default config from
+lr and fp32 files).

@@ -15,7 +15,9 @@ import time
 import numpy as np
 import torch
 
+from bench import control_cache
 from bench.qat_screen import paired
+from trainer import determinism
 from trainer.configs import LADDER
 from trainer.data import Shards
 from trainer.diag import grad_norm as diag_grad
@@ -112,6 +114,72 @@ def steps_to(curve, target):
     return int(hit[0]) if len(hit) else len(curve)
 
 
+def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
+    """Train every seed of one arm, or reuse it. Reuse is exact only because main() enables determinism."""
+    rows, reused = [], 0
+    for s in range(args.seeds):
+        sig = control_cache.signature(
+            rung=args.rung,
+            train=args.train,
+            steps=args.steps,
+            seed=s,
+            rule=rule,
+            qat_on=not args.no_qat,
+            thresh=thresh,
+            lr_scale=args.lr_scale,
+            grad_c=grad_c,
+            grad_b=args.grad_b,
+            boundary=boundary,
+            diag_every=None,
+            band=0.25,
+            deterministic=args.deterministic,
+        )
+        if sig in cache:
+            rows.append(cache[sig])
+            reused += 1
+            continue
+        row = run(
+            RUNGS[args.rung],
+            s,
+            args.steps,
+            rule,
+            args.train,
+            eval_batches,
+            dev,
+            boundary=boundary,
+            grad_c=grad_c,
+            thresh=thresh,
+            qat_on=not args.no_qat,
+            grad_b=args.grad_b,
+        )
+        if args.cache:
+            control_cache.put(cache, sig, row, args.cache)
+        rows.append(row)
+    return rows, reused
+
+
+def _summary(res, args):
+    """Steps-to-target against the control's own final loss, the paired deltas, and the JSON write."""
+    base = res.get("adam", [])
+    # without the control arm there is nothing to compare to: use the first arm's own final loss, so
+    # steps-to-target still means "steps to the level this run ends at" rather than 0 for every arm
+    ref = base or res[next(iter(res))]
+    target = float(np.mean([np.mean(r["curve"][-50:]) for r in ref]))
+    print("control final train loss %.4f" % target)
+    for rule, runs in res.items():
+        st = [steps_to(r["curve"], target) for r in runs]
+        line = "%-13s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
+        if base and rule != "adam":
+            d, sd, se = paired([r["val"] for r in base], [r["val"] for r in runs])
+            line += " | paired vs adam: mean %+.4f sd %.4f se %.4f" % (d.mean(), sd, se)
+        print(line)
+    pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(args.out).write_text(
+        json.dumps({"rung": args.rung, "steps": args.steps, "target": target, "runs": res}, indent=1), encoding="utf-8"
+    )
+    print("wrote %s" % args.out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
@@ -161,7 +229,22 @@ def main():
         help="train plain fp32 (no ternary weights, no int8 acts): is the rule about quantisation at all (T21.2)",
     )
     ap.add_argument("--out", default="logs/rule_screen.json")
+    ap.add_argument(
+        "--cache",
+        default="logs/controls.json",
+        help="reuse already-trained seed-runs by signature; empty string disables (bench/control_cache.py)",
+    )
+    ap.add_argument("--fresh", action="store_true", help="recompute every seed-run instead of reading the cache")
+    ap.add_argument(
+        "--no-deterministic",
+        dest="deterministic",
+        action="store_false",
+        help="allow non-reproducible reductions: two identical runs then differ by up to 0.19 nats mid-run",
+    )
     args = ap.parse_args()
+    if args.deterministic:
+        # a cached control equals a fresh one only if the run is reproducible
+        print(determinism.enable())
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     rung = RUNGS[args.rung]
     eval_batches = heldout_batches(args.val, 32, rung.train.batch_size, rung.model.ctx)
@@ -198,28 +281,16 @@ def main():
         for r in args.rules
         for c in args.grad_c
     ]
+    cache = control_cache.load(args.cache) if args.cache and not args.fresh else {}
+    reused = 0
     for label, boundary, rule, grad_c, thresh in arms:
-        res[label] = [
-            run(
-                RUNGS[args.rung],
-                s,
-                args.steps,
-                rule,
-                args.train,
-                eval_batches,
-                dev,
-                boundary=boundary,
-                grad_c=grad_c,
-                thresh=thresh,
-                qat_on=not args.no_qat,
-                grad_b=args.grad_b,
-            )
-            for s in range(args.seeds)
-        ]
-        vals = [r["val"] for r in res[label]]
+        rows, r = _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)
+        res[label] = rows
+        reused += r
+        vals = [row["val"] for row in rows]
         print(
             "%-13s val %.4f (mean of %d) %.0f s/arm"
-            % (label, np.mean(vals), len(vals), np.mean([r["sec"] for r in res[label]]))
+            % (label, np.mean(vals), len(vals), np.mean([row["sec"] for row in rows]))
         )
 
     # write the runs before the summary: a crash in the summary (a label collision did that once)
@@ -229,24 +300,10 @@ def main():
         json.dumps({"rung": args.rung, "steps": args.steps, "runs": res}, indent=1), encoding="utf-8"
     )
 
-    base = res.get("adam", [])
-    # without the control arm there is nothing to compare to: use the first arm's own final loss, so
-    # steps-to-target still means "steps to the level this run ends at" rather than 0 for every arm
-    ref = base or res[next(iter(res))]
-    target = float(np.mean([np.mean(r["curve"][-50:]) for r in ref]))
-    print("control final train loss %.4f" % target)
-    for rule, runs in res.items():
-        st = [steps_to(r["curve"], target) for r in runs]
-        line = "%-13s steps-to-target %s mean %.0f" % (rule, st, np.mean(st))
-        if base and rule != "adam":
-            d, sd, se = paired([r["val"] for r in base], [r["val"] for r in runs])
-            line += " | paired vs adam: mean %+.4f sd %.4f se %.4f" % (d.mean(), sd, se)
-        print(line)
-    pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    pathlib.Path(args.out).write_text(
-        json.dumps({"rung": args.rung, "steps": args.steps, "target": target, "runs": res}, indent=1), encoding="utf-8"
-    )
-    print("wrote %s" % args.out)
+    if reused:
+        print("reused %d of %d seed-runs from %s" % (reused, sum(len(v) for v in res.values()), args.cache))
+
+    _summary(res, args)
 
 
 if __name__ == "__main__":

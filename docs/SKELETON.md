@@ -683,6 +683,16 @@ that needs the body.
   def measure(model, enc, params)  #:36  
   def main(ckpt="ck2.pt")  #:79  
 
+# bench/control_cache.py (152 lines)
+  KEY_FIELDS = ...  #:28
+  def signature(**kw)  #:46  
+  def load(path="logs/controls.json")  #:54  
+  def put(cache, sig, row, path="logs/controls.json")  #:61  
+  SAME_CONFIG = ...  #:73
+  def report(paths=("logs/rule_*.json",))  #:85  
+  def probe(steps=60, det=True, seed=0, out=None)  #:115  
+  def main(argv=None)  #:136  
+
 # bench/controller.py (213 lines)
   BOX = ...  #:31
   def _clip_action(action)  #:34  
@@ -1240,12 +1250,14 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (253 lines)
-  RUNGS = ...  #:29
-  RULES = ...  #:30
-  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:33  
-  def steps_to(curve, target)  #:108  
-  def main()  #:115  
+# bench/rule_screen.py (310 lines)
+  RUNGS = ...  #:31
+  RULES = ...  #:32
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:35  
+  def steps_to(curve, target)  #:110  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:117  
+  def _summary(res, args)  #:161  
+  def main()  #:183  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1542,6 +1554,13 @@ that needs the body.
   def test_regime_shares_match_the_recorded_transfer_argument()  #:36  
   def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
   def test_every_rung_carries_its_trust_statement()  #:50  
+
+# tests/test_control_cache.py (70 lines)
+  BASE = ...  #:9
+  def test_a_missing_knob_is_an_error_not_a_silent_extra_cache_hit()  #:27  
+  def test_every_knob_changes_the_key()  #:34  
+  def test_put_then_load_returns_the_row(tmp_path)  #:53  
+  def test_report_separates_the_default_config_from_lr_and_fp32_files(tmp_path, capsys)  #:63  
 
 # tests/test_controller.py (45 lines)
   def _rig()  #:10  
