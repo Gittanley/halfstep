@@ -2004,3 +2004,29 @@ runs; `bench/trajectory.py`), which is the size of the gates used here. A lab wi
 reproduce the whole method with 200-step dumps: fit the update rule on a dump, price a candidate on an
 early curve, and only pay for the horizon that survives. That is a protocol contribution in its own
 right and it needs to be stated as one in the paper (P19.3).
+
+### P21.5 results: post-hoc ternary of a real fp16 checkpoint (MEASURED, do not retry)
+
+Harness: `bench/hfmodel.py` (dependency-light GPT-NeoX, validated against
+`GPTNeoXForCausalLM` at 3.683138 vs 3.683132 nats/token), `bench/pythia_ppl.py` (full
+WikiText-2 test, 286,720 tokens, 62 s/arm), `bench/pythia_damage.py` (per-module and
+per-layer attribution), `bench/pythia_obs.py` (best-possible-solver bound).
+
+Ladder, Pythia-160M: fp32 26.759 | int8 per-row 26.906 | int4 91.139 | ternary absmean
+142,036.8 | ternary-ls 322,919.3 | ternary-gain 34,145.9 | ternary-g134 35,525.5 |
+l0 int8 23,501.9 | l0-l1 int8 22,285.5 | l0-l2 int8 9,846.7.
+
+Attribution (16,384-token slice, fp32 slice base 26.657): attn.dense 46.19 | qkv 2,976.8 |
+dense_h_to_4h 540.9 | dense_4h_to_h 6,538.5. Layer 0 alone 690.1; every later layer alone
+1.3-3.1x. Cumulative is super-multiplicative up to 673,383.
+
+Solver bound: OBS greedy error feedback on the exact calibration Hessian gains 1.04-1.16x
+output error on layer 0's three largest modules -> PPL ceiling ~1.3x against a 5,300x
+collapse. Output error is flat across modules (0.4788-0.5647) while damage spans 1.7x-245x,
+so weight rounding cannot rank damage; role + depth position do.
+
+CLOSED: post-hoc ternary of a real fp16 model, by any solver (OBS/GPTQ, MSE-optimal scale,
+gamma polish). Fifth instance of "MSE-optimal scale is worse on loss". The only remaining
+routes are (a) QAT conversion during training, priced at 4 h (`bench/pythia_qat.py`, dry run
+14.6 s/step on this card because fp32 masters + Adam state + per-step ternary copies thrash
+the 4 GB card), or (b) keep 8 bits, which costs 0.55% PPL. Route (b) is the one to default.
