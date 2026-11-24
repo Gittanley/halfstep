@@ -1640,3 +1640,31 @@ Candidate pushes left, in value order (none starts unasked):
    the transfer result (`logs/rule_ts_small.json`) justifies it.
 2. ship-combo + rules (13,902,848 params, ~5.81 MiB projected) at global batch 8.
 3. T13.7a 147M probe (~9 min quota) to sanity-check the T4 fit before any large arm.
+
+### T14.9 The gymnasium observation vector: enrich the diag row, then re-measure the chooser (BUILT 2026-11-24, measurement pending)
+
+The user's direction: "loss = information. Just expose more info to the NN, and improve training in
+gymnasium." The measured precedent is that mechanism state carries signal where setting labels carry
+none (diag-only LOO 0.0247 vs curve-only 0.0353 at K=100, T14.8's advisor). So the observation vector
+grows from 6 scalars to 79 (at micro):
+
+- per-QATLinear code stats: near-threshold fraction, zero fraction, gamma (16 linears at micro,
+  32 at reference) -- the boundary mechanism is per-tensor and the old aggregate washed it out;
+- per-group gradient/optimizer state for each block plus one "core" group (emb/pos/lnf):
+  grad norm, ||m||, ||v||, and cos(g, m) -- the cheap proxy for the gradient noise scale that
+  previously cost a 2x forward (`bench/gns.py`);
+- token-loss distribution on diag steps only (one extra forward, ~1% amortised at diag_every 25):
+  p90, top-decile share of total loss, fraction above 2x mean, mean loss in the first vs last
+  quarter of positions. This is the "loss = information" feature set.
+
+Code: `trainer/diag.py` (`_groups`, `_opt_stats`, `_tok_stats`, `sample(..., opt=, tok_loss=)`,
+`feature_names(model)`), `bench/rule_screen.py` (per-token CE on diag steps), `bench/advisor.py`
+(`diag_feats` derives names from the row, so legacy 6-key rows and enriched rows both fit but must
+never mix in one matrix). 6 tests in `tests/test_diag.py`, 23 related tests pass, commit `a644358`.
+
+Measurement that decides it (GPU, after the RHO-1 screen frees the card): re-collect the 18
+`diag_gym` arms with enriched rows (~24 min), refit the advisor, compare diag-only LOO MAE against
+the 0.0247 baseline. Gate: the enriched vector must reach clearly below 0.02, otherwise the
+conclusion is that the remaining signal is not in the observable state and the chooser stays a
+kill-oracle. PySR enters only after ridge-LOO names the 5-8 surviving features, and only against a
+measured target (the update-rule precedent, R^2 0.9990 -> the grad+boundary combo).
