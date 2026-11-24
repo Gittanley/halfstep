@@ -1732,3 +1732,31 @@ dead (trained embedding has no cluster structure); 4-bit embedding codes cost co
 three-page form is the same factorisation family with a mid page of its own size, so any version
 must first beat the measured fact that the trained embedding does not compress without quality
 loss. Parked unless the artifact-bytes axis reopens with a retrain budget.
+
+### T18.1-T18.3 Math round on the two suggested laws (MEASURED, CPU only)
+
+Suggestion 1 was "fit (eta*, c*) = f(N_params, d_model, T) with PySR to eliminate retuning", and
+suggestion 2 was "fit a layer-depth threshold law s(l)".
+
+T18.1 `bench/depth_law.py`: the boundary multiplier's per-layer variance
+`V_l(s) = mean((2g-1)^2)`, with `g = exp(-((|w|/gamma - 0.5)/s)^2)`, spans only 1.03x across all 34
+weight matrices of `ck.pt-090000.pt` at s = 0.25 (0.659-0.704). Equalising it returns a_l in
+0.496-0.497. Verdict: a depth-dependent width or amplitude has no layer signal to correct; the idea
+is closed by derivation. Band mass varies more (1.454x) but the width reaching a fixed mass moves by
+at most one grid step.
+
+T18.2 flip-rate law on `logs/diag_gym.json`: `flip = 0.3555 * near^0.826 * (1-tau)^0.671`,
+in-sample MAE 0.02095, corr 0.727, leave-one-run-out 0.02411, permuted control corr 0.006. Sublinear
+in band mass, front-loaded in time -- the measured shape of the ramp_a win.
+
+T18.3 `bench/rule_math.py`: with `x = g/sqrt(v)`, `a = m/sqrt(v)`, the searched rule is
+`u = (a + c x)/sqrt(1 + (x/b)^2)` and `v` cancels. `r(0) = 1`, `r(inf) = c b = 0.4702`,
+`x* = 2 a c b^2/(a^2 - c^2 b^2) = 5.0723`, peak `r = 1.105` at `x = 1.98`. The rule is Adam with a
+soft trust region on coordinates above ~5x their RMS gradient. Verdict on suggestion 1: the form
+contains no N, d or T and v cancels, so there is no closed-form scale-transfer law to fit; only a
+gain per rung can be measured.
+
+Still open from these two: the gain of the searched rule at rungs above micro (2 arms x 3 seeds at
+wt2 small is running), and a rung-dependence fit for the boundary/gradient gains, which has three
+points today (micro -0.0923, wt2 reference -0.1035, TinyStories small -0.0425) and is therefore not
+identifiable.

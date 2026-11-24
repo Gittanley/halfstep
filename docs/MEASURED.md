@@ -3235,3 +3235,74 @@ already captures that, so the enriched-diag MLP (own-curve 0.0144) was not addin
 about the endpoint - its value, if any, is in the settings a law cannot see. Caveat: the target
 is the run's own train tail, not held-out val, so the absolute level is biased (the earlier
 -0.20 nat offset); only deltas and rankings are usable.
+
+## The boundary bump is depth-invariant (T18.1)
+
+`bench/depth_law.py`, run against `ck.pt-090000.pt` (34 two-dimensional weight matrices).
+`ternary_boundary` scales the backward pass by `k = 1 + a(2g - 1)` with `g = exp(-((r - 0.5)/s)^2)`
+and `r = |w| / gamma` per row, so the strength a layer can feel is the variance of that multiplier
+over its own weights: `V_l(s) = mean((2g - 1)^2)`. Computed exactly, no training:
+
+| bump width s | V_l range over 34 matrices | spread (max/min) |
+|---|---|---|
+| 0.05 | 0.881 - 0.940 | 1.07x |
+| 0.10 | 0.815 - 0.879 | 1.08x |
+| **0.25** | **0.659 - 0.704** | **1.03x** |
+| 0.50 | 0.571 - 0.653 | 1.14x |
+
+Equalising the per-layer amplitude - `a_l = a0 * sqrt(Vbar / V_l)` - therefore returns `a_l` in
+0.496-0.497 for a0 = 0.5, a spread of 1.03x. One global amplitude is already equalised across depth.
+
+This closes "fit a depth-dependent boundary width s(l)" by derivation rather than by an arm: the
+geometry `r = |w| / gamma` is scale-free per row and every matrix was trained by the same quantiser,
+so there is no layer signal for s(l) to correct. Band MASS varies more (near(s=0.25) spread 1.454x),
+but the width that reaches a fixed mass moves by at most one grid step (0.15-0.25 for a 0.25 target),
+so a per-layer width would be within noise of the global one.
+
+## The flip-rate law (T18.2)
+
+Same file, on `logs/diag_gym.json` (18 runs, 28 diag rows each, 16 layers, 8,064 rows). Form
+`flip_l ~ A * near_l^p * (1 - tau)^q`, fitted pooled over layers and runs:
+
+    flip = 0.3555 * near^0.826 * (1 - tau)^0.671
+
+| quantity | value |
+|---|---:|
+| in-sample MAE | 0.02095 |
+| correlation | 0.727 |
+| leave-one-RUN-out MAE | 0.02411 |
+| control, flip permuted: MAE / corr | 0.04080 / 0.006 |
+| observed flip mean / max | 0.06663 / 0.24004 |
+
+The flip rate is sublinear in band mass (0.83, not 1.0) and decays in time as (1 - tau)^0.67, i.e.
+flips are front-loaded. That is the same shape the closed-loop arm measured independently:
+a boundary amplitude that is hard early and soft late beat the best static setting by 0.0942 nats
+at micro (`bench/controller.py`, ramp_a), while the static optimum was flat in c.
+
+## The searched rule, in closed form (T18.3)
+
+`bench/rule_math.py`. With `x = g / sqrt(v)` and `a = m / sqrt(v)`, the PySR rule
+`u = (m + c g) / sqrt(v + (g/b)^2)` degenerates exactly to
+
+    u = (a + c x) / sqrt(1 + (x/b)^2)          r(x) = u / a = (a + c x) / (a sqrt(1 + (x/b)^2))
+
+`v` cancels, so the rule is a pure function of the dimensionless ratio `g / sqrt(v)`. Three exact
+properties, checked against `trainer/steopt.py` in `tests/test_rule_math.py`:
+
+| property | closed form | value at c = 0.1119, b = 4.2017, a = 1 |
+|---|---|---:|
+| small-gradient limit | `r(0) = 1` | 1.0000 (it is Adam) |
+| large-gradient limit | `r(inf) = c b` | 0.4702 |
+| crossover | `x* = 2 a c b^2 / (a^2 - c^2 b^2)` | 5.0723 (numeric 5.0725) |
+| peak | sampled | r = 1.1050 at x = 1.98 |
+
+Reading: the searched update is Adam with a SOFT TRUST REGION - coordinates whose instantaneous
+gradient exceeds about 5x its own RMS get a smaller step, saturating at 47% of Adam's, and
+coordinates just below the crossover get up to 10.5% more. That is the same picture the first-order
+screen gave from the other end (all of the descent gain sat in the top |g| quintile, 1.58x, with
+`cos(u, g)` rising 0.2883 to 0.4872).
+
+This is also the answer to "fit (eta*, c*) = f(N, d, T)": the form carries no N, d or T, and `v`
+cancels. Anything that changes with scale must enter through the per-layer distribution of
+`x = g / sqrt(v)`, not through a constant that could be refit. There is no closed-form
+scale-transfer law for this rule to find; only a measured gain per rung.

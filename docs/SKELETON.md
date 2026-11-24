@@ -729,6 +729,22 @@ that needs the body.
   def exact_overlap(a_path, b_path)  #:210  
   def decontaminate(train_path, valid_path, out_path)  #:223  
 
+# bench/depth_law.py (186 lines)
+  SHAPES = ...  #:23
+  def _ratio(w)  #:26  
+  def _bump(r, s)  #:31  
+  def geometry(w, s)  #:35  
+  def checkpoint_rows(path)  #:41  
+  def near_curve(w, s)  #:47  
+  def width_for_target(nears, s_grid, target)  #:53  
+  def amplitudes(v, a0=0.5)  #:62  
+  def flip_rows(path)  #:68  
+  def flip_layers(rows)  #:80  
+  def fit_law(d, p0=(1.0, 1.0, 1.0))  #:91  
+  def fit_law_score(d, p)  #:103  
+  def loo_by_run(rows)  #:111  
+  def main()  #:125  
+
 # bench/diag_gym.py (184 lines)
   OUT = ...  #:30
   ARMS = ...  #:31
@@ -1166,6 +1182,15 @@ that needs the body.
   def table(g, rules)  #:45  
   def by_quintile(g, rules)  #:63  
   def main()  #:72  
+
+# bench/rule_math.py (70 lines)
+  C = ...  #:23
+  B = ...  #:24
+  def ratio(x, c=C, b=B, a=1.0)  #:27  
+  def cap(c=C, b=B)  #:32  
+  def crossover(c=C, b=B, a=1.0)  #:37  
+  def peak(c=C, b=B, a=1.0)  #:45  
+  def main()  #:53  
 
 # bench/rule_screen.py (223 lines)
   RUNGS = ...  #:29
@@ -1846,6 +1871,10 @@ that needs the body.
   def test_folding_the_norm_gain_does_not_change_the_model()  #:31  
   def test_rotation_is_the_same_function_fresh_and_after_training()  #:50  
   def test_rotation_needs_the_flag_and_a_mean_free_norm()  #:76  
+
+# tests/test_rule_math.py (28 lines)
+  def test_ratio_is_exactly_the_rule_over_adam()  #:10  
+  def test_the_limits_and_the_crossover_match_the_numerics()  #:23  
 
 # tests/test_scaling.py (48 lines)
   def test_ladder_fit_recovers_a_synthetic_alpha()  #:18  
