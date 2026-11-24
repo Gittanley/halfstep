@@ -3018,3 +3018,23 @@ boundary-s suffix at a single width (now always carried); run_arm dropped the c 
 (a c=1.2 proposal would have been recorded as c=0.1119); the live loop trained the full
 700 steps before deciding (now two-phase, kill at 200); "trained val" printed the train
 tail. Tests: tests/test_proposer.py (4, offline).
+
+## DoLa early-exit contrast: dead on this model (`bench/dola.py`)
+
+DoLa subtracts an early layer's log-softmax from the final one (grounding premise). On the
+shipped artifact, held-out loss under the modified distribution (teacher-forced, 128 batches,
+base sanity 1.4919 +- 0.0110 vs 1.5050 at the full 512-batch protocol):
+
+| arm | val |
+|---|---:|
+| base | 1.4919 |
+| early layer 1 | 5.2685 |
+| early layer 2 | 5.4691 |
+| early layer 3 | 6.2914 |
+| dynamic (per-position cosine pick) | 7.7864 (32 batches) |
+
+Every contrastive variant is 3.8-6.3 nats WORSE. Mechanism: the premise needs early layers
+that are already good; here an early layer's own distribution scores 5-6 nats, and the
+contrast injects that error into every position. Dynamic selection picks by cosine
+similarity, not quality, and lands between the fixed arms. DoLa is closed without a
+generation run: a distribution that much worse under teacher forcing cannot prose better.
