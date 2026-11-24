@@ -1830,3 +1830,67 @@ c=0.25 is that size.
 The 1B/Kaggle ceiling arithmetic belongs in a footnote, not a section. The AQE codebook, additive
 embedding, near-duplicate removal, near-OOM subprocess rule and the other tooling traps belong in the
 reproducibility appendix only. Any claim whose only support is a single seed stays out.
+
+## Tier 20: the 25-problem closed-form map, triaged against what is already measured
+
+Received 2026-11-25 as a list of 25 "closed-form" problems. Triage rule for this tier, same as every
+other: an item is only worth GPU time if it names the measurement that would FALSIFY it, and it is not
+re-run if the repo already answered it. Status codes: ANSWERED (result exists, cite it), PRICED (cost
+and gate written, not started), BLOCKED (missing data or hardware), OUT (no payoff on this box).
+
+### Group A: optimizer and threshold mechanics
+
+| # | verdict | what already exists |
+|---|---|---|
+| A1 uP law for (lr, c, s) | BLOCKED | 3 rungs measured, not 4+. `bench/scaling.py` shows a ladder fit that saw only 2.15M tokens does not transfer (loop4 predicted +0.0649 vs +0.0191 measured), and cr responds weakly (lr 0.8x/1.2x/delay all inside +-0.03). c is not derivable (dump is Adam, c* = 0 by LS) and its val optimum is a plateau 0.06-0.25. A law here would be a fit to 3 points. Needs two more rungs before it can be fitted at all. |
+| A2 optimal STE kernel shape | PRICED, partially ANSWERED | boundary sweep exists: s=0.05 best (-0.0984, se 0.0108), plateau below, gauss vs tri measured. Asymmetric/kurtosis tails and a center-repulsion term (A4) are the untested part: one arm per shape, micro/wt2 700 steps 3 seeds, ~11 min per four shapes. Gate: any shape beating s=0.05 by >0.02 paired. |
+| A3 c* = f(beta1, beta2, p(0.5)) | PRICED, ~30 min GPU | falsifiable and cheap: sweep beta1 in {0.7, 0.9, 0.99} x c in {0.06, 0.1119, 0.25} at micro, 3 seeds, 66 s per arm-seed = 27 min. A relation exists iff argmin c moves monotonically with (1-beta1). Note the prior: c's val curve is flat 0.06-0.25, so the argmin may not be resolvable. |
+| A4 sub-threshold dead-zone escape | merged into A2 | same mechanism (a backward curve that repels mass sitting exactly on a threshold); zero fraction is 34.2% and the bump `exp(-((r-0.5)/s)^2)` already acts there. |
+| A5 crystallization / early-freeze law | PRICED, 1 h build + 1 arm | needs per-step code snapshots (only 2 checkpoints exist today), flip law is already fitted: flip = 0.3555 near^0.826 (1-tau)^0.671. Payoff is real if crystallized blocks can skip backward: measure code-change rate per block over steps 0-3000, freeze blocks above 99% retention, compare wall clock and val. Gate: >=10% step time saved at <=0.02 nats. |
+| A6 asymmetric ternary {-g-, 0, +g+} | PRICED, 1 h build | earlier learned per-channel gamma gained nothing (MRE 44.8 vs 44.4) but that was symmetric and post-hoc. Asymmetric is +2 floats per row, testable at micro, gate >0.02 nats. Low prior. |
+
+### Group B: representation, compression, information
+
+| # | verdict | what already exists |
+|---|---|---|
+| B7 optimal layer-wise bit width | ANSWERED | diagonal Fisher RANKS arms but cannot PRICE them (predicted/measured ratio drifts 9.8 -> 0.33 across masks), and the Lagrange allocation from measured curves already puts shipping at the corner: blocks 8->2 bits cost 0.00051 nats/MB against embedding 8->4 at 0.00572. Nothing to improve until blocks stop being ~free to compress. |
+| B8 V* tokenizer law at fixed bytes | PRICED, ~90 min | 16k measured: -0.6% tokens for -26% throughput. A V sweep 1024/2048/4096/8192 at constant artifact bytes needs depth/width reallocation per V, so it is 4 small-rung arms x 3 seeds at 7.4 min = 90 min. Gate >0.02 nats or >5% BPB/MB. |
+| B9 rate-distortion sparsity, >70% zeros | PRICED, 1 h build + 2 arms | the byte argument is measured: zlib 0.2004 B/param vs 2-bit 0.2004... see `bench/pack_price.py`: best lossless layout is within 1.2% of the code entropy, base-243 0.1988. So sparsity only pays through entropy coding, and it must beat 0.1988 B/param to ship. Gate: measured artifact bytes at <=0.005 nats added. |
+| B10 ternary superposition capacity | PRICED, research only | Anthropic toy-model replication in {-1,0,+1}: d 32..256, M 64..2048, minutes per point on the 1650S. No artifact payoff; paper material for the capacity section. |
+| B11 flatness vs cos(u,g) | PRICED, ~30 min | aug raises cos(u,g) 0.0369 -> 0.2733 and gains -0.09 nats; Hutchinson Hessian trace on ck.pt plus the same metric for AdamW vs aug vs boundary is cheap. Gate: trace difference larger than seed spread, otherwise the flatness story stays a hypothesis. |
+| B12 2-bit KV / eviction law | OUT | KV cache gives no speedup here (launch-overhead bound: T=1 9.37 ms vs T=256 9.14 ms) and at ctx 512 the cache is ~4 KB/token, far from the 4 GB wall. Payoff exists only for 7B+ models, which do not fit this box. |
+| B13 speculative acceptance law | BLOCKED locally, PRICED on Kaggle | decode is launch-bound at 9.4 ms/step, so a drafter cannot show a speedup on the 1650S. On a T4 with a 1.5B target the acceptance law is measurable, but it needs a multi-GB model download (ask first). |
+
+### Group C: attention, depth, reasoning
+
+| # | verdict | what already exists |
+|---|---|---|
+| C14 attention sink / rank-collapse boundary | PRICED, 2 stages | stage 1 is CPU: singular-value spectrum of the 8-layer checkpoint per depth, plus qk_norm and loop4 checkpoints if any exist. Stage 2 (loops 2..16) is BLOCKED on long arms. qk_norm already measured: +0.104 base, +0.311 at 2x lr. |
+| C15 H-hop compositional depth law | PRICED, 2 h build + arms | needs a synthetic chain generator, then micro (5M) sweeps of (L, d, K). No artifact payoff, but it is the only item on the list that would size a reasoning model before paying for it. |
+| C16 continuous latent loops vs think tokens | merged with T13.10 | already in the plan as T13.10 (latent recurrence with an equal-compute control). The equal-FLOPs control is the whole difficulty and is specified there. |
+| C17 grokking / phase-transition trigger | PRICED, ~1 h | 1-5M ternary models on modular arithmetic and parity, minutes per run; Fourier norm of the embedding is the candidate indicator. Cheap, publishable, zero artifact payoff. |
+| C18 exact ICL mesa-algorithm | PRICED, ~2 h | in-context linear/polynomial regression prompts, probe layer activations. No artifact payoff; belongs to the same paper as C17. |
+| C19 multi-epoch repetition decay law | ANSWERED for 1-3 passes | measured: 2 passes -0.2964 nats vs 1 on the same 12.0M tokens, 3 passes 2.0128, and 24M fresh ties 12M twice (2.1252) => compute law, no repetition penalty. Passes 4-8 are untested: one point is ~45 min, and the existing law predicts no penalty, so the arm is only worth it if an epoch-4 artifact is planned. |
+| C20 confidence-gated early exit | PRICED, ~1 h | per-block top-1 agreement on ck.pt is CPU/GPU cheap, and the payoff is real because this box is launch-bound: skipping 4 of 8 blocks could save more than the 1.15x torch.compile did. Gate: >=1.2x decode speed at <=0.005 nats. |
+
+### Group D: scaling, fine-tuning, edge systems
+
+| # | verdict | what already exists |
+|---|---|---|
+| D21 aug for LoRA/QLoRA on 0.5-1.5B | PRICED, needs a download | multi-GB checkpoint download, so it needs an explicit ask. Payoff is the highest on the list for outsiders: a one-line optimizer swap. Gate: >=0.02 task-metric at 3 seeds. |
+| D22 layer-by-layer 1.58-bit PTQ of an fp16 model | PRICED, needs a download | this is NOT the closed question. What is closed is post-hoc quantisation of our own ternary-trained masters (7.05 bare, repair best 2.2853). PTQ of a genuinely fp16 pretrained 0.5-1.5B model is open and is the BitNet-PTQ question. |
+| D24 GRPO stability in ternary weights | merged with T13.3/T13.4 | already in the plan; the ternary-specific part (discrete jumps vs KL penalty) is a new sweep to price when T13.3 starts. |
+| D25 cross-lingual byte allocation (en/ru/code) | BLOCKED on data | needs a Russian plus code corpus with the same pipeline; not in the repo. The English-only decision is already recorded, so this is a scope change, not an experiment. |
+
+### What to run first from this tier, if it is commissioned
+
+C20 (early exit, 1 h, real speed payoff, no training), then A3 (c* vs beta1, 27 min, the only genuinely
+derivable-looking constant left), thenA2 (curve shapes, about 45 min for four shapes), then B9 (sparsity byte gate, which
+needs a build). Everything else on the list is either answered, blocked, or a research branch with no
+artifact payoff.
+
+Note on the list as a whole: eleven of the twenty-five are already answered or blocked by a measured
+result (A1, A4/A2 partially, B7, B12, B13 locally, C16, C19, D24, D25, and the "gap to fp16" premise
+in A2, which is 0.0096 nats not 0.04-0.07), because the repo has spent the last weeks measuring exactly
+these axes. The genuinely open and cheap ones are the six marked PRICED with a cost under two hours:
+A3, A5, C20, B11, C17, B8.
