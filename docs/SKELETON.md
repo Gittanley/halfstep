@@ -523,35 +523,37 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/advisor.py (412 lines)
+# bench/advisor.py (441 lines)
   TAIL = ...  #:32
   FILES = ...  #:33
   FILE_META = ...  #:34
   LABEL = ...  #:42
-  def parse(run, file, meta)  #:47  
-  def load()  #:72  
-  def curve_feats(curve, k)  #:92  
-  DIAG_NAMES = ...  #:99
-  def diag_feats(row, k)  #:102  
-  def setting_feats(row)  #:112  
-  def key(r)  #:116  
-  def control_feats(rows, k, rung)  #:121  
-  def design(rows, k, use_diag=True, fix_curve=False)  #:132  
-  class Ens(torch.nn.Module)  #:140  
-    def __init__(self, n_in, width=32, members=5)  #:143  
-    def forward(self, x)  #:158  
-  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:162  
-  def predict_net(net, X)  #:180  
-  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:186  
-  def fit(ks=(100, 200))  #:203  
-  def levels(rows, wide)  #:227  
-  def advise(k=200, top=5, wide=False)  #:245  
-  def delta_targets(rows)  #:296  
-  def delta_design(rows)  #:318  
-  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:324  
-  def _has_delta(rows, r)  #:340  
-  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:344  
-  def main()  #:393  
+  DG_LABEL = ...  #:49
+  def parse(run, file, meta)  #:52  
+  SKIP_FILES = ...  #:96
+  def load()  #:99  
+  def curve_feats(curve, k)  #:121  
+  DIAG_NAMES = ...  #:128
+  def diag_feats(row, k)  #:131  
+  def setting_feats(row)  #:141  
+  def key(r)  #:145  
+  def control_feats(rows, k, rung)  #:150  
+  def design(rows, k, use_diag=True, fix_curve=False)  #:161  
+  class Ens(torch.nn.Module)  #:169  
+    def __init__(self, n_in, width=32, members=5)  #:172  
+    def forward(self, x)  #:187  
+  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:191  
+  def predict_net(net, X)  #:209  
+  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:215  
+  def fit(ks=(100, 200))  #:232  
+  def levels(rows, wide)  #:256  
+  def advise(k=200, top=5, wide=False)  #:274  
+  def delta_targets(rows)  #:325  
+  def delta_design(rows)  #:347  
+  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:353  
+  def _has_delta(rows, r)  #:369  
+  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:373  
+  def main()  #:422  
 
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
@@ -1039,6 +1041,24 @@ that needs the body.
   def base243(q)  #:28  
   def main()  #:38  
 
+# bench/proposer_loop.py (328 lines)
+  K = ...  #:38
+  KEEP_GATE = ...  #:39
+  FULL = ...  #:40
+  def pool(rows, rung=0.0)  #:43  
+  def mean_val(runs)  #:53  
+  def ridge_fit(X, y, lam=1.0)  #:57  
+  def early_pred(train_runs, cand_curve, ctrl_curve)  #:61  
+  def seed_keys()  #:69  
+  def replay(budget=4.0, seed=0, verbose=True)  #:76  
+  def baselines(budget=4.0, seed=0, reps=200)  #:146  
+  def main()  #:186  
+  STATE = ...  #:210
+  def grid(rows)  #:213  
+  def label_of(k)  #:232  
+  def run_arm(k, steps, seeds=3)  #:240  
+  def live(iters=2, seed=0, steps=700)  #:268  
+
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
 
@@ -1112,7 +1132,7 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (196 lines)
+# bench/rule_screen.py (195 lines)
   RUNGS = ...  #:29
   RULES = ...  #:30
   def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:33  
@@ -1696,6 +1716,12 @@ that needs the body.
   def test_pack_codes_pads_with_zero_value()  #:95  
   def test_bitcos_round_trip_is_exact()  #:103  
   def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
+
+# tests/test_proposer.py (59 lines)
+  def test_label_of_names_every_measured_level(): # a=0 is the plain rule; c only appears when it leaves the 0.1119 default  #:13  
+  def test_grid_proposes_only_unmeasured_recombinations()  #:22  
+  def test_live_label_parses_back_to_its_key(): # run_arm overrides rule_screen's label with label_of(k); parse must return k  #:33  
+  def test_early_pred_separates_a_bad_arm_from_control(): # a synthetic control descending to 5.2 and an arm descending to 5.5: the delta must be positive  #:49  
 
 # tests/test_qat.py (239 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:15  
