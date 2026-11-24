@@ -1775,3 +1775,58 @@ AdamW run (replay residual 5.78e-05 for Adam, 6.99e-02 for the grad form), so a 
 from Adam is what trains better. Consequence: `c` is a val-measurable knob, not a derivable one, and
 the rung table (micro -0.0829, wt2 small -0.0896, wt2 reference -0.1035) is the honest statement of
 its effect.
+
+## Tier 19: publication path (recorded 2026-11-25, NOT started)
+
+Status of the write-up: `docs/PAPER.md` (357 lines) holds the abstract, rung table, protocol
+statement, update-distillation section, rule table, controls, boundary sweep, composition, reference
+table, log-domain Adam, depth sharing, limitations and reproduction commands. What it does NOT hold is
+a benchmark axis, and that is the one gap a reviewer will not forgive: every quality number in the
+paper is nats on two small corpora.
+
+Claim ledger and the citation that must accompany each claim, so no reviewer can read it as a novelty
+claim: no repetition penalty across 1-3 passes is Muennighoff et al. 2023 (data-constrained scaling);
+ternary QAT is Wang et al. 2023 (BitNet) and the b1.58 form; depth sharing is ALBERT (Lan et al. 2020)
+and Universal Transformers (Dehghani et al. 2018); the artifact ladder re-uses the packing argument
+from GPTQ/AWQ-style work; the searched update rule is ours in the sense that the round trip is ours
+(trace -> dump -> PySR -> identity -> approximation -> three-rung transfer), not in the sense that
+Adam-plus-a-normalised-gradient-term is an unknown family.
+
+What this paper is, stated so it cannot be oversold: a measurement-first protocol for edge ternary
+training, whose contributions are the closed forms that DELETE hyperparameters (depth invariance of
+the boundary bump, s(l) impossible), the derived update rule with its measured plateau, and a ledger
+of about 25 ideas priced to zero with protocol and numbers. It is a workshop paper at that scope. A
+main-conference version needs P19.2 and a second corpus family at scale.
+
+### P19.1 Benchmark axis on the shipped artifact (1 day, no GPU training)
+
+`lm_eval` against `model_ref_codes.npz` through `trainer/export.py::load_compressed`, on tasks that a
+29.6M English model can answer above chance (lambada_openai is the only one likely to be non-zero;
+report it next to the floor, not alone). Gate: the harness must reproduce the shipped 1.5050 nats
+inside its own tokenisation before any task score is quoted, else the artifact and the harness are
+measuring different models. Record the harness version and task list in the paper's protocol section.
+Also score the q4 artifact, since the 4-bit coherence cost (distinct-3 0.979 -> 0.879) is a claim in
+the paper that currently rests on one metric.
+
+### P19.2 The rule at TinyStories reference scale (3 seeds, ~3.1 h of Kaggle quota)
+
+Same three arms as T15.6e (adam / grad / combo) at the reference rung on the full TinyStories shards,
+scored at 512 batches against 1.5050. This is the number a reviewer asks for after the wt2 table: does
+a -0.09..-0.10 nat wt2 effect survive on a 387M-token corpus, and does it still cost +9.8% per step.
+Gate: grad and combo each beat adam paired by more than 0.02 nats. Uses 3.1 of the ~25 h quota left;
+the artifact question (T6.1) is separate and is NOT answered by this run.
+
+### P19.3 Assemble the submission (1-2 days, no GPU)
+
+Move `docs/PAPER.md` into submission shape: abstract of 150 words that leads with the protocol and the
+derived rule, a table of every falsified idea with its gate and its measured delta, the honest
+limitations section already written (single GPU model family, 4 GB card, nats-only quality axis,
+single corpus family for most arms), and the reproduction commands as an appendix. Add the same-arm
+repeatability caveat (0.008 nats) next to the c-plateau table, because the gap between c=0.1119 and
+c=0.25 is that size.
+
+### P19.4 What is deliberately NOT in the paper
+
+The 1B/Kaggle ceiling arithmetic belongs in a footnote, not a section. The AQE codebook, additive
+embedding, near-duplicate removal, near-OOM subprocess rule and the other tooling traps belong in the
+reproducibility appendix only. Any claim whose only support is a single seed stays out.
