@@ -27,7 +27,7 @@ from trainer.qat import apply_qat
 from trainer.steopt import RuleAdamW
 
 RUNGS = {r.name: r for r in LADDER}
-RULES = ["adam", "grad", "clip", "tag", "mix"]
+RULES = ["adam", "grad", "aug", "clip", "tag", "mix"]
 
 
 def run(

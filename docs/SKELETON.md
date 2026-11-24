@@ -491,16 +491,17 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/steopt.py (80 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
+# trainer/steopt.py (92 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
   def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:16  
-  def _clip(_g, mh, vh)  #:23  
-  def _tag(_g, mh, vh): # fractional power on the trust ratio keeps its sign, compresses its spread  #:27  
-  def _mix(g, mh, vh)  #:32  
-  def _adam(_g, mh, vh)  #:36  
-  RULES = ...  #:40
-  class RuleAdamW(torch.optim.Optimizer)  #:43  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
-    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None)  #:46  
-    @torch.no_grad() def step(self, closure=None)  #:57  
+  def _make_aug(c): # the closed-form APPROXIMATION of the grad rule: the g^2 term in the # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.  #:23  
+  def _clip(_g, mh, vh)  #:32  
+  def _tag(_g, mh, vh): # fractional power on the trust ratio keeps its sign, compresses its spread  #:36  
+  def _mix(g, mh, vh)  #:41  
+  def _adam(_g, mh, vh)  #:45  
+  RULES = ...  #:49
+  class RuleAdamW(torch.optim.Optimizer)  #:53  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
+    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None)  #:56  
+    @torch.no_grad() def step(self, closure=None)  #:69  
 
 # trainer/train.py (344 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.

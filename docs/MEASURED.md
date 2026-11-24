@@ -3296,11 +3296,45 @@ properties, checked against `trainer/steopt.py` in `tests/test_rule_math.py`:
 | crossover | `x* = 2 a c b^2 / (a^2 - c^2 b^2)` | 5.0723 (numeric 5.0725) |
 | peak | sampled | r = 1.1050 at x = 1.98 |
 
-Reading: the searched update is Adam with a SOFT TRUST REGION - coordinates whose instantaneous
-gradient exceeds about 5x its own RMS get a smaller step, saturating at 47% of Adam's, and
-coordinates just below the crossover get up to 10.5% more. That is the same picture the first-order
-screen gave from the other end (all of the descent gain sat in the top |g| quintile, 1.58x, with
-`cos(u, g)` rising 0.2883 to 0.4872).
+What the rule does on real coordinates (late steps of `data/ste_dump.npz`, 151,246 coordinates):
+
+| quantity | value |
+|---|---:|
+| mean abs step, rule / Adam | 1.087x |
+| same, numerator term alone | 1.126x |
+| same, denominator term alone | 0.974x |
+| correlation of the change with `g` | 0.557 |
+| correlation of the change with `m` | 0.000 |
+| `cos(u, g)`: Adam -> rule | 0.0369 -> 0.2733 |
+| coordinates above the crossover `x* = 5.07` | 1.3% (median x = 0.55) |
+
+So the dominant effect is not damping. It is Adam PLUS a bounded gradient-direction term: the update
+gains `c g / sqrt(v + (g/b)^2)`, which is orthogonal to the moment by construction (correlation with
+`m` is zero) and saturates for large gradients. The 0.47 cap on the relative step is a consequence of
+that term, not the mechanism. This is also why an lr-matched control cannot reproduce it: the rule
+changes the DIRECTION, not the size, and `cos(u, g)` rises 7x.
+
+Approximation that follows: the `(g/b)^2` term only divides by `sqrt(1 + (x/b)^2)`, which is 1.012 at
+the median `x = 0.55` - about 1%. Dropping it gives `u = (m + c g)/sqrt(v)`, the rule `aug` in
+`trainer/steopt.py` as rule `aug`, which keeps the gain for one fewer operation per coordinate.
+MEASURED, micro/wt2 700 steps, 3 paired seeds (`logs/rule_aug.json`):
+
+| arm | val | paired vs Adam | steps to target | s/arm |
+|---|---:|---:|---:|---:|
+| adam | 5.4108 | - | 635 | 65 |
+| grad (searched form) | 5.3279 | -0.0829 (sd 0.0145, se 0.0084) | 522 | 68 |
+| **aug (approximation)** | **5.3257** | **-0.0851 (sd 0.0212, se 0.0123)** | **522** | 67 |
+
+The approximation is a tie with the searched form (-0.0022 apart, inside the se), so the `(g/b)^2`
+denominator term buys nothing here and the fitted constant `b` can go. What remains is
+`u = (m + c g) / sqrt(v)`: Adam plus a fixed fraction of the RMS-normalised gradient.
+
+One more thing the dump answers: `data/ste_dump.npz` was recorded from an **AdamW** run, so a least
+squares fit of `c` on it returns `c* = -0.00003` (Adam replay residual 5.78e-05, grad-form residual
+6.99e-02). The PySR search was therefore fitting a reparameterisation of Adam's own update to
+R2 0.9990, and the 0.1119 that came out is not a tuned value - the gain is the DEVIATION from Adam,
+which is the only part the fit did not explain. `c` can only be settled on val, not derived from the
+dump.
 
 This is also the answer to "fit (eta*, c*) = f(N, d, T)": the form carries no N, d or T, and `v`
 cancels. Anything that changes with scale must enter through the per-layer distribution of

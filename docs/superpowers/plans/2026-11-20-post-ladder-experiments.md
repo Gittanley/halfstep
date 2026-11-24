@@ -1760,3 +1760,18 @@ Still open from these two: the gain of the searched rule at rungs above micro (2
 wt2 small is running), and a rung-dependence fit for the boundary/gradient gains, which has three
 points today (micro -0.0923, wt2 reference -0.1035, TinyStories small -0.0425) and is therefore not
 identifiable.
+
+### T18.4 The rule's approximation, and where its constant comes from (MEASURED)
+
+`bench/rule_math.py` shows the searched form is Adam plus a bounded gradient-direction term. Dropping
+the `(g/b)^2` denominator (a 1.2% rescale at the median `x = g/sqrt(v)`) gives `aug`:
+`u = (m + c g)/sqrt(v)`. Micro/wt2 700 steps, 3 paired seeds: adam 5.4108 (635 steps to target) |
+grad 5.3279 (-0.0829, se 0.0084) 522 | aug 5.3257 (-0.0851, se 0.0123) 522. Tie, so the fitted `b`
+is unnecessary.
+
+The constant `c` is NOT fitted to training performance: `data/ste_dump.npz` was recorded from an
+AdamW run (replay residual 5.78e-05 for Adam, 6.99e-02 for the grad form), so a least-squares fit of
+`c` on it returns zero. PySR was reparameterising Adam's own update at R2 0.9990 and the deviation
+from Adam is what trains better. Consequence: `c` is a val-measurable knob, not a derivable one, and
+the rung table (micro -0.0829, wt2 small -0.0896, wt2 reference -0.1035) is the honest statement of
+its effect.

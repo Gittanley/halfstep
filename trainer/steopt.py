@@ -20,6 +20,15 @@ def _make_grad(c, b):  # the PySR form: gradient inside both the numerator and t
     return _grad
 
 
+def _make_aug(c):  # the closed-form APPROXIMATION of the grad rule: the g^2 term in the
+    # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median
+    # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.
+    def _aug(g, mh, vh):
+        return (mh + c * g) / (torch.sqrt(vh) + 1e-8)
+
+    return _aug
+
+
 def _clip(_g, mh, vh):
     return torch.clamp(mh / (torch.sqrt(vh) + 1e-8), -1.0, 1.0)
 
@@ -37,7 +46,8 @@ def _adam(_g, mh, vh):
     return mh / (torch.sqrt(vh) + 1e-8)
 
 
-RULES = {"adam": _adam, "grad": _make_grad(0.1119, 4.2017), "clip": _clip, "tag": _tag, "mix": _mix}
+RULES = {"adam": _adam, "grad": _make_grad(0.1119, 4.2017), "aug": _make_aug(0.1119),
+         "clip": _clip, "tag": _tag, "mix": _mix}
 
 
 class RuleAdamW(torch.optim.Optimizer):
@@ -50,6 +60,8 @@ class RuleAdamW(torch.optim.Optimizer):
         # the two fitted constants of the PySR rule are tunable; every other rule ignores them
         if rule == "grad":
             self.rule = _make_grad(0.1119 if c is None else c, 4.2017 if b is None else b)
+        elif rule == "aug":
+            self.rule = _make_aug(0.1119 if c is None else c)
         else:
             self.rule = RULES[rule]
 
