@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (713 lines, 78.3 KB)
+## NOTES.md (715 lines, 79.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3020 lines, 172.6 KB)
+## docs/MEASURED.md (3040 lines, 173.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -193,6 +193,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Both gradient-side rules transfer to natural text (2026-11-24)  #:2936
   Kaggle v18: 2 epochs at global batch 16 loses to 1 epoch at batch 8 (2026-11-24)  #:2958
   The live proposer loop (`bench/proposer_loop.py`)  #:2980
+  DoLa early-exit contrast: dead on this model (`bench/dola.py`)  #:3022
 
 ## docs/AUDIT.md (282 lines, 15.4 KB)
   Repo audit  #:1

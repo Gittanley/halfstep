@@ -1,7 +1,7 @@
 import torch
 
 from trainer.configs import LADDER
-from trainer.diag import codes_stats, sample
+from trainer.diag import codes_stats, feature_names, sample
 from trainer.model import TinyLM
 from trainer.qat import apply_qat, code_snapshot
 
@@ -47,3 +47,44 @@ def test_flip_is_the_same_quantity_code_snapshot_reports():
     total = sum(int(a.size) for a in before)
     row, _ = sample(m, (before, [p.detach().numpy().ravel() for p in m.parameters()]))
     assert abs(row["flip"] - changed / total) < 1e-9
+
+
+def _tok():
+    return torch.rand(4, 8) * 4
+
+
+def test_enriched_row_carries_optimizer_and_loss_features():
+    m = _model()
+    opt = torch.optim.AdamW([p for p in m.parameters() if p.requires_grad], lr=1e-3)
+    x = torch.randint(0, 256, (2, 16))
+    out = m(x)
+    torch.nn.functional.cross_entropy(
+        out.reshape(-1, out.shape[-1]), x.reshape(-1)
+    ).backward()
+    opt.step()
+    tok = _tok()
+    row, _ = sample(m, opt=opt, tok_loss=tok)
+    names = feature_names(m)
+    assert set(names) == set(row)
+    assert row["g0"] > 0 and row["m0"] > 0 and row["v0"] > 0
+    assert -1.0 <= row["c0"] <= 1.0
+    assert "gcore" in row and "mcore" in row
+    assert row["t_p90"] > 0 and 0 <= row["t_frac2"] <= 1
+    q = tok[:, :2]
+    assert abs(row["t_posq1"] - q.mean().item()) < 1e-6
+
+
+def test_feature_names_legacy_form_is_the_six_scalars():
+    assert feature_names() == ["near", "zero", "w_rms", "gamma", "flip", "upd"]
+
+
+def test_advisor_diag_feats_adapts_to_the_row():
+    from bench.advisor import diag_feats, diag_names
+
+    legacy = {"diag": [{"step": 0, "near": 0.3, "zero": 0.4, "w_rms": 1.0, "gamma": 0.1, "flip": 0.0, "upd": 0.0}]}
+    assert diag_names(legacy) == ["near", "zero", "w_rms", "gamma", "flip", "upd"]
+    assert len(diag_feats(legacy, 200)) == 12
+    rich = {"diag": [{"step": 0, "near": 0.3, "g0": 1.0, "m0": 0.5, "t_p90": 2.0}]}
+    assert diag_names(rich) == ["near", "g0", "m0", "t_p90"]
+    f = diag_feats(rich, 200)
+    assert f[:4] == [0.3, 1.0, 0.5, 2.0] and f[4:] == [0.0, 0.0, 0.0, 0.0]

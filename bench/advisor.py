@@ -39,9 +39,7 @@ FILE_META = {  # parameters that live outside the arm label
     "rule_lr1152": {"lr_scale": 1.152},
     "rule_boundary_ref": {"rung": "reference"},
 }
-LABEL = re.compile(
-    r"(?P<rule>adam|grad|clip|tag|mix)(_bnd(?P<a>[\d.]+)(s(?P<s>[\d.]+))?)?(_c(?P<c>[\d.]+))?(_tri)?$"
-)
+LABEL = re.compile(r"(?P<rule>adam|grad|clip|tag|mix)(_bnd(?P<a>[\d.]+)(s(?P<s>[\d.]+))?)?(_c(?P<c>[\d.]+))?(_tri)?$")
 
 
 # diag_gym's own labels: "bndX" is adam + boundary a=0.5 s=X, "grad_bndX" the grad rule plus it.
@@ -126,16 +124,26 @@ def curve_feats(curve, k):
 
 
 DIAG_NAMES = ["near", "zero", "w_rms", "gamma", "flip", "upd"]
+_SKIP = {"step", "loss", "gn"}
+
+
+def diag_names(row):
+    """Feature names present in a row's diag entries: the legacy 6, or the enriched gymnasium set."""
+    d = row.get("diag")
+    if not d:
+        return DIAG_NAMES
+    return [k for k in d[0] if k not in _SKIP]
 
 
 def diag_feats(row, k):
     d = row.get("diag")
+    names = diag_names(row)
     if not d:
-        return [0.0] * (2 * len(DIAG_NAMES))
+        return [0.0] * (2 * len(names))
     rows = [x for x in d if x["step"] < k] or d[:1]
     last, first = rows[-1], rows[0]
-    drift = [(last[n] - first[n]) / max(last["step"] - first["step"], 1) for n in DIAG_NAMES]
-    return [last[n] for n in DIAG_NAMES] + drift
+    drift = [(last[n] - first[n]) / max(last["step"] - first["step"], 1) for n in names]
+    return [last[n] for n in names] + drift
 
 
 def setting_feats(row):
@@ -279,8 +287,8 @@ def advise(k=200, top=5, wide=False):
     grid = []
     for rule in (0.0, 1.0):
         for a in (0.0, *a_levels):
-            for s in (s_levels if a else (0.0,)):
-                for c in (c_levels if rule else c_levels[:1]):
+            for s in s_levels if a else (0.0,):
+                for c in c_levels if rule else c_levels[:1]:
                     for lr in lr_levels:
                         grid.append((rule, a, s, c, lr))
     print(f"  measured levels: c {c_levels} s {s_levels} a {a_levels} lr {lr_levels}")
@@ -379,8 +387,8 @@ def advise_delta(top=5, wide=False, lam=1e-1, epochs=400):
     grid = []
     for rule in (0.0, 1.0):
         for a in (0.0, *a_levels):
-            for s in (s_levels if a else (0.0,)):
-                for c in (c_levels if rule else c_levels[:1]):
+            for s in s_levels if a else (0.0,):
+                for c in c_levels if rule else c_levels[:1]:
                     for lr in lr_levels:
                         grid.append((rule, a, s, c, lr))
     # measured deltas per setting, for the honesty column

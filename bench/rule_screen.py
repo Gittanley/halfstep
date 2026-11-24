@@ -71,7 +71,13 @@ def run(
         out = train_step(model, opt, (torch.from_numpy(x), torch.from_numpy(y)), cfg)
         curve.append(out["loss"])
         if diag_every and step % diag_every == 0:
-            row, prev = diag_sample(model, prev, band=band)
+            # per-token loss on diag steps only: one extra forward, amortised over diag_every steps
+            with torch.no_grad():
+                lg = model(torch.from_numpy(x))
+            tl = torch.nn.functional.cross_entropy(
+                lg.reshape(-1, lg.shape[-1]), torch.from_numpy(y).reshape(-1), reduction="none"
+            ).reshape(x.shape)
+            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl)
             row.update(step=step, loss=out["loss"], gn=diag_grad(model))
             diag.append(row)
     dt = time.perf_counter() - t0
@@ -134,8 +140,7 @@ def main():
     # `--boundary` adds one arm per (rule, amplitude) rather than replacing the plain arm: the controls
     # have to come from the same run to stay paired.
     one_c = len(args.grad_c) == 1
-    arms = [(r + ("" if one_c else f"_c{c:g}"), None, r, None if one_c else c)
-            for r in args.rules for c in args.grad_c]
+    arms = [(r + ("" if one_c else f"_c{c:g}"), None, r, None if one_c else c) for r in args.rules for c in args.grad_c]
     arms += [
         (
             f"{r}_bnd{a:g}s{s:g}"
@@ -153,8 +158,16 @@ def main():
     for label, boundary, rule, grad_c in arms:
         res[label] = [
             run(
-                RUNGS[args.rung], s, args.steps, rule, args.train, eval_batches, dev,
-                boundary=boundary, grad_c=grad_c, grad_b=args.grad_b,
+                RUNGS[args.rung],
+                s,
+                args.steps,
+                rule,
+                args.train,
+                eval_batches,
+                dev,
+                boundary=boundary,
+                grad_c=grad_c,
+                grad_b=args.grad_b,
             )
             for s in range(args.seeds)
         ]

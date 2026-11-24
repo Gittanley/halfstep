@@ -193,11 +193,14 @@ that needs the body.
     def close(self)  #:122  
     def __del__(self)  #:137  
 
-# trainer/diag.py (83 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
-  def codes_stats(model, band=0.25)  #:20  (code array per layer, aggregate stats) for the current master weights.
-  def sample(model, prev=None, band=0.25)  #:46  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
-  def grad_norm(model)  #:74  
-  def feature_names()  #:82  
+# trainer/diag.py (180 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
+  def codes_stats(model, band=0.25)  #:22  (code array per layer, aggregate + per-layer stats) for the current master weights.
+  def _groups(model)  #:65  named_parameters split by block index; everything outside blocks is one 'core' group.
+  def _opt_stats(model, opt)  #:78  Per group: grad norm, Adam m/v norms, cos(grad, m) -- how much signal rides in the gradient.
+  def _tok_stats(tok_loss)  #:107  Distribution of the per-token loss: where the loss lives is information about what is left to learn.
+  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+  def grad_norm(model)  #:161  
+  def feature_names(model=None)  #:169  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
 
 # trainer/eval.py (49 lines) -- trainer/eval.py -- held-out loss over a fixed set of batches.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
@@ -523,37 +526,39 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/advisor.py (441 lines)
+# bench/advisor.py (449 lines)
   TAIL = ...  #:32
   FILES = ...  #:33
   FILE_META = ...  #:34
   LABEL = ...  #:42
-  DG_LABEL = ...  #:49
-  def parse(run, file, meta)  #:52  
-  SKIP_FILES = ...  #:96
-  def load()  #:99  
-  def curve_feats(curve, k)  #:121  
-  DIAG_NAMES = ...  #:128
-  def diag_feats(row, k)  #:131  
-  def setting_feats(row)  #:141  
-  def key(r)  #:145  
-  def control_feats(rows, k, rung)  #:150  
-  def design(rows, k, use_diag=True, fix_curve=False)  #:161  
-  class Ens(torch.nn.Module)  #:169  
-    def __init__(self, n_in, width=32, members=5)  #:172  
-    def forward(self, x)  #:187  
-  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:191  
-  def predict_net(net, X)  #:209  
-  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:215  
-  def fit(ks=(100, 200))  #:232  
-  def levels(rows, wide)  #:256  
-  def advise(k=200, top=5, wide=False)  #:274  
-  def delta_targets(rows)  #:325  
-  def delta_design(rows)  #:347  
-  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:353  
-  def _has_delta(rows, r)  #:369  
-  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:373  
-  def main()  #:422  
+  DG_LABEL = ...  #:47
+  def parse(run, file, meta)  #:50  
+  SKIP_FILES = ...  #:94
+  def load()  #:97  
+  def curve_feats(curve, k)  #:119  
+  DIAG_NAMES = ...  #:126
+  _SKIP = ...  #:127
+  def diag_names(row)  #:130  
+  def diag_feats(row, k)  #:138  
+  def setting_feats(row)  #:149  
+  def key(r)  #:153  
+  def control_feats(rows, k, rung)  #:158  
+  def design(rows, k, use_diag=True, fix_curve=False)  #:169  
+  class Ens(torch.nn.Module)  #:177  
+    def __init__(self, n_in, width=32, members=5)  #:180  
+    def forward(self, x)  #:195  
+  def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:199  
+  def predict_net(net, X)  #:217  
+  def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:223  
+  def fit(ks=(100, 200))  #:240  
+  def levels(rows, wide)  #:264  
+  def advise(k=200, top=5, wide=False)  #:282  
+  def delta_targets(rows)  #:333  
+  def delta_design(rows)  #:355  
+  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:361  
+  def _has_delta(rows, r)  #:377  
+  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:381  
+  def main()  #:430  
 
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
@@ -727,6 +732,13 @@ that needs the body.
   def fresh(seed, rung)  #:29  
   def train(model, steps, rung, seed, teacher=None, temp=2.0, alpha=0.5)  #:36  
   def main()  #:66  
+
+# bench/dola.py (109 lines)
+  def hiddens(model, idx)  #:27  
+  def dola_logits(model, idx, early)  #:37  
+  def dola_logits_dyn(model, idx, cands)  #:48  
+  def val(model, batches, early, dev, dyn=None)  #:78  
+  def main()  #:89  
 
 # bench/dw_shape.cu (46 lines)
   static void run(...  #:9
@@ -1132,12 +1144,12 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (195 lines)
+# bench/rule_screen.py (208 lines)
   RUNGS = ...  #:29
   RULES = ...  #:30
   def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:33  
-  def steps_to(curve, target)  #:84  
-  def main()  #:91  
+  def steps_to(curve, target)  #:90  
+  def main()  #:97  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1186,6 +1198,14 @@ that needs the body.
   TOKENS = ...  #:21
   def measure(model_cfg, batch, seq)  #:25  
   def main()  #:58  
+
+# bench/slm_screen.py (115 lines)
+  RUNGS = ...  #:30
+  WT2_TOKENS = ...  #:31
+  def slm_loss_fn(ref, x, frac)  #:34  
+  def fresh(seed, rung, dev)  #:51  
+  def run_arm(seed, rung, dev, cfg, total_steps, half, frac, train_dir, eval_batches)  #:62  
+  def main()  #:82  
 
 # bench/speed_tax.py (80 lines)
   def timeit(model, opt, cfg, source, batch, seq, label)  #:29  
@@ -1433,11 +1453,15 @@ that needs the body.
   def test_device_mlp_trains_a_fixed_batch_down()  #:85  
   def test_reported_loss_is_the_cross_entropy_of_the_logits_the_model_produced()  #:103  
 
-# tests/test_diag.py (49 lines)
+# tests/test_diag.py (90 lines)
   def _model()  #:9  
   def test_stats_are_fractions_and_positive()  #:17  
   def test_first_sample_has_no_history_then_a_step_shows_movement()  #:25  
   def test_flip_is_the_same_quantity_code_snapshot_reports()  #:38  
+  def _tok()  #:52  
+  def test_enriched_row_carries_optimizer_and_loss_features()  #:56  
+  def test_feature_names_legacy_form_is_the_six_scalars()  #:77  
+  def test_advisor_diag_feats_adapts_to_the_row()  #:81  
 
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6
@@ -1779,6 +1803,9 @@ that needs the body.
 
 # tests/test_skeleton.py (11 lines)
   def test_generated_orientation_files_are_current()  #:10  
+
+# tests/test_slm.py (30 lines)
+  def test_slm_drops_tokens_the_model_already_beats_the_reference_on()  #:9  
 
 # tests/test_sources.py (147 lines)
   CFG = ...  #:11
