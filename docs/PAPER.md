@@ -181,6 +181,21 @@ Honest caveat: 0.05 and 0.10 differ by 0.016 nats with between-arm se about 0.01
 the ordering inside 0.05-0.15 is a plateau, not a slope. The 9-sigma claims are against
 adam only. Nothing was swept below 0.05.
 
+A later invocation crossed amplitude with width (same micro protocol, three seeds each, means
+only because its per-seed rows were lost to a crash before the JSON was written):
+
+| arm | val |
+|---|---:|
+| grad, c=0.1119 (own control) | 5.3278 |
+| **+ boundary a=0.5, s=0.05** | **5.2497** |
+| + boundary a=0.5, s=0.02 | 5.2696 |
+| + boundary a=1.0, s=0.05 | 5.4197 |
+| + boundary a=1.0, s=0.02 | 5.4031 |
+
+So the amplitude is not monotone once the width is narrow: at s=0.05 an amplitude of 1.0 is
++0.17 nats worse than 0.5, while at s=0.25 it was only +0.028. s=0.02 is 0.020 behind 0.05,
+inside noise. The shipped pair (a=0.5, s=0.05) sits at the corner of the measured surface.
+
 ### 3.5 Composition
 
 One invocation, four arms, same seeds, one control:
@@ -302,18 +317,23 @@ time to a loss target; reusing weights (same FLOPs, fewer parameters) does not.
   with plain AdamW and flat STE, so no claim is made that a retrain with these rules
   would land at the same nats on TinyStories; it would need its own ~12 h run, and the
   candidate is registered rather than launched.
-- **The combination is measured at one amplitude and one width each.** Whether a=0.5 is
-  still optimal once the `grad` rule is active, or whether s=0.05 is optimal at the
-  reference rung, is unmeasured; only the reference run used 0.05, and it was not
-  re-swept there.
+- **The combination is measured at a small grid of amplitudes and widths, not swept
+  jointly at every rung.** At micro, a=0.5/s=0.05 is the corner (a=1.0 is 0.17 worse at
+  that width), and s=0.02 is 0.020 behind inside noise. The reference rung used the corner
+  value once and was not re-swept there.
 - **The rung-transfer *direction* is not a law.** Two knobs grew with scale (these) and
   two shrank (SwiGLU, depth sharing); the mechanism proposed in 3.6 is a reading of four
   cases, not a predictive rule.
 - **One machine, one card, no tensor cores.** Nothing here speaks to what a pipelined
   int8 tensor-core GEMM would do; our hand-written `mma.sync` probe reached 0.73 T-MAC/s
   = 1.1% of the int8 peak, which is a statement about our kernel, not about the hardware.
-- **One corpus family.** TinyStories is simple English; WikiText-2 screens are small.
-  No claim about code, multilingual, or long-context data.
+- **Two corpora, both simple English.** The rules were re-run on TinyStories at the small
+  rung (3,000 steps = 18.4M tokens per arm, 3 paired seeds): adam 2.2191, grad 2.1766
+  (-0.0425, se 0.0043), boundary 2.1362 (-0.0829, se 0.0049), combination 2.1068
+  (-0.1123, se 0.0030, 24.7% fewer steps to adam's final loss). Every seed improved and
+  both parts still add, so the effect is not a wikitext-2 artefact. The ordering swaps by
+  corpus (the boundary surrogate is the stronger half on stories), so what transfers is the
+  sum, not the ranking. No claim about code, multilingual, or long-context data.
 - **The loss law does not transfer.** A fitted `L(N, D)` from a 4-point ladder predicted
   the depth-sharing penalty as +0.0649 against a measured +0.0191, and no alpha in
   -0.40..0.80 reconciles it. The reason generalises: all ladder arms saw 2.15M tokens,

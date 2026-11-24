@@ -224,17 +224,37 @@ def fit(ks=(100, 200)):
     return out
 
 
-def advise(k=200, top=5):
+def levels(rows, wide):
+    """The proposer's grid: measured levels only, unless `wide` asks for extrapolation.
+
+    A flat measured axis read by a smooth fit becomes "the edge is best", so the first proposal
+    (grad with c=0) extrapolated one step past the measured range and lost 0.0955 nats. The grid is
+    therefore clipped to levels somebody actually ran; recombining measured levels is interpolation.
+    """
+    micro = [r for r in rows if r["rung"] == 0.0]
+    c = sorted({round(r["c"], 4) for r in micro if r["rule"] == 1.0})
+    s = sorted({round(r["s"], 3) for r in micro if r["a"] > 0})
+    a = sorted({round(r["a"], 3) for r in micro if r["a"] > 0})
+    lr = sorted({round(r["lr_scale"], 3) for r in micro})
+    if wide:
+        c, a, lr = sorted(set(c) | {0.0, 0.3}), sorted(set(a) | {0.25, 0.75}), sorted(set(lr) | {1.0, 1.15})
+        s = sorted(set(s) | {0.02, 0.15})
+    return c, s, a, lr
+
+
+def advise(k=200, top=5, wide=False):
     rows = load()
     X, y = design(rows, k), np.array([r["target"] for r in rows])
     net = fit_net(X, y)
+    c_levels, s_levels, a_levels, lr_levels = levels(rows, wide)
     grid = []
     for rule in (0.0, 1.0):
-        for a in (0.0, 0.25, 0.5, 0.75):
-            for s in (0.02, 0.05, 0.08, 0.15) if a else (0.0,):
-                for c in (0.0, 0.1119, 0.3):
-                    for lr in (1.0, 1.15):
+        for a in (0.0, *a_levels):
+            for s in (s_levels if a else (0.0,)):
+                for c in (c_levels if rule else c_levels[:1]):
+                    for lr in lr_levels:
                         grid.append((rule, a, s, c, lr))
+    print(f"  measured levels: c {c_levels} s {s_levels} a {a_levels} lr {lr_levels}")
     # held out: the controlling run is adam, so a proposal is scored against its own control's
     # measured endpoint, not against the fit's intercept
     ctrl = float(
@@ -273,16 +293,119 @@ def advise(k=200, top=5):
     return out[:top]
 
 
+def delta_targets(rows):
+    """Each run's endpoint minus the adam control of the SAME invocation.
+
+    Absolute endpoints move by up to 0.13 nats between invocations because every invocation draws
+    its own data order; that offset is twice the 0.05 gate, so a proposer that ranks absolute levels
+    ranks the invocation, and the same settings change rank from file to file. A paired delta removes
+    the offset by construction.
+    """
+    out = {}
+    by_file = {}
+    for r in rows:
+        by_file.setdefault((r["file"], r["rung"]), []).append(r)
+    for rs in by_file.values():
+        ctrl_rows = [r["target"] for r in rs if r["rule"] == 0.0 and r["a"] == 0.0]
+        if not ctrl_rows:
+            continue  # no control in this invocation -> no paired delta
+        ctrl = float(np.mean(ctrl_rows))
+        for r in rs:
+            out[id(r)] = r["target"] - ctrl
+    return out
+
+
+def delta_design(rows):
+    d = delta_targets(rows)
+    keep = [r for r in rows if id(r) in d]
+    return np.array([setting_feats(r) for r in keep], dtype=float), np.array([d[id(r)] for r in keep])
+
+
+def delta_loo(rows, lam=1e-1, epochs=400, seed=0):
+    """Leave-one-SETTING-out MAE on the paired delta: the number a proposal may rest on."""
+    X, y = delta_design(rows)
+    keep = [r for r in rows if _has_delta(rows, r)]
+    keys = [key(r) for r in keep]
+    errs = []
+    for g in sorted(set(keys)):
+        test = np.array([k == g for k in keys])
+        if test.sum() == 0 or (~test).sum() < 8:
+            continue
+        net = fit_net(X[~test], y[~test], lam=lam, epochs=epochs, seed=seed)
+        m, _ = predict_net(net, X[test])
+        errs.extend(np.abs(m - y[test]).tolist())
+    return float(np.mean(errs)) if errs else float("nan"), len(errs)
+
+
+def _has_delta(rows, r):
+    return id(r) in delta_targets(rows)
+
+
+def advise_delta(top=5, wide=False, lam=1e-1, epochs=400):
+    rows = load()
+    X, y = delta_design(rows)
+    keep = [r for r in rows if _has_delta(rows, r)]
+    net = fit_net(X, y, lam=lam, epochs=epochs)
+    c_levels, s_levels, a_levels, lr_levels = levels(rows, wide)
+    grid = []
+    for rule in (0.0, 1.0):
+        for a in (0.0, *a_levels):
+            for s in (s_levels if a else (0.0,)):
+                for c in (c_levels if rule else c_levels[:1]):
+                    for lr in lr_levels:
+                        grid.append((rule, a, s, c, lr))
+    # measured deltas per setting, for the honesty column
+    d = delta_targets(rows)
+    seen = {}
+    for r in keep:
+        seen.setdefault(key(r), []).append(d[id(r)])
+    out = []
+    for rule, a, s, c, lr in grid:
+        if rule == 0.0 and c != c_levels[0]:
+            continue
+        f = setting_feats({"rule": rule, "a": a, "s": s, "c": c, "lr_scale": lr, "rung": 0.0})
+        m, sd = predict_net(net, np.array([f], dtype=float))
+        k = (rule, round(a, 3), round(s, 3), round(c, 4), lr, 0.0)
+        meas = float(np.mean(seen[k])) if k in seen else None
+        out.append(
+            {
+                "rule": "grad" if rule else "adam",
+                "a": a,
+                "s": s,
+                "c": c,
+                "lr": lr,
+                "pred": float(m[0]),
+                "sd": float(sd[0]),
+                "measured": meas,
+            }
+        )
+    out.sort(key=lambda r: r["pred"] + 0.5 * r["sd"])
+    print(f"  {len(keep)} paired rows, {len(seen)} measured settings, delta target sd {float(np.std(y)):.4f}")
+    for r in out[:top]:
+        meas = "unrun" if r["measured"] is None else f"{r['measured']:+.4f}"
+        print(
+            f"  {r['rule']:4s} a={r['a']:<4g} s={r['s']:<5g} c={r['c']:<6g} lr={r['lr']:<6g} "
+            f"pred {r['pred']:+.4f} +- {r['sd']:.4f}  measured {meas}"
+        )
+    print("  a proposal is a hypothesis: it must be trained and scored before it is quoted")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["fit", "advise"])
+    ap.add_argument("cmd", choices=["fit", "advise", "advise-delta", "delta-loo"])
     ap.add_argument("--k", type=int, default=200)
     ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--wide", action="store_true", help="allow extrapolation past the measured levels")
     a = ap.parse_args()
     if a.cmd == "fit":
         fit()
+    elif a.cmd == "advise":
+        advise(a.k, top=a.top, wide=a.wide)
+    elif a.cmd == "advise-delta":
+        advise_delta(top=a.top, wide=a.wide)
     else:
-        advise(a.k, top=a.top)
+        mae, n = delta_loo(load())
+        print(f"  delta LOO (leave one setting out): mae {mae:.4f} over {n} rows")
 
 
 if __name__ == "__main__":

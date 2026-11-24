@@ -2909,3 +2909,48 @@ then scores the deployed function (ternary codes, int8 acts) on 32 held-out batc
 different functions, and no per-tensor averaging recovers either. The 28-pair search in T17.2 is
 therefore closed before it was built; the criterion it was meant to produce is unnecessary because
 no pair merges. Depth sharing must be trained in, as `ModelCfg.depth` already does.
+
+### The paired-delta proposer is a null; the curve-conditioned one is not (2026-11-24)
+
+Absolute endpoints move up to 0.13 nats between invocations (each invocation draws its own data
+order), which is twice the 0.05 gate, so `advise` ranking absolute levels inherits that offset: on
+the clipped measured grid it still put plain `grad` (measured 5.3278) above
+`grad + boundary a=0.5 s=0.05` (measured 5.2497). Predicting the paired delta instead removes the
+offset by construction and was tried here (`advisor.py::delta_targets`, `delta_loo`, `advise-delta`):
+
+| predictor | target | LOO MAE |
+|---|---|---:|
+| setting + control curve (MLP) | absolute nats | 0.0250 |
+| setting only (MLP) | paired delta vs same-file adam | **0.0501** |
+
+78 paired rows, 16 measured settings, delta sd 0.0677. The setting surface carries a ~0.05 signal in
+0.068 of spread, and six coarse features cannot resolve it; the ensemble's own spread collapsed to
+0.0000, so even its uncertainty is uninformative. Its top proposals were `a=1.0, s=0.5`, a corner
+measured at +0.10 nats.
+
+Conclusion: a surrogate here can kill a run early (0.032 nats at 200 steps, measured) and can rank a
+shortlist of settings only through the curve it sees, not from the setting alone. "Predict the optimal
+training settings" is not supported by 78 rows over 16 settings; the honest version is
+propose-then-train, and the proposal has to be inside the measured box.
+
+## Both gradient-side rules transfer to natural text (2026-11-24)
+
+The paper's open limitation was "one corpus family only" (wikitext-2). Re-ran the four arms on
+TinyStories: small rung (13.0M), 3,000 steps = 18.4M tokens per arm, batch 12 x 512, 3 paired seeds,
+one invocation, `logs/rule_ts_small.json`.
+
+| arm | val | steps-to-target | paired vs adam |
+|---|---:|---:|---|
+| adam | 2.2191 | 2476 | - |
+| grad c=0.1119 | 2.1766 | 2265 (-8.5%) | -0.0425, sd 0.0074, se 0.0043 |
+| boundary a=0.5 s=0.05 | 2.1362 | 2049 (-17.2%) | -0.0829, sd 0.0085, se 0.0049 |
+| **grad + boundary** | **2.1068** | **1864 (-24.7%)** | **-0.1123, sd 0.0051, se 0.0030** |
+
+All three arms improve on every seed. The combination beats grad by 0.0698 and boundary by 0.0294,
+so both parts still add on real stories. Additivity: sum of parts -0.1254, combination -0.1123 =
+**90%** (micro 93%, reference wt2 78%).
+
+The ordering swaps with the corpus: on wikitext-2 the grad rule was the stronger half
+(-0.104 vs -0.102 at reference, -0.088 vs -0.064 at micro), on TinyStories the boundary surrogate is
+(-0.083 vs -0.043). The sum is what transfers, not which part carries it. Cost was 3.4 h of GPU, not
+the ~100 min the first estimate said, because the small rung moves 18.4M tokens per seed, not 12.3M.

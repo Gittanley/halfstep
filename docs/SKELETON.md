@@ -523,7 +523,7 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/advisor.py (289 lines)
+# bench/advisor.py (412 lines)
   TAIL = ...  #:32
   FILES = ...  #:33
   FILE_META = ...  #:34
@@ -544,8 +544,14 @@ that needs the body.
   def predict_net(net, X)  #:180  
   def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False)  #:186  
   def fit(ks=(100, 200))  #:203  
-  def advise(k=200, top=5)  #:227  
-  def main()  #:276  
+  def levels(rows, wide)  #:227  
+  def advise(k=200, top=5, wide=False)  #:245  
+  def delta_targets(rows)  #:296  
+  def delta_design(rows)  #:318  
+  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:324  
+  def _has_delta(rows, r)  #:340  
+  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:344  
+  def main()  #:393  
 
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
@@ -1106,7 +1112,7 @@ that needs the body.
   def val_with_static_scales(model, batches, device, scales)  #:69  
   def main(argv=None)  #:93  
 
-# bench/rule_screen.py (189 lines)
+# bench/rule_screen.py (196 lines)
   RUNGS = ...  #:29
   RULES = ...  #:30
   def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:33  

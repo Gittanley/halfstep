@@ -1609,3 +1609,9 @@ and the fit extrapolated one step past the edge.
 Rule that follows: a proposal is an extrapolation until an arm is run, and the proposer's search grid
 must be clipped to the convex hull of the measured settings. Follow-up (not started): fit the proposer
 with a monotone/envelope penalty on axes whose measured span is flat, and re-test on held-out arms.
+
+Follow-up measured the same night: the paired-delta proposer (setting only, target = run minus its
+own invocation's adam control) scores LOO MAE **0.0501** on 78 rows / 16 settings against a delta sd
+of 0.0677, and its top picks were a corner measured at +0.10 nats. So the setting surface does not
+carry enough signal for six coarse features; what works is the curve-conditioned absolute predictor
+(0.025) used as an early kill, and propose-then-train inside the measured box.

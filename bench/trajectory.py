@@ -17,6 +17,7 @@ from __future__ import annotations
 import glob
 import json
 import math
+import pathlib
 
 import numpy as np
 
@@ -24,9 +25,17 @@ CUTS = (25, 50, 100, 200, 400, 600)
 TAIL = 25
 
 
+# Runs from a different corpus or rung land at a different loss level (TinyStories small sits ~0.12
+# nats below wikitext-2 micro), and the predictor's feature is the curve's own level, so pooling them
+# teaches corpus identity. They are separate pools until a normalised version is built.
+SKIP = {"rule_ts_small"}
+
+
 def runs(pattern="logs/rule_*.json"):
     out = []
     for f in sorted(glob.glob(pattern)):
+        if pathlib.Path(f).stem in SKIP:
+            continue
         d = json.load(open(f, encoding="utf-8"))  # noqa: SIM115
         for label, seeds in d["runs"].items():
             for r in seeds:

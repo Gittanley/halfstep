@@ -165,6 +165,13 @@ def main():
             % (label, np.mean(vals), len(vals), np.mean([r["sec"] for r in res[label]]))
         )
 
+    # write the runs before the summary: a crash in the summary (a label collision did that once)
+    # must not cost the training time that produced them
+    pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(args.out).write_text(
+        json.dumps({"rung": args.rung, "steps": args.steps, "runs": res}, indent=1), encoding="utf-8"
+    )
+
     base = res.get("adam", [])
     # without the control arm there is nothing to compare to: use the first arm's own final loss, so
     # steps-to-target still means "steps to the level this run ends at" rather than 0 for every arm
