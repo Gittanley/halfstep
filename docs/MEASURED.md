@@ -2954,3 +2954,25 @@ The ordering swaps with the corpus: on wikitext-2 the grad rule was the stronger
 (-0.104 vs -0.102 at reference, -0.088 vs -0.064 at micro), on TinyStories the boundary surrogate is
 (-0.083 vs -0.043). The sum is what transfers, not which part carries it. Cost was 3.4 h of GPU, not
 the ~100 min the first estimate said, because the small rung moves 18.4M tokens per seed, not 12.3M.
+
+## Kaggle v18: 2 epochs at global batch 16 loses to 1 epoch at batch 8 (2026-11-24)
+
+The pushed kernel ran 94,000 steps at global batch 16 (2 x T4, 8 per card) = 770M tokens = 2 epochs,
+int path, act-ckpt, no-deterministic. 22,062 s = 6.13 h of quota, 34,904 tok/s, peak 1,126 MiB.
+Final train loss 1.5612 (local 1-epoch run: 1.4082). Scored the fetched ck.pt through the standard
+export (fresh model, save_compressed emb8 = 8.80 MiB):
+
+| artifact | tokens | batch | val (512-batch protocol) |
+|---|---:|---:|---:|
+| shipped (local, fp32 masters) | 385M | 8 | **1.5050** |
+| kaggle v18 (int path) | 770M | 16 | 1.5973 (+0.092) |
+
+Doubling tokens did not help because the update count stayed 94,000: each update carried 2x the
+tokens, which is the measured batch penalty (equal tokens, halved updates), not a free second epoch.
+The batch rule predicted this: fixed TOKEN budget -> batch 8. A fair 2-epoch arm is 188,000 steps at
+global batch 8, or 47,000 steps at batch 16 compared at equal wall clock.
+
+Two confounds remain vs the local run: the int path and no-deterministic. The train-loss gap
+(1.5612 vs 1.4082) says the deficit is in training, not export. Cost: 6.13 GPU-h for a result the
+batch rule already priced. Rule: cost the update count of a Kaggle arm against the batch table
+BEFORE pushing.
