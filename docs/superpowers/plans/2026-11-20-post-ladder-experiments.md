@@ -1490,7 +1490,8 @@ training and no cooldown:
    against the unmerged checkpoint.
 3. Also evaluate attention-only tying across all 8 blocks, for the row the proposal assumes is free.
 
-Cost: load plus 28 x 3 evals, **about 4 minutes on the local card**. Gate: the best pair's merge delta.
+Cost: **30-45 min to build `bench/merge_eval.py`** (load the checkpoint, build each merged state dict,
+score it) plus **about 4 minutes of GPU** for 28 x 3 evals. Gate: the best pair's merge delta.
 Interpretation: **under +0.02 nats the cooldown is unnecessary** and the merged model can be exported
 immediately; between +0.02 and +0.05 it is a candidate that needs the short recovery in T17.4; at or above
 +0.05 it cannot beat tying from birth (+0.0191, measured, for a bigger cut), and the schedule is closed.
