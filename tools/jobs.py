@@ -285,8 +285,7 @@ JOBS: dict[str, Job] = {
         rate=18400.0,
         gate="promote at <= -0.05 nats paired (the reference rung's gate is ~0.05); anything smaller is "
         "inside the schedule and is recorded as a null",
-        next_pass="make it the default optimiser for new reference arms and record the transfer in "
-        "docs/MEASURED.md",
+        next_pass="make it the default optimiser for new reference arms and record the transfer in docs/MEASURED.md",
         next_fail="record the number, close T14.3, AdamW stays the default",
         block=_paired_gate(0.05, "adam"),
     ),
@@ -670,8 +669,12 @@ def cmd_doctor() -> int:
         if ln.startswith("| 2")
     ]
     print("last run        %s" % (rows[-1] if rows else "none recorded"))
+    from tools.bench_lint import main as _lint  # noqa: PLC0415  (keeps doctor dependency-free)
+
+    lint_rc = _lint(["--strict"])  # prints its own findings
+    print("lint            %s" % ("clean" if lint_rc == 0 else "FINDINGS above: fix before paying for GPU time"))
     print("\nfirst move on any failure: read NOTES.md, then docs/AUDIT.md, then the log in logs/.")
-    return 0
+    return lint_rc
 
 
 def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int:

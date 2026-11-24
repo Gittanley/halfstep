@@ -25,3 +25,14 @@ def test_the_estimate_counts_every_arm_in_one_invocation():
     # 4 arms x 3 seeds x 8.2M tokens at 18,400 tok/s, plus the fixed startup
     assert job.minutes(3) == pytest.approx(0.3 + 4 * 3 * 8.2e6 / 18400.0 / 60.0)
     assert job.minutes(3) > 80
+
+
+def test_doctor_runs_the_bench_lint_and_fails_on_a_finding(monkeypatch):
+    # a stale runner is cheaper to catch here than after it burns GPU time
+    from tools import bench_lint, jobs
+
+    assert bench_lint.main(["--strict"]) == 0  # the tree is clean, so doctor must pass
+    calls = []
+    monkeypatch.setattr(bench_lint, "main", lambda argv: calls.append(argv) or 1)
+    assert jobs.cmd_doctor() == 1
+    assert calls == [["--strict"]]

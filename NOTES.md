@@ -753,3 +753,4 @@ bench/pythia_ppl.py: Pythia-160M WT2 full test -- fp32 26.759 | int8 26.906 | in
 bench/hfmodel.py: GPT-NeoX qkv is interleaved per head and rotary is HALF-SPLIT (channel i vs i+rd/2); interleaved pairs give NLL 6.28 vs the correct 3.683138. Loader now batch-aware (B) with a _grab hook for calibration activations.
 tools/bench_lint.py: 3 static checks for bug classes ruff cannot see (corpus mismatch, summary-before-JSON, missing encoding); 0 findings on the tree, 3 tests.
 Gotcha: a whole-tree scan counts _tmp/ and kaggle/out/ copies of trainer/ as duplicates -- exclude them, they are untracked and imported by nothing.
+python -m tools.jobs doctor now runs tools.bench_lint --strict and exits 1 on a finding; self-tested (a crafted bad module in bench/ makes it exit 1, removing it exits 0).

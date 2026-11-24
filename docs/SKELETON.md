@@ -1793,10 +1793,11 @@ that needs the body.
   @cuda def test_int8_dx_matches_the_quantised_fp32_gradient()  #:119  
   @cuda def test_integer_path_survives_gradient_checkpointing()  #:134  
 
-# tests/test_jobs.py (27 lines)
+# tests/test_jobs.py (38 lines)
   @pytest.mark.parametrize("name", sorted(JOBS)) def test_a_job_without_an_explicit_step_count_keeps_the_bench_default(name): # passing "0" would run zero steps and leave the gate reading a curve that never moved  #:7  
   def test_an_explicit_step_count_is_forwarded()  #:16  
   def test_the_estimate_counts_every_arm_in_one_invocation()  #:22  
+  def test_doctor_runs_the_bench_lint_and_fails_on_a_finding(monkeypatch): # a stale runner is cheaper to catch here than after it burns GPU time  #:30  
 
 # tests/test_kv_cache.py (91 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  
@@ -2043,7 +2044,7 @@ that needs the body.
   def commits(limit=200)  #:16  
   def main()  #:32  
 
-# tools/jobs.py (817 lines)
+# tools/jobs.py (820 lines)
   LOG_DIR = ...  #:34
   RUNLOG = ...  #:35
   PAIRED = ...  #:37
@@ -2055,20 +2056,20 @@ that needs the body.
     def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:65  
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:95  
   def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:103  
-  def _cuda() -> bool  #:578  
-  def _cuda_name() -> str  #:584  
-  def _lock_state() -> str  #:590  
-  def _size(path: pathlib.Path) -> int  #:601  
-  def _mem() -> tuple[int, int]  #:607  
-  def _stamp() -> str  #:613  
-  def _parse(text: str) -> dict[str, Any]  #:617  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:627  
-  def cmd_list() -> int  #:639  
-  def cmd_doctor() -> int  #:647  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:677  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:746  
-  def cmd_next() -> int  #:779  
-  def main(argv: list[str] | None = None) -> int  #:794  
+  def _cuda() -> bool  #:577  
+  def _cuda_name() -> str  #:583  
+  def _lock_state() -> str  #:589  
+  def _size(path: pathlib.Path) -> int  #:600  
+  def _mem() -> tuple[int, int]  #:606  
+  def _stamp() -> str  #:612  
+  def _parse(text: str) -> dict[str, Any]  #:616  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:626  
+  def cmd_list() -> int  #:638  
+  def cmd_doctor() -> int  #:646  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:680  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:749  
+  def cmd_next() -> int  #:782  
+  def main(argv: list[str] | None = None) -> int  #:797  
 
 # tools/kaggle_drive.py (243 lines)
   ROOT = ...  #:23
