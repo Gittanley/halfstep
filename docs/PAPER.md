@@ -339,6 +339,12 @@ time to a loss target; reusing weights (same FLOPs, fewer parameters) does not.
   both parts still add, so the effect is not a wikitext-2 artefact. The ordering swaps by
   corpus (the boundary surrogate is the stronger half on stories), so what transfers is the
   sum, not the ranking. No claim about code, multilingual, or long-context data.
+- **The artifact is a domain compressor, and the numbers say so.** Out of domain the same
+  7.45 MiB file scores 6.1554 nats (3.0865 BPB) on the wikitext-103 test split, against 2.1986
+  for bz2 and 2.7513 for zlib on the same text: it loses to a generic compressor the moment the
+  text changes register. In domain it beats lzma by 3.2x (0.5159 vs 1.6389). Every BPB claim in
+  this paper is a TinyStories claim; a general model needs a general corpus and a wider
+  vocabulary, not a harder squeeze of this one.
 - **The loss law does not transfer.** A fitted `L(N, D)` from a 4-point ladder predicted
   the depth-sharing penalty as +0.0649 against a measured +0.0191, and no alpha in
   -0.40..0.80 reconciles it. The reason generalises: all ladder arms saw 2.15M tokens,
@@ -375,6 +381,10 @@ Durable record: `docs/MEASURED.md` (every number above, with protocol),
 |---|---:|---:|---:|---|
 | `model_ref_codes.npz` | 7.451 MiB | **1.5050** | 0.5159 | mixed int8/int4 embedding, shipping form |
 | `model_ref_codes_q4.npz` | 6.82 MiB | - | - | 4-bit embedding; coherent but loopier (distinct-3 0.879 vs 0.979) |
+
+Out of domain, `model_ref_codes.npz` on wikitext-103 test (100 batches, 409,600 tokens, 0.3476
+tokens/byte): 6.1554 +-0.0109 nats, 3.0865 +-0.0055 BPB. Same text, generic compressors: bz2
+2.1986, lzma 2.2702, zlib9 2.7513 BPB. See Section 6.
 
 Ternary block weights, int8 activations, int8/4-bit embedding tables; 25,165,824 ternary
 parameters at 0.20 bytes/param against an entropy floor of 0.1981. The file is 4.2% of

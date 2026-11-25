@@ -90,6 +90,9 @@ reference 0.05, TinyStories reference 0.01. A result inside those numbers is a n
 | `bigbatch` arm | premise unachievable (accum 3 measured 1.333x, later fixed to 1.0000) | the bug is fixed; the lever is untested but low value |
 | 8-bit Adam as quality | micro -0.0583 (se 0.0621, null) for +26% step | none |
 | Muon-style orthogonalisation of the exported codes | n/a | unmeasured, no theory link to ternary |
+| Scheduler decay inside the rule (`aug_sched`, exponent 0.671) | +0.0140 (se 0.0161): the gradient term is not a front-loaded bonus | none |
+| `sqrt(v)` replaced by a cube root (`aug_p3`) | +0.7797 (se 0.0128): Adam's second-moment root is not a free parameter | none |
+| Deriving the rule constant from 1-step loss curvature (A5) | the quadratic through the loss probes has its vertex at c < 0 while val wants c ~ 0.11: the gradient term pays by leaving stale second-moment geometry over hundreds of steps | a multi-step objective, not a 1-step one |
 
 ## 5. Data, corpus, tokenizer
 
@@ -128,6 +131,9 @@ reference 0.05, TinyStories reference 0.01. A result inside those numbers is a n
 | Greenfield search for a uP law | the rule form contains no N, d or T and v cancels: no law to fit | measure gain per rung instead |
 | Depth-dependent boundary width s(l) | V_l(s) spans 1.03x across 34 matrices; equalising returns a_l 0.496-0.497 | none |
 | Scale-transfer (eta*, c*) from 50+ runs | not identifiable from 3 rungs; the fitted ladder law misses loop4 by 3.4x | a 4th rung, or none |
+| Fitting a curve shape on a prefix (A4) | power law fitted on a 25-400 step prefix: paired-delta MAE 0.358/0.092/0.076/0.037/0.019 against the ridge's 0.052 at K=100 and 0.032 at K=200 | the ridge read already does this; describing a curve is not extrapolating it |
+| Telemetry channels as a per-seed predictor (12 arms) | early train loss +0.992, late `dw_spread` -0.984, `p_ent` +0.993, but partly-held controls -0.963/+0.989 and within-arm (36 rows) -0.003/+0.088: both survivors are relabelled curve position | arm-level only, and already inside the 15 `diag_summary` features |
+| A 10-policy knob sweep at 200 steps (`bench/diag_sweep.py`) | per-step diagnostic work dominates at 200 steps: 856 s cumulative against a 90 s estimate for 2 of 10 policies | arm-diverse re-collection at 700 steps costs the same GPU time and resolves more |
 
 ## 8. Second angles worth an actual run (ranked, with cost)
 

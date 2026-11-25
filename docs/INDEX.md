@@ -330,18 +330,18 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:618
   A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:628
 
-## docs/GRAVEYARD.md (147 lines, 13.5 KB)
+## docs/GRAVEYARD.md (153 lines, 15.0 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
   1. Arithmetic and kernels  #:10
   2. Compression, quantisation, artifact bytes  #:28
   3. Architecture and capacity  #:52
   4. Optimiser, update rule, schedule  #:73
-  5. Data, corpus, tokenizer  #:94
-  6. Decoding, generation, long context  #:104
-  7. Meta: supervisors, symbolic search, tooling  #:115
-  8. Second angles worth an actual run (ranked, with cost)  #:132
+  5. Data, corpus, tokenizer  #:97
+  6. Decoding, generation, long context  #:107
+  7. Meta: supervisors, symbolic search, tooling  #:118
+  8. Second angles worth an actual run (ranked, with cost)  #:138
 
-## docs/PAPER.md (382 lines, 19.1 KB)
+## docs/PAPER.md (392 lines, 19.8 KB)
   Distilling a ternary training rule  #:1
   Abstract  #:11
   1. Scope and what this is not  #:49
@@ -357,9 +357,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   4. Second result: log-domain Adam on sparse gradients  #:272
   5. Third result: depth sharing is asymmetric  #:296
   6. What we did not establish, and why it matters  #:318
-  7. Related work  #:347
-  8. Reproduction  #:357
-  9. Artifact  #:372
+  7. Related work  #:353
+  8. Reproduction  #:363
+  9. Artifact  #:378
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)
