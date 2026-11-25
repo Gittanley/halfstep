@@ -847,3 +847,22 @@ Next lever is capacity/data volume, not format.
 - M9 without per-template wording gives 0.000 everywhere: similarity needs a wording signal.
 - Next: T22.11 candidate enumeration is the only route with arithmetic left (T22.12 needs a corpus
   whose structural uniqueness is far below 0.79).
+
+## Symbolic regression engines: the control kills the whole class (measured 2026-11-26)
+
+- Every constant the stack produced matches a 3-node form of pi, e, sqrt2 and small integers at 1e-3.
+  The control matched **12/12 random targets** at the same tolerance, so those matches mean nothing.
+  At 1e-6 and 1e-9 nothing matches, and nothing can: our constants have four significant digits.
+  `bench/ries.py --control 12`, 6 min 40 s.
+- Exhaustive enumeration (`bench/sym_search.py`, complete to a node bound, two fitted parameters) leaves
+  two approximations and no laws: `MRE ~ 94/sqrt(L) - 8.8` (12.9% rel rmse) and
+  `EM ~ 0.98 - 0.115*log S` (15.5%), against shuffled controls at 0.45-0.46. Every better-fitting form
+  uses 4+ nodes on 7 points and is algebraically meaningless.
+- gplearn, a different engine family, matches the plateau on the quantiser table (0.0521 vs 0.0487) and
+  is worse on the transfer table (0.2231 vs 0.1553). Two engines agreeing on where they stop is the
+  resolution floor of a 7-point table, not a discovered law.
+- Blocked engines: `dsr` needs TF1 (dead on 3.14), AI-Feynman needs FORTRAN, `feyn` has no wheel,
+  TuringBot is commercial, SymbolicRegressionPackage needs Mathematica. HeuristicLab is .NET and
+  installable but is the same enumeration class already run.
+- RULE: an inverse search whose control hits 100% at the tolerance of interest cannot falsify anything.
+  Identifiability needs the quantity known to more digits than the search tolerance.

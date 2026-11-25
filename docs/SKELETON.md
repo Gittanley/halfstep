@@ -1439,6 +1439,21 @@ that needs the body.
   def data_steps(data)  #:80  
   def main()  #:84  
 
+# bench/ries.py (187 lines)
+  CAP = ...  #:19
+  BASE = ...  #:20
+  def _fmt(v)  #:25  
+  def _key(v)  #:32  
+  def _keep(v)  #:36  
+  def _binaries(a, sa, na, b, sb, nb, out)  #:42  
+  def _unary(a, sa, na, n, out)  #:61  
+  def _step(pool, base, out, nodes)  #:75  
+  def search(target, tol=1e-3, nodes=7, seconds=90.0, verbose=False)  #:84  
+  def report(constants, tol=1e-3, nodes=7, seconds=90.0)  #:112  
+  def control(n=12, tol=1e-3, nodes=7, seconds=60.0, seed=0)  #:127  
+  MEASURED = ...  #:141
+  def main()  #:158  
+
 # bench/rot_quant.py (125 lines)
   def train(rung, steps, seed, train_dir, device, norm)  #:29  
   def static_scales(model, batches, device)  #:45  
@@ -1591,6 +1606,23 @@ that needs the body.
   def score(model, cfg, sp, rows, n)  #:26  
   def train_rows(path, limit)  #:39  
   def main(argv=None)  #:50  
+
+# bench/sym_search.py (221 lines)
+  MAX_POOL = ...  #:22
+  def _fit(y, f)  #:25  
+  def _key(f)  #:40  
+  def _keep(f)  #:44  
+  def _combine(level, atoms, out)  #:48  
+  def enumerate_forms(vars_, y, nodes=7)  #:74  
+  def permutation_null(vars_, y, nodes=7, n_perm=8, seed=0)  #:99  
+  def study(name, vars_, y, nodes=7, n_perm=8, seed=0)  #:111  
+  def gp(name, vars_, y, seed=0, gens=20, pop=500)  #:133  
+  MRE_LEVELS = ...  #:164
+  MRE_PCT = ...  #:165
+  M9_S = ...  #:167
+  M9_EM = ...  #:168
+  def tables()  #:171  
+  def main()  #:185  
 
 # bench/symbolic.py (229 lines)
   CKPT = ...  #:33
@@ -2402,6 +2434,11 @@ that needs the body.
 # tests/test_swiglu.py (24 lines)
   def test_swiglu_at_two_thirds_width_keeps_the_parameter_count()  #:9  
   def test_swiglu_block_runs_and_backpropagates()  #:17  
+
+# tests/test_sym_search.py (34 lines)
+  def test_fit_recovers_scale_and_offset()  #:10  
+  def test_the_enumerator_finds_an_exact_form()  #:19  
+  def test_a_monotone_table_beats_its_own_permutation_control()  #:27  
 
 # tests/test_symbolic_chooser.py (49 lines)
   def _synthetic(seed=0, n=100)  #:11  

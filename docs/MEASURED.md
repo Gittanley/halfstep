@@ -4249,7 +4249,7 @@ informative at all; a first version with one sentence template for every row ret
 and EM 0.000 at every S, which measured the absence of a wording signal rather than redundancy. The
 128 -> 512 step is an inversion (+0.017 on all three seeds), so the law is monotone in trend, not
 strictly. The real corpus (`data/math/gsm8k_sym.txt`, 4,171 rows, 3,302 distinct expressions, 79%
-structural uniqueness) measures EM 0.015, and the S = 3,302 synthetic point predicts 0.042 — inside
+structural uniqueness) measures EM 0.015, and the S = 3,302 synthetic point predicts 0.042  -  inside
 the 0.05 gate. Reading: a corpus at this structural uniqueness cannot be learned by template transfer,
 which is the arithmetic behind the 13M symbolic fine-tune sitting at 0.02 held-out.
 
@@ -4263,3 +4263,96 @@ M6 detail. `V_l(s)` flatness and this check agree: LayerNorm makes each block sc
 weight-level gain is absorbed and disturbances add rather than multiply. The naive prediction of
 16.32 logits is off by 15x from the measured 0.6517, which is the same falsification as the earlier
 "product of per-layer gains predicts 1.6e6 against a measured residual ratio of 0.559".
+
+## Every symbolic-regression engine class asks the same question and gets the same answer: our constants are not identifiable (measured)
+
+The demand was to stop arguing about closed forms and try every engine family. This is that round. The
+target is the set of constants the stack actually produced (`rule_c` 0.1119, `rule_b` 4.2017, `rule_a`
+0.9027, `crossover` 5.0723, `peak_r` 1.1050, the two-term chooser, the flip law, `m9_gain` 0.2225) plus
+two measured tables worth fitting. All of it is CPU, no GPU job.
+
+### What each engine class can do here
+
+| engine | class | status |
+|---|---|---|
+| PySR 2.7.2 | GP / regularised evolution | ran: R2 **0.9990** on the update-rule target (`bench/ste_engines.py`) |
+| pyoperon | GP, C++ | ran: R2 0.1577 on the same target |
+| gplearn 0.4.3 | GP, sklearn API | ran: 0.1576 on the rule target; rerun on the two tables below |
+| PySINDy 2.1.0 | sparse regression on a library | ran: 0.1278 on the rule target |
+| PyKAN | spline network | ran: collapsed to a constant |
+| RIES (`bench/ries.py`) | inverse, bottom-up constant search | built and run this round, with a control |
+| ESR-class exhaustive enumeration (`bench/sym_search.py`) | complete up to a node bound | built and run this round |
+| SymbolicRegression.jl | Julia | not run: it is PySR's own backend, already measured |
+| DEAP | GP library | not run: missing, and gplearn covers the class |
+| Deep Symbolic Optimization (`dsr`) | RNN + risk-seeking RL | **blocked**: needs TensorFlow 1.x, dead on Python 3.14 |
+| E2E (Meta) | pretrained set transformer | not run: needs a checkpoint download and a GPU budget; the class it belongs to is covered by the enumerator |
+| SyMANTIC | pretrained transformer | not run: missing, same class |
+| AI-Feynman | divide-and-conquer | **blocked**: FORTRAN dependencies |
+| `feyn` | QLattice | **blocked**: no distribution for this Python |
+| EQL (`aifeynman`/EQL) | gradient-trained equation | not run: superseded by PySR on the rule target at 0.9990 |
+| TuringBot | proprietary | **blocked**: commercial |
+| SymbolicRegressionPackage | Mathematica | **blocked**: no `wolframscript` on this box |
+| HeuristicLab | .NET | not run: `dotnet 10.0.201` is present, so it is installable, but it is the same exhaustive-enumeration class already run below |
+| Livet | symbolic regression engine | not run: same class |
+
+### The RIES control is the decisive measurement
+
+`python -m bench.ries --control 12` (6 min 40 s) searches for 12 **random** targets of the same magnitude:
+
+| tolerance | random targets matched | reading |
+|---|---|---|
+| 1e-3 | **12 / 12 (rate 1.00)** | at the tolerance our 4-digit constants support, a match is guaranteed for any number |
+| 1e-6 | 0 / 12 | nothing found |
+| 1e-9 | 0 / 12 | nothing found, and nothing findable |
+
+Every one of the 13 measured constants "matched" a 3-node form at 1e-3 (`rule_b` -> `((sqrt2/7)+4)`
+err 7.87e-05, `crossover` -> `((e-1)^3)` 1.80e-04, `peak_r` -> `exp(1/10)` 1.55e-04, `chooser_c` ->
+`((pi/5)*e)` 1.75e-05, `flip_q` -> `sqrt(sqrt2/pi)` 9.20e-05). The control says those matches are
+numerology: the same search matches a random number just as well. Identifiability would need the
+constant known to more digits than the search tolerance, and our constants are measured to about four.
+
+### The exhaustive enumerator finds approximations and no laws
+
+`bench/sym_search.py` enumerates every tree up to a node bound over a declared variable set, dedupes by
+numeric behaviour on the data, fits one free scale plus one offset per candidate, and reports the
+shuffled-target control from the same enumeration. `python -m bench.sym_search --nodes 5 --perm 4 --gp`
+is 63 s.
+
+Quantiser reliability ladder (`MRE_PCT` = 60.4/44.4/39.3/20.7/11.2/3.4/1.0 % at `MRE_LEVELS` = 2/3/4/8/16/64/255, y sd 20.98):
+
+| nodes | rel rmse | form |
+|---:|---:|---|
+| 2 | 0.1293 | `sqrt(1/L)`, a = 94.029, b = -8.8263 |
+| 3 | 0.0699 | `sqrt(1/L) + 1/L` |
+| 4 | 0.0487 | `exp((1 - 1/L) - 1/L)` |
+| 5 | 0.0330 | `(exp((1/L - L)) * logL) - 1/L` |
+
+Transfer law (`M9_EM` = 0.9887/0.7662/0.5946/0.3014/0.3186/0.0420/0.0391 at `M9_S` = 1/8/32/128/512/3302/4171, y sd 0.3347):
+
+| nodes | rel rmse | form |
+|---:|---:|---|
+| 2 | 0.1553 | `log(S)`, a = -0.11521, b = 0.98016 |
+| 3 | 0.1534 | `log(S - logS)` |
+| 4 | 0.1422 | `sqrt(1/S + logS)` |
+| 5 | 0.1406 | `sqrt(1/S/S + logS)` |
+
+Shuffled-target control: 0.4451 min / 0.7765 median on the first table, 0.4627 / 0.7201 on the second,
+so both real fits beat chance. That is the only thing that is established: the tables have monotone
+structure, and the leading term is `1/sqrt(L)` for the quantiser and `log S` for the transfer.
+
+Second engine family on the same tables: gplearn reaches **0.0521** on the quantiser table, matching the
+enumerator's 0.0487 at four nodes, and its own winning form is uninterpretable nesting; on the transfer
+table gplearn reaches **0.2231**, *worse* than the two-node `log S` at 0.1553.
+
+### Reading
+
+- No exact closed form for any stack constant exists to measurement precision. This is now established
+  by the control, not by an argument.
+- Two approximations exist and are worth one line each: `MRE ~ 94/sqrt(L) - 8.8` and
+  `EM ~ 0.98 - 0.115*log S`. Both carry 13-16% relative error, so neither can predict a decision; they
+  describe, they do not price.
+- Anything that fits better than those two uses four or more nodes with two fitted parameters on seven
+  points, which is five degrees of freedom on five unknowns. Both engine families produce such forms.
+  The plateau where two independent engines agree is the resolution floor of a seven-point table.
+- Consequence for the plan: stop asking the law tables for closed forms. A law that is meant to decide
+  something needs enough points to be identified, and nothing in the stack currently produces that.

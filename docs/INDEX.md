@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (849 lines, 101.4 KB)
+## NOTES.md (868 lines, 102.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -77,8 +77,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The arithmetic arm (measured 2026-11-25)  #:814
   Distil to math (measured 2026-11-25)  #:831
   Part III class B (measured 2026-11-26)  #:841
+  Symbolic regression engines: the control kills the whole class (measured 2026-11-26)  #:851
 
-## docs/MEASURED.md (4265 lines, 253.9 KB)
+## docs/MEASURED.md (4358 lines, 259.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -250,6 +251,11 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)  #:4173
   Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall  #:4201
   Part III class B: four of the six derivable claims survive, two do not (measured)  #:4231
+  Every symbolic-regression engine class asks the same question and gets the same answer: our constants are not   #:4267
+  What each engine class can do here  #:4274
+  The RIES control is the decisive measurement  #:4298
+  The exhaustive enumerator finds approximations and no laws  #:4314
+  Reading  #:4347
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -280,7 +286,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (814 lines, 65.7 KB)
+## docs/PLAN.md (816 lines, 66.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -321,40 +327,40 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:264
   Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:300
   A. Settled here, with the measurement that settles it  #:305
-  B. Derivable, needs work, and the work is priced  #:322
-  C. Speculative: may not exist, do not promise  #:336
-  Part IV -- the KV and efficiency axis (wish 3)  #:351
-  What is already measured  #:353
-  Items  #:368
-  The efficiency ledger: every axis, its number, and its bound  #:383
-  Part V -- added on review: new items, placed by tier  #:407
-  Tier 0 (no GPU)  #:415
-  Tier 1 (under 20 min of GPU)  #:424
-  Tier 2 (30-90 min of GPU)  #:433
-  Tier 4 (price first, do not start)  #:441
-  Why these and not more  #:447
-  Part VI -- methodology: making the harness cheaper and more trustworthy  #:454
-  The three-window read, adopted  #:460
-  Seeds: two is enough, three only near the gate  #:484
-  New methodology items  #:502
-  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:515
-  What the harness still cannot do  #:541
-  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:550
-  M10.4 -- the telemetry block (built, one re-collect to judge)  #:608
-  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:616
-  A2 RESULT -- calibration passes only on the summary features (measured)  #:620
-  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:624
-  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:628
-  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:632
-  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:636
-  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:646
-  Part VII -- the thinking axis (wish 4: answer fast, think when it pays, tools when it must)  #:656
-  The honest floor first (measured, not assumed)  #:663
-  Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)  #:684
-  Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:713
-  Tier 2 -- the four compressions, priced by what they can move  #:727
-  Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:759
-  Order of spending  #:802
+  B. Derivable, needs work, and the work is priced  #:324
+  C. Speculative: may not exist, do not promise  #:338
+  Part IV -- the KV and efficiency axis (wish 3)  #:353
+  What is already measured  #:355
+  Items  #:370
+  The efficiency ledger: every axis, its number, and its bound  #:385
+  Part V -- added on review: new items, placed by tier  #:409
+  Tier 0 (no GPU)  #:417
+  Tier 1 (under 20 min of GPU)  #:426
+  Tier 2 (30-90 min of GPU)  #:435
+  Tier 4 (price first, do not start)  #:443
+  Why these and not more  #:449
+  Part VI -- methodology: making the harness cheaper and more trustworthy  #:456
+  The three-window read, adopted  #:462
+  Seeds: two is enough, three only near the gate  #:486
+  New methodology items  #:504
+  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:517
+  What the harness still cannot do  #:543
+  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:552
+  M10.4 -- the telemetry block (built, one re-collect to judge)  #:610
+  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:618
+  A2 RESULT -- calibration passes only on the summary features (measured)  #:622
+  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:626
+  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:630
+  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:634
+  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:638
+  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:648
+  Part VII -- the thinking axis (wish 4: answer fast, think when it pays, tools when it must)  #:658
+  The honest floor first (measured, not assumed)  #:665
+  Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)  #:686
+  Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:715
+  Tier 2 -- the four compressions, priced by what they can move  #:729
+  Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:761
+  Order of spending  #:804
 
 ## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

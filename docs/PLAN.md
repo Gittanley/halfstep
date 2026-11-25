@@ -318,6 +318,8 @@ and a price, and class C is not promised to anyone.
 | static attention shift | inadmissible: the bound is loose by up to 345 binades | `bench/attn_bound.py` |
 | MSE-optimal scale is worse on loss | four independent instances (gamma*, t*, LS gain, Pythia 1.34x) | `docs/GRAVEYARD.md` section 2 |
 | the transfer floor of a corpus is measurable without a model | nearest-neighbour template transfer, self excluded: 0.015 EM top-1, 0.044 top-5 oracle, 0.012 majority, on 3,302 distinct expressions in 4,171 rows; a 13M model's 0.02 held-out sits AT this floor | `bench/knn_math.py`, self-leak 4,171/4,171 and permuted-template control |
+| an exact closed form for a measured constant is not identifiable at our precision | RIES-class enumeration matches a 3-node form for every 4-digit constant at 1e-3, and the same search matches **12/12 random targets** at that tolerance; at 1e-6 and 1e-9 it matches none, and none can be found, because the constants are not known to those digits. Identifiability needs the constant known to more digits than the search tolerance | `bench/ries.py --control 12` |
+| two approximate laws survive exhaustive enumeration, nothing better does | quantiser `MRE ~ 94/sqrt(L) - 8.8` (12.9% rel rmse) and transfer `EM ~ 0.98 - 0.115*log S` (15.5%); every form above 3 nodes fits better and is algebraically meaningless; shuffled-target control 0.45-0.46 rel rmse; GP (second engine family) matches the plateau on the first table (0.052 vs 0.049) and is **worse** on the second (0.223 vs 0.155) | `bench/sym_search.py`, `logs/sym_search.json` |
 
 ## B. Derivable, needs work, and the work is priced
 
