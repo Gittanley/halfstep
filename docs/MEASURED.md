@@ -4227,3 +4227,39 @@ corpus reached tool EM 1.000 because it has eight families, i.e. repeated struct
 train does not. The next arm therefore has to change the data (repeat the structure: TinyGSM /
 OpenMathInstruct-2 at 50k-2M rows) or shrink the output space (enumerate templates, let the model
 rank candidates: T13.8 checker) - not add parameters.
+
+## Part III class B: four of the six derivable claims survive, two do not (measured)
+
+Protocol: `python -u -m bench.math_b` (44 s, CPU only, writes `logs/math_b.json`), tests
+`tests/test_math_b.py` (4). Each claim was written down with its gate in `docs/PLAN.md` Part III B
+before it was measured.
+
+| id | claim | measured | verdict |
+|---|---|---|---|
+| M1 | diagonal curvature tracks weight magnitude | corr(w^2,g^2) mean **+0.012** (range -0.175..+0.290), corr(\|w\|,\|g\|) +0.015, gate 0.300 | CLOSED-NEGATIVE (measured earlier) |
+| M2 | the batch optimum sits at the measured noise scale | early B_noise 2.3 -> bucket 4; measured best b8 with b4 tied; late B_noise ~40 -> bucket 32, which measures **+0.1880 nats worse** at fixed tokens | CONSISTENT where the batch is chosen, not at convergence |
+| M6 | a per-row gain cannot compound through depth | scalar scale absorbed to 1.24e-05; one block moves the logits 0.6046, all three 0.6517 (ratio **1.078**) against a naive `scale**3 = 16.32` | NO COMPOUNDING |
+| M7 | KV cache bytes/token `= 2*L*n_kv*hd*b` | 2,048 / 4,096 / 8,192 / 16,384 B per token at n_kv 1/2/4/8; allocator delta at the GQA arm 78.6 MB against the formula's 50.3 MB (**1.56x**) | formula prices the cache, not the peak |
+| M8 | `aug` helps because it takes a bigger effective step | `\|\|m + c*g\|\|/\|\|sqrt(v)\|\|` = **1.1121** (1.0728-1.1249) over 36 tensors -> **+0.0011** nats at the measured 0.01 nats per unit lr scale, against a measured **-0.0851** | CLOSED-NEGATIVE, the gain is directional |
+| M9 | transfer follows how often the same STRUCTURE repeats, not row count | fixed n = 4,171, S = 1/8/32/128/512/3302/4171 distinct templates -> EM **0.989 / 0.766 / 0.595 / 0.301 / 0.319 / 0.042 / 0.039**, three seeds spread < 0.02 | law exists in trend, one persistent inversion |
+
+M9 detail. The synthetic corpus gives each structure its own sentence skeleton (fixed name, item and
+verb per template index) so wording tracks structure, which is what makes a nearest neighbour
+informative at all; a first version with one sentence template for every row returned structure 0.000
+and EM 0.000 at every S, which measured the absence of a wording signal rather than redundancy. The
+128 -> 512 step is an inversion (+0.017 on all three seeds), so the law is monotone in trend, not
+strictly. The real corpus (`data/math/gsm8k_sym.txt`, 4,171 rows, 3,302 distinct expressions, 79%
+structural uniqueness) measures EM 0.015, and the S = 3,302 synthetic point predicts 0.042 — inside
+the 0.05 gate. Reading: a corpus at this structural uniqueness cannot be learned by template transfer,
+which is the arithmetic behind the 13M symbolic fine-tune sitting at 0.02 held-out.
+
+M8 detail. The step ratio is nearly flat across tensors (1.0728-1.1249), so the rule cannot be an
+effective-lr change: at the lr response measured by the `lr_scale 1.2` control (+0.0020 nats for a
+renormalised +20% step, i.e. 0.01 nats per unit) a 1.11x step is worth +0.0011 nats, while the arm
+gains -0.0851. The gain therefore lives in the direction of the step, matching the earlier coordinate
+reading (corr(change,g) 0.557, corr(change,m) 0.000).
+
+M6 detail. `V_l(s)` flatness and this check agree: LayerNorm makes each block scale-invariant, so a
+weight-level gain is absorbed and disturbances add rather than multiply. The naive prediction of
+16.32 logits is off by 15x from the measured 0.6517, which is the same falsification as the earlier
+"product of per-layer gains predicts 1.6e6 against a measured residual ratio of 0.559".

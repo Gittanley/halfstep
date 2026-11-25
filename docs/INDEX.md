@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (839 lines, 100.7 KB)
+## NOTES.md (849 lines, 101.4 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -76,8 +76,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Round 2026-11-25 pm (measured)  #:804
   The arithmetic arm (measured 2026-11-25)  #:814
   Distil to math (measured 2026-11-25)  #:831
+  Part III class B (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (4229 lines, 250.5 KB)
+## docs/MEASURED.md (4265 lines, 253.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -248,6 +249,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)  #:4126
   The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)  #:4173
   Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall  #:4201
+  Part III class B: four of the six derivable claims survive, two do not (measured)  #:4231
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -278,7 +280,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (814 lines, 63.6 KB)
+## docs/PLAN.md (814 lines, 65.7 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21

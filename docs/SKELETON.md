@@ -1076,15 +1076,17 @@ that needs the body.
   def summary(gs, rows)  #:68  
   def main()  #:82  
 
-# bench/knn_math.py (118 lines)
-  ROW = ...  #:19
-  EXPR = ...  #:20
-  ANS = ...  #:21
-  def load(path)  #:24  
-  def transfer(expr, question)  #:35  
-  def predict(sims, i, k=1)  #:45  
-  def score(rows, sims, k=1)  #:51  
-  X = ...  #:80
+# bench/knn_math.py (132 lines)
+  ROW = ...  #:20
+  EXPR = ...  #:21
+  ANS = ...  #:22
+  def load(path)  #:25  
+  def transfer(expr, question)  #:36  
+  def sims_for(questions)  #:46  
+  def predict(sims, i, k=1)  #:53  
+  def score(rows, sims, k=1)  #:59  
+  def main()  #:78  
+  def parse()  #:124  
 
 # bench/kv_cache.py (86 lines)
   @torch.no_grad() def greedy_plain(model, idx, steps)  #:21  
@@ -1103,6 +1105,25 @@ that needs the body.
   def repeat_stats(text)  #:23  
   @torch.no_grad() def generate(model, ids, tokens, ctx, device)  #:31  
   def main(argv=None)  #:45  
+
+# bench/math_b.py (305 lines)
+  EPS = ...  #:23
+  AUG_GAIN = ...  #:25
+  C_AUG = ...  #:26
+  LR_SLOPE = ...  #:28
+  def m8_step(path="data/ste_dump.npz", c=C_AUG)  #:31  
+  def m7_kv(layers=8, hd=64, bits=16)  #:63  
+  def m6_layernorm(scale=3.0, seed=0, ctx=64, batch=2)  #:78  
+  def m2_batch()  #:128  
+  POOL = ...  #:156
+  NAMES = ...  #:192
+  ITEMS = ...  #:193
+  VERBS = ...  #:194
+  def _template_pool(s, rng)  #:197  
+  def _rows_from(pool, n, rng)  #:230  
+  def _m9_one(job)  #:252  
+  def m9_diversity(n=4171, seed=0, sizes=(1, 8, 32, 128, 512, 4171), workers=4)  #:279  
+  def main()  #:287  
 
 # bench/mathdump.py (550 lines)
   OUT = ...  #:28
@@ -2186,6 +2207,12 @@ that needs the body.
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
   def test_resuming_with_a_different_optimizer_rule_starts_its_own_moments(tmp_path)  #:231  
+
+# tests/test_math_b.py (29 lines)
+  def test_the_batch_law_lands_within_one_bucket_of_the_measured_optimum()  #:6  
+  def test_the_kv_arithmetic_matches_the_formula()  #:12  
+  def test_a_per_row_gain_does_not_compound_through_depth()  #:19  
+  def test_a_corpus_with_one_structure_transfers_and_many_do_not()  #:26  
 
 # tests/test_mathdump.py (65 lines)
   CFG = ...  #:9

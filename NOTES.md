@@ -837,3 +837,13 @@ Next lever is capacity/data volume, not format.
   0.02 = the retrieval floor, so the wall is data structure, not capacity. Success only on
   near-duplicate phrasings (sim >= 0.9 -> 0.25, n 24). Next: repeat the structure (TinyGSM /
   OpenMathInstruct-2) or enumerate templates and let the model rank (T13.8).
+
+## Part III class B (measured 2026-11-26)
+- `bench/math_b.py` + 4 tests. M2 CONSISTENT at the early noise scale only (late noise predicts a
+  bucket that measures +0.1880 worse). M6 NO COMPOUNDING (1.078 vs naive 16.32). M7 formula exact per
+  element, allocator 1.56x. M8 CLOSED: step ratio 1.1121 prices +0.0011 nats vs measured -0.0851.
+  M9 law in trend: S=1/8/32/128/512/3302/4171 -> EM .989/.766/.595/.301/.319/.042/.039, 128->512
+  inverts on 3 seeds; real corpus floor 0.015 at S=3302.
+- M9 without per-template wording gives 0.000 everywhere: similarity needs a wording signal.
+- Next: T22.11 candidate enumeration is the only route with arithmetic left (T22.12 needs a corpus
+  whose structural uniqueness is far below 0.79).
