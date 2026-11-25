@@ -946,24 +946,30 @@ that needs the body.
   def main(argv=None)  #:50  
   def report(rows, small, big, steps)  #:109  
 
-# bench/gsm8k.py (234 lines)
-  URL = ...  #:34
-  RAW = ...  #:35
-  NUM = ...  #:36
-  EXPR = ...  #:37
-  STRIP = ...  #:38
-  FEW = ...  #:39
-  def load(path=RAW, limit=64)  #:47  
-  def gold(text)  #:55  
-  def extract(text)  #:62  
-  def tool_value(text)  #:72  
-  def correct(pred, want)  #:89  
-  def from_ckpt(path, dev, rung="micro", int_path=False, qat=None, boundary=None)  #:95  
-  def build(path, dev, cfg=None)  #:110  
-  @torch.no_grad() def sample(model, idx, new_tokens, temp=0.0, top_p=1.0)  #:118  
-  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False, dump=0)  #:138  
-  def self_test()  #:176  
-  def main(argv=None)  #:187  
+# bench/gsm8k.py (240 lines)
+  URL = ...  #:35
+  RAW = ...  #:36
+  NUM = ...  #:37
+  EXPR = ...  #:38
+  STRIP = ...  #:39
+  FEW = ...  #:40
+  def load(path=RAW, limit=64)  #:48  
+  def gold(text)  #:56  
+  def extract(text)  #:63  
+  def tool_value(text, question=None)  #:73  
+  def correct(pred, want)  #:94  
+  def from_ckpt(path, dev, rung="micro", int_path=False, qat=None, boundary=None)  #:100  
+  def build(path, dev, cfg=None)  #:115  
+  @torch.no_grad() def sample(model, idx, new_tokens, temp=0.0, top_p=1.0)  #:123  
+  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False, dump=0, symbolic=False)  #:143  
+  def self_test()  #:181  
+  def main(argv=None)  #:192  
+
+# bench/gsm8k_aug.py (92 lines)
+  def resample(question, rng, hi=999)  #:21  
+  def variants(question, answer, per_row, seed=0, hi=999)  #:42  
+  def build(src, per_row, seed=0, limit=0, hi=999)  #:62  
+  def main(argv=None)  #:74  
 
 # bench/gsm8k_gen.py (414 lines)
   NAMES = ...  #:24
@@ -991,6 +997,24 @@ that needs the body.
   def corpus_text(rows)  #:374  
   def records(n, seed=0, families=None)  #:378  
   def main(argv=None)  #:384  
+
+# bench/gsm8k_symbolic.py (148 lines)
+  NUM = ...  #:17
+  ANN = ...  #:18
+  FINAL = ...  #:19
+  SYM = ...  #:20
+  STRIP = ...  #:21
+  LIT = ...  #:22
+  def question_numbers(question)  #:25  
+  def annotations(text)  #:36  
+  def _substitute(expr, values, env, used)  #:47  
+  def fill(expr, values)  #:64  
+  def _verified(target, values, want)  #:76  
+  def _fmt(v)  #:85  
+  def row(question, answer)  #:89  
+  def corpus_text(rows)  #:111  
+  def records(path, limit=0)  #:115  
+  def main(argv=None)  #:129  
 
 # bench/hess_bound.py (150 lines)
   def fisher_diag(model, batches, dev, n_tok)  #:26  
@@ -1531,6 +1555,12 @@ that needs the body.
   def control(lam=1.0)  #:187  
   def main(argv=None)  #:196  
 
+# bench/sym_eval.py (84 lines)
+  def gen(model, cfg, sp, dev, q, n)  #:19  
+  def score(model, cfg, sp, rows, n)  #:26  
+  def train_rows(path, limit)  #:39  
+  def main(argv=None)  #:50  
+
 # bench/symbolic.py (229 lines)
   CKPT = ...  #:33
   SHIP = ...  #:34
@@ -1561,21 +1591,27 @@ that needs the body.
   def loo_form(X, y, g, expr)  #:98  
   def main()  #:132  
 
-# bench/symbolic_math.py (137 lines)
-  OPS = ...  #:19
-  NAMES = ...  #:26
-  def evaluate(expr)  #:29  
-  def _fmt(x)  #:46  
-  def _add(rng)  #:50  
-  def _sub(rng)  #:59  
-  def _mul(rng)  #:64  
-  def _div(rng)  #:69  
-  def _two(rng)  #:74  
-  def _mul3(rng)  #:83  
-  FAMILIES = ...  #:92
-  def record(family, rng, tool=True)  #:95  
-  def records(n, seed=0, families=None, tool=True)  #:103  
-  def main(argv=None)  #:109  
+# bench/symbolic_math.py (190 lines)
+  OPS = ...  #:20
+  NAMES = ...  #:27
+  SYM = ...  #:28
+  LIT = ...  #:29
+  STRIP = ...  #:30
+  def evaluate(expr, symbols=None)  #:33  
+  def _fmt(x)  #:57  
+  def _add(rng)  #:61  
+  def _sub(rng)  #:70  
+  def _mul(rng)  #:75  
+  def _div(rng)  #:80  
+  def _two(rng)  #:85  
+  def _mul3(rng)  #:94  
+  FAMILIES = ...  #:103
+  def question_numbers(question)  #:106  
+  def fill(expr, values)  #:117  
+  def symbolise(question, expr)  #:129  
+  def record(family, rng, tool=True, symbolic=False)  #:143  
+  def records(n, seed=0, families=None, tool=True, symbolic=False)  #:155  
+  def main(argv=None)  #:161  
 
 # bench/sysmodel.py (258 lines)
   NAT_PER_BPB = ...  #:29
@@ -1967,6 +2003,12 @@ that needs the body.
   def test_the_tool_reads_the_models_own_expression_and_not_its_arithmetic(): # the micro arithmetic arm emits the right EXPR and the wrong ANSWER 80/80; the calculator must fix # exactly that number and nothing else  #:46  
   def test_the_tool_declines_rather_than_guessing()  #:54  
 
+# tests/test_gsm8k_aug.py (34 lines)
+  REAL = ...  #:5
+  def test_resampling_keeps_one_expression_and_moves_every_occurrence_of_a_number()  #:13  
+  def test_every_variant_recomputes_its_answer_from_the_expression()  #:23  
+  def test_a_question_without_numbers_yields_nothing()  #:32  
+
 # tests/test_gsm8k_gen.py (79 lines)
   def test_every_label_is_rederived_and_positive()  #:11  
   def test_every_number_in_the_expression_appears_in_the_question()  #:19  
@@ -1976,6 +2018,14 @@ that needs the body.
   def test_plurals_are_spelled_and_not_concatenated()  #:46  
   def test_the_held_out_file_parses_as_gsm8k()  #:55  
   def test_real_rows_keep_the_tool_grammar(tmp_path)  #:63  
+
+# tests/test_gsm8k_symbolic.py (29 lines)
+  Q = ...  #:4
+  A = ...  #:5
+  def test_a_two_step_problem_distils_to_one_symbolic_expression()  #:8  
+  def test_a_row_that_cannot_be_verified_is_dropped()  #:16  
+  def test_question_numbers_are_ordered_and_deduplicated()  #:22  
+  def test_symbols_read_the_questions_own_numbers()  #:26  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14

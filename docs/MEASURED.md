@@ -4122,3 +4122,50 @@ The remaining routes are both outside a 4 GB card's budget as measured: more tok
 prose (not available offline beyond 1.29M), or ~100M+ params. The thinking axis is therefore gated on
 capacity and data, not on the grammar or on the optimiser -- and the arithmetic tool (T22.2) remains the
 one free win: it turns a 0.010 model into a 0.990 model on any question it can parse.
+
+## Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)
+
+Idea from the search-augmented small-model line: never teach a small model to *do* arithmetic, teach it to
+*transcribe* the question into one expression and let a calculator run it. `bench/gsm8k_symbolic.py` distils a
+real GSM8K row into a single canonical expression over the question's own numbers (`n1, n2, ...` in order of
+appearance), so the target is `EXPR: n1+(n1/2)` / `ANSWER: 72` and the digits never have to be carried.
+
+Corpora (all built by the repository, every label re-derived by `bench/symbolic_math.evaluate`):
+
+| corpus | rows | tokens | tok/byte |
+|---|---:|---:|---:|
+| `data/math/gsm8k_sym_shards` (real, distilled) | 4,171 of 7,473 | 410,734 | 0.3675 |
+| `data/math/mathsym_shards` (synthetic, symbolic) | 200,000 | 9,540,673 | 0.4484 |
+| `data/math/gsm8k_aug_shards` (real x40 number-resampled) | 170,182 | 17,416,880 | 0.3773 |
+| `data/math/gsm8k_aug20_shards` (same, replacements drawn from 1..20) | 170,990 | 16,325,231 | 0.3773 |
+
+The number-resampled corpora exist because the symbolic target is invariant to the numbers: one annotated
+question yields arbitrary many rows in real English (`bench/gsm8k_aug.py`).
+
+Measured, all micro/small rung, `--qat acts --opt rule_grad --boundary 0.5 0.05 --int`, greedy 48 tokens,
+`python -m bench.sym_eval` reporting `valid` = the answer contains a parseable `EXPR:` and `em` = that
+expression evaluates to the gold value:
+
+| arm | rung | tokens | loss | train valid/em | held-out valid/em |
+|---|---|---:|---:|---|---|
+| real distilled, 1,000 steps | micro 5.3M | 4.1M | 2.198 | 1.00 / 0.03 | 1.00 / 0.00 |
+| real distilled, 4,000 steps | small 13M | 16.4M | 0.136 | 1.00 / 0.46 | 0.99 / 0.02 |
+| real x40 resampled | small 13M | 17.4M | 0.693 | 1.00 / 0.01 | 1.00 / 0.00 |
+| real x40 resampled, numbers 1..20 | small 13M | 16.3M | 0.833 | 1.00 / 0.00 | 1.00 / 0.00 |
+
+What the numbers say:
+
+- The tool grammar is learned perfectly and immediately: 0.99-1.00 of generations parse, so the digit
+  mangling that killed the plain-text arms (see the GSM8K-shaped section) is gone. That is a real, if
+  narrow, win of the symbolic target.
+- The mapping is not learned. The 0.46 train EM is memorisation of 4,171 rows (the same rows score 0.02
+  held out); with fresh numbers it drops to 0.01, so even the training rows are not compiled.
+- Restricting the replacement numbers to 1..20 does not rescue it (0.00), so the failure is not
+  number-token generalisation. Dumps show the model answering every real question with one of two
+  memorised templates (`(n1+n2)+(n1+n2)`, `(n1*n2)+(n2*n1)`): the format is there, the semantics is not.
+- The synthetic corpus at the same rung reaches tool EM 1.000 while every real-English arm sits at 0.000,
+  so the difference is the language-to-structure step, not the tokenizer, the tool, or the step budget.
+
+Verdict: distil-to-math does not transfer at 13M parameters and 16M tokens on this corpus. The remaining
+levers are capacity and data volume, not format; T22.4 is re-gated on those and the GRPO branch stays closed
+because RL cannot repair a zero-EM floor.

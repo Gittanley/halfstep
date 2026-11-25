@@ -24,6 +24,7 @@ from pathlib import Path
 import sentencepiece as spm
 import torch
 
+from bench.gsm8k_symbolic import fill, question_numbers
 from bench.symbolic_math import evaluate
 from trainer.configs import get
 from trainer.export import load_compressed, read_cfg
@@ -34,8 +35,8 @@ from trainer.qat import apply_qat
 URL = "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl"
 RAW = Path("data/gsm8k/test.jsonl")
 NUM = re.compile(r"-?\d+(?:\.\d+)?")
-EXPR = re.compile(r"EXPR:\s*([0-9+\-*/(). ]+)")
-STRIP = str.maketrans("", "", ",$")   # gsm8k writes 1,280 and $18
+EXPR = re.compile(r"EXPR:\s*([A-Za-z0-9+\-*/(). ]+)")
+STRIP = str.maketrans("", "", ",$")  # gsm8k writes 1,280 and $18
 FEW = (
     "Q: Tom has 3 apples. He buys 5 more. How many apples does he have?\n"
     "A: Tom starts with 3. He buys 5. 3 + 5 = 8.\n#### 8\n\n"
@@ -69,18 +70,22 @@ def extract(text):
     return float(found[-1]) if found else None
 
 
-def tool_value(text):
+def tool_value(text, question=None):
     """The model's own arithmetic expression, evaluated by a calculator instead of by the model.
 
     The 5.3M arithmetic arm emits an EXPR that is right 80/80 and an ANSWER that is wrong 80/80, so this
-    turns a wrong number into the right one without changing a learned parameter.
+    turns a wrong number into the right one without changing a learned parameter. With `question` given,
+    symbols n1, n2, ... are read as that question's own numbers in order of appearance.
     """
     if "EXPR:" not in text:
         return None
     expr = EXPR.findall(text)[-1].strip() if EXPR.findall(text) else None
+    expr = expr.split("ANSWER")[0].strip()   # the symbolic class also matches the answer word
     if not expr:
         return None
     try:
+        if question is not None:
+            expr = fill(expr, question_numbers(question))
         return float(evaluate(expr))
     except (ValueError, SyntaxError, ZeroDivisionError):
         return None
@@ -116,7 +121,7 @@ def build(path, dev, cfg=None):
 
 @torch.no_grad()
 def sample(model, idx, new_tokens, temp=0.0, top_p=1.0):
-    out, past = model.forward_cached(idx, None, 0)     # prefill; a cache needs T=1 after it
+    out, past = model.forward_cached(idx, None, 0)  # prefill; a cache needs T=1 after it
     offset = idx.shape[1]
     for _ in range(new_tokens):
         if temp <= 0:
@@ -135,7 +140,7 @@ def sample(model, idx, new_tokens, temp=0.0, top_p=1.0):
     return idx
 
 
-def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False, dump=0):
+def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False, dump=0, symbolic=False):
     hits, spent, times, covered = 0, 0, [], 0
     for i, row in enumerate(rows):
         prompt = (FEW if shots else "") + "Q: " + row["question"] + "\nA:"
@@ -154,7 +159,7 @@ def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False,
                 print("  GOLD:", row["answer"][:120])
                 print("  OUT:", text[:400], flush=True)
             spent += out.shape[1] - len(ids)
-            pred = tool_value(text) if tool else None
+            pred = tool_value(text, row["question"] if symbolic else None) if tool else None
             any_hit |= correct(pred if pred is not None else extract(text), gold(row["answer"]))
         times.append(time.perf_counter() - t0)
         hits += int(any_hit)
@@ -201,6 +206,7 @@ def main(argv=None):
     ap.add_argument("--boundary", nargs=2, type=float, metavar=("A", "S"), help="ternary boundary surrogate")
     ap.add_argument("--data", default=None, help="jsonl of {question, answer} instead of gsm8k test")
     ap.add_argument("--dump", type=int, default=0, help="print the first N generations verbatim")
+    ap.add_argument("--symbolic", action="store_true", help="read EXPR symbols as the question numbers")
     ap.add_argument("--tool", action="store_true", help="evaluate the model's own EXPR with a calculator")
     ap.add_argument("--out", default="logs/gsm8k.json")
     a = ap.parse_args(argv)
@@ -220,7 +226,7 @@ def main(argv=None):
     )
     if pos < 1.0 or neg > 0.0:
         raise SystemExit("harness self-test failed: a broken extractor would read as a model at chance")
-    res = run(model, sp, rows, a.max_new, a.shots, a.temp, a.samples, tool=a.tool, dump=a.dump)
+    res = run(model, sp, rows, a.max_new, a.shots, a.temp, a.samples, tool=a.tool, dump=a.dump, symbolic=a.symbolic)
     print(
         "tool=%s  em %.3f  coverage %.3f  tokens/question %.0f  sec/question p50 %.2f"
         % (a.tool, res["em"], res["coverage"], res["tokens_per_question"], res["sec_per_question_p50"])

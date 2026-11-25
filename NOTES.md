@@ -827,3 +827,8 @@ before its reaction to a fitted one is believed.
   0.000 on real GSM8K; real-only and mixed arms are 0.000 too, and the dump shows why: arm A ignores the
   question and emits a template problem, arms C/D condition but loop arithmetically ("EXPR: 9999-999").
   Verdict: capacity+human-prose gap, not grammar. `bench.gsm8k --dump N` is the diagnostic that settled it.
+
+## Distil to math (measured 2026-11-25)
+Symbolic target: grammar 1.00 valid at every arm, mapping 0.00-0.02 held out. Small number alphabet does not help.
+13M memorises 46% of 4171 rows (0.02 held out); with fresh numbers it cannot compile. Synthetic templates = 1.000.
+Next lever is capacity/data volume, not format.

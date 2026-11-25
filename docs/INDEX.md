@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (829 lines, 99.9 KB)
+## NOTES.md (834 lines, 100.2 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -75,8 +75,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T11.5 post-hoc scale refit (measured 2026-11-25)  #:794
   Round 2026-11-25 pm (measured)  #:804
   The arithmetic arm (measured 2026-11-25)  #:814
+  Distil to math (measured 2026-11-25)  #:831
 
-## docs/MEASURED.md (4124 lines, 243.8 KB)
+## docs/MEASURED.md (4171 lines, 246.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -244,6 +245,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4017
   The fp32 control at the same size: ternary is not why the arithmetic fails  #:4069
   GSM8K-shaped data: the tool grammar transfers inside the generator, never to human questions  #:4089
+  Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)  #:4126
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
