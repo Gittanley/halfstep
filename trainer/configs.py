@@ -10,6 +10,7 @@ cannot automatically be trusted on another: the embedding is 40% of micro and 14
 reference, so a micro result about the transformer body is measured in a different regime,
 while a micro result about the tokenizer is measured in an amplified one.
 """
+import dataclasses
 from dataclasses import dataclass
 
 from trainer.cost_model import Cfg, fwd_macs_per_token, param_breakdown
@@ -45,6 +46,16 @@ REFERENCE = _rung("reference", 512, 8, 8, 2048, 512,
                   "the final quality number only", 1.5e-3, 8, 512)
 
 LADDER = (MICRO, SMALL, REFERENCE)
+
+
+def with_vocab(rung, vocab):
+    """Same rung with a different tokenizer vocabulary. The embedding and the tied head are the
+    only things that change; the body, the schedule and the step budget stay put, which is what a
+    vocab comparison needs."""
+    return dataclasses.replace(
+        rung, model=dataclasses.replace(rung.model, vocab=vocab),
+        cost=dataclasses.replace(rung.cost, vocab=vocab),
+    )
 
 
 def get(name):

@@ -17,7 +17,7 @@ import torch
 
 from bench import control_cache
 from bench.qat_screen import paired
-from trainer import determinism, sketch
+from trainer import configs, determinism, sketch
 from trainer.configs import LADDER
 from trainer.data import Shards
 from trainer.diag import grad_norm as diag_grad
@@ -136,6 +136,11 @@ def steps_to(curve, target):
     return int(hit[0]) if len(hit) else len(curve)
 
 
+def _rung(args):
+    r = RUNGS[args.rung]
+    return r if args.vocab is None else configs.with_vocab(r, args.vocab)
+
+
 def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
     """Train every seed of one arm, or reuse it. Reuse is exact only because main() enables determinism."""
     rows, reused = [], 0
@@ -163,7 +168,7 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
             reused += 1
             continue
         row = run(
-            RUNGS[args.rung],
+            _rung(args),
             s,
             args.steps,
             rule,
@@ -202,7 +207,8 @@ def _summary(res, args):
         print(line)
     pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(args.out).write_text(
-        json.dumps({"rung": args.rung, "steps": args.steps, "target": target, "runs": res}, indent=1), encoding="utf-8"
+        json.dumps({"rung": args.rung, "vocab": _rung(args).model.vocab, "steps": args.steps, "target": target,
+                    "runs": res}, indent=1), encoding="utf-8"
     )
     print("wrote %s" % args.out)
 
@@ -210,6 +216,8 @@ def _summary(res, args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
+    ap.add_argument("--vocab", type=int, default=None,
+                    help="override the rung's vocabulary (a 4096 tokenizer needs a 4096 head)")
     ap.add_argument("--rules", nargs="+", default=RULES, choices=RULES)
     ap.add_argument("--steps", type=int, default=700)
     ap.add_argument("--seeds", type=int, default=3)
@@ -291,7 +299,7 @@ def main():
         # a cached control equals a fresh one only if the run is reproducible
         print(determinism.enable())
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    rung = RUNGS[args.rung]
+    rung = _rung(args)
     eval_batches = heldout_batches(args.val, 32, rung.train.batch_size, rung.model.ctx)
 
     res = {}

@@ -50,3 +50,18 @@ def test_ffn_ratio_is_held_constant_across_the_ladder():
 def test_every_rung_carries_its_trust_statement():
     for r in LADDER:
         assert len(r.trust) > 20
+
+
+def test_with_vocab_changes_the_embedding_and_nothing_else():
+    """A vocab comparison must vary only the tokenizer-side tables, or the arms differ in more
+    than one knob."""
+    from trainer import configs
+
+    small = configs.with_vocab(configs.MICRO, 4096)
+    assert small.model.vocab == 4096 and small.cost.vocab == 4096
+    for field in ("ctx", "d", "layers", "heads", "ffn"):
+        assert getattr(small.cost, field) == getattr(configs.MICRO.cost, field)
+    assert small.train.batch_size == configs.MICRO.train.batch_size
+    assert small.train.seq_len == configs.MICRO.train.seq_len
+    assert small.name == "micro"
+    assert configs.MICRO.model.vocab == 8192  # the original is untouched

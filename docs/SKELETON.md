@@ -15,16 +15,17 @@ that needs the body.
     @staticmethod def backward(ctx, do)  #:55  
   def attn(q, k, v)  #:68  Autograd wrapper: fused forward, torch backward for now.
 
-# trainer/configs.py (69 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
-  @dataclass(frozen=True) class Rung  #:21  
-  def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:29  
-  TINY = ...  #:38
-  MICRO = ...  #:39
-  SMALL = ...  #:42
-  REFERENCE = ...  #:44
-  LADDER = ...  #:47
-  def get(name)  #:50  
-  def regime(rung)  #:58  Parameter and MAC shares. These are the numbers that decide transfer.
+# trainer/configs.py (80 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
+  @dataclass(frozen=True) class Rung  #:22  
+  def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:30  
+  TINY = ...  #:39
+  MICRO = ...  #:40
+  SMALL = ...  #:43
+  REFERENCE = ...  #:45
+  LADDER = ...  #:48
+  def with_vocab(rung, vocab)  #:51  Same rung with a different tokenizer vocabulary. The embedding and the tied head are the
+  def get(name)  #:61  
+  def regime(rung)  #:69  Parameter and MAC shares. These are the numbers that decide transfer.
 
 # trainer/cost_model.py (194 lines) -- trainer/cost_model.py -- exact MAC accounting for one training step.
   @dataclass(frozen=True) class Cfg  #:16  
@@ -1333,14 +1334,15 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (355 lines)
+# bench/rule_screen.py (363 lines)
   RUNGS = ...  #:33
   RULES = ...  #:34
   def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, split=False, )  #:37  
   def steps_to(curve, target)  #:132  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:139  
-  def _summary(res, args)  #:188  
-  def main()  #:210  
+  def _rung(args)  #:139  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:144  
+  def _summary(res, args)  #:193  
+  def main()  #:216  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1660,7 +1662,7 @@ that needs the body.
   def test_out_of_domain_is_worse_than_in_domain()  #:52  
   def test_baselines_beat_uniform_and_are_sane()  #:61  
 
-# tests/test_configs.py (52 lines)
+# tests/test_configs.py (67 lines)
   def test_ladder_is_ordered_small_to_large()  #:8  
   def test_get_rejects_unknown_rungs()  #:14  
   def test_tiny_rung_is_gettable_but_not_in_the_ladder()  #:19  
@@ -1668,6 +1670,7 @@ that needs the body.
   def test_regime_shares_match_the_recorded_transfer_argument()  #:36  
   def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
   def test_every_rung_carries_its_trust_statement()  #:50  
+  def test_with_vocab_changes_the_embedding_and_nothing_else()  #:55  
 
 # tests/test_control_cache.py (72 lines)
   BASE = ...  #:9
