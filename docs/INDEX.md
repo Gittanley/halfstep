@@ -278,7 +278,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (812 lines, 62.5 KB)
+## docs/PLAN.md (814 lines, 63.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -319,40 +319,40 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:264
   Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:300
   A. Settled here, with the measurement that settles it  #:305
-  B. Derivable, needs work, and the work is priced  #:321
-  C. Speculative: may not exist, do not promise  #:334
-  Part IV -- the KV and efficiency axis (wish 3)  #:349
-  What is already measured  #:351
-  Items  #:366
-  The efficiency ledger: every axis, its number, and its bound  #:381
-  Part V -- added on review: new items, placed by tier  #:405
-  Tier 0 (no GPU)  #:413
-  Tier 1 (under 20 min of GPU)  #:422
-  Tier 2 (30-90 min of GPU)  #:431
-  Tier 4 (price first, do not start)  #:439
-  Why these and not more  #:445
-  Part VI -- methodology: making the harness cheaper and more trustworthy  #:452
-  The three-window read, adopted  #:458
-  Seeds: two is enough, three only near the gate  #:482
-  New methodology items  #:500
-  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:513
-  What the harness still cannot do  #:539
-  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:548
-  M10.4 -- the telemetry block (built, one re-collect to judge)  #:606
-  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:614
-  A2 RESULT -- calibration passes only on the summary features (measured)  #:618
-  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:622
-  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:626
-  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:630
-  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:634
-  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:644
-  Part VII -- the thinking axis (wish 4: answer fast, think when it pays, tools when it must)  #:654
-  The honest floor first (measured, not assumed)  #:661
-  Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)  #:682
-  Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:711
-  Tier 2 -- the four compressions, priced by what they can move  #:725
-  Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:757
-  Order of spending  #:800
+  B. Derivable, needs work, and the work is priced  #:322
+  C. Speculative: may not exist, do not promise  #:336
+  Part IV -- the KV and efficiency axis (wish 3)  #:351
+  What is already measured  #:353
+  Items  #:368
+  The efficiency ledger: every axis, its number, and its bound  #:383
+  Part V -- added on review: new items, placed by tier  #:407
+  Tier 0 (no GPU)  #:415
+  Tier 1 (under 20 min of GPU)  #:424
+  Tier 2 (30-90 min of GPU)  #:433
+  Tier 4 (price first, do not start)  #:441
+  Why these and not more  #:447
+  Part VI -- methodology: making the harness cheaper and more trustworthy  #:454
+  The three-window read, adopted  #:460
+  Seeds: two is enough, three only near the gate  #:484
+  New methodology items  #:502
+  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:515
+  What the harness still cannot do  #:541
+  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:550
+  M10.4 -- the telemetry block (built, one re-collect to judge)  #:608
+  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:616
+  A2 RESULT -- calibration passes only on the summary features (measured)  #:620
+  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:624
+  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:628
+  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:632
+  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:636
+  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:646
+  Part VII -- the thinking axis (wish 4: answer fast, think when it pays, tools when it must)  #:656
+  The honest floor first (measured, not assumed)  #:663
+  Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)  #:684
+  Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:713
+  Tier 2 -- the four compressions, priced by what they can move  #:727
+  Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:759
+  Order of spending  #:802
 
 ## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

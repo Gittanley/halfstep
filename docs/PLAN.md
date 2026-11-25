@@ -317,6 +317,7 @@ and a price, and class C is not promised to anyone.
 | chunked CE | exact, -21% VRAM, +18.6% step on the int path | `tests/test_chunked_ce.py` |
 | static attention shift | inadmissible: the bound is loose by up to 345 binades | `bench/attn_bound.py` |
 | MSE-optimal scale is worse on loss | four independent instances (gamma*, t*, LS gain, Pythia 1.34x) | `docs/GRAVEYARD.md` section 2 |
+| the transfer floor of a corpus is measurable without a model | nearest-neighbour template transfer, self excluded: 0.015 EM top-1, 0.044 top-5 oracle, 0.012 majority, on 3,302 distinct expressions in 4,171 rows; a 13M model's 0.02 held-out sits AT this floor | `bench/knn_math.py`, self-leak 4,171/4,171 and permuted-template control |
 
 ## B. Derivable, needs work, and the work is priced
 
@@ -329,6 +330,7 @@ and a price, and class C is not promised to anyone.
 | M5 | **Variance/ridge term in the loss law** (F1) | three seeds, paired, prediction against measurement | 53.5 min GPU | keep the term only if it predicts the loop4 miss better than the 2-term law |
 | M6 | **LayerNorm scale invariance, stated formally**: a per-row gain cannot propagate through depth, so a weight-level gain has no depth effect | short proof plus a numeric check on a 2-block model | 30 min CPU | the check reproduces the measured 1.6e6-vs-0.559 falsification |
 | M7 | **KV memory law**: bytes/token `= 2 * L * n_kv * hd * b`, plus the quality cost of lowering b | formula now, measurement in K3 | 10 min | the formula matches the measured allocator difference at two settings |
+| M9 | **Structure-diversity law for transfer**: transferable accuracy is a function of how often the same STRUCTURE repeats, not of row count. Let S be distinct symbolic structures in n rows; conjecture `EM <= 1 - S/n` up to a fitted constant, so a corpus that is 79% structurally unique cannot transfer | build subcorpora of fixed n = 4,171 rows at controlled redundancy (synthetic families repeated 1, 8, 64, 512 times), measure the same parameter-free transfer EM on each, then check the real corpus's 0.79 uniqueness against its measured 0.015 | 40 min CPU | monotone in redundancy AND the fitted curve predicts the real corpus within 0.05 EM; if the curve is flat the law does not exist and T22.12 loses its arithmetic |
 | M8 | **Effective step size**: `lr * ||m/sqrt(v)||` explains why `aug` helps without an lr change | compute on the banked dump and compare against the lr-matched control (+0.0020) | 30 min CPU | the effective step of `aug` differs from Adam's by the amount that predicts -0.09 |
 
 ## C. Speculative: may not exist, do not promise
