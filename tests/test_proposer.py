@@ -57,3 +57,14 @@ def test_early_pred_separates_a_bad_arm_from_control():
     ]
     pred_c, pred_ctrl = early_pred(train_runs, bad[:K], ctrl)
     assert pred_c > pred_ctrl + KEEP_GATE
+
+
+def test_keep_threshold_never_exceeds_the_cap_and_scales_with_the_spread():
+    """A1: the gate must stay at KEEP_GATE when the paired se is small, and never reach 0.17."""
+    from bench.proposer_loop import KEEP_CAP, KEEP_GATE, keep_threshold
+
+    assert keep_threshold([-0.3]) == KEEP_GATE
+    assert keep_threshold([-0.3, -0.31]) == KEEP_GATE
+    assert keep_threshold([-0.3, 0.1, -0.7]) == KEEP_CAP
+    spreads = [keep_threshold([-0.3, -0.1, -0.5])]
+    assert KEEP_GATE < spreads[0] <= KEEP_CAP

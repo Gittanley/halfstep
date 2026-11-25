@@ -37,6 +37,8 @@ from bench.trajectory import features
 
 K = 200  # early-kill horizon, steps
 KEEP_GATE = 0.02  # keep an arm whose predicted endpoint beats the control's by more than this
+KEEP_MARGIN = 1.5  # A1: at 1.5 se the kill gate kept every true win and killed 3 bad arms (logs/kill_gate.json)
+KEEP_CAP = 0.05  # ...but a single-window se is noisier than the banked one, so the gate never exceeds this
 FULL = 700.0  # a kept arm costs one full-arm equivalent
 
 
@@ -73,6 +75,14 @@ def seed_keys():
     return set(dg)
 
 
+def keep_threshold(deltas):
+    """A1: a fixed gate pays for arms that are inside the noise; scale it by the paired se once there is one."""
+    d = np.asarray(list(deltas), dtype=float)
+    if d.size < 2:
+        return KEEP_GATE
+    return min(KEEP_CAP, max(KEEP_GATE, KEEP_MARGIN * float(d.std(ddof=1) / np.sqrt(d.size))))
+
+
 def replay(budget=4.0, seed=0, verbose=True):
     rows = load()
     by = pool(rows)
@@ -104,9 +114,10 @@ def replay(budget=4.0, seed=0, verbose=True):
         pick = min(scores, key=lambda k: scores[k][0] - 0.5 * scores[k][1])
         runs = by[pick]
         pred_c, pred_ctrl = early_pred([r for k in train_keys for r in by[k]], runs[0]["curve"], ctrl_curves[0])
-        keep = (pred_ctrl - pred_c) > KEEP_GATE
-        early = float(np.mean([np.mean(r["curve"][:K]) for r in runs]))
         ctrl_early = float(np.mean([np.mean(c[:K]) for c in ctrl_curves]))
+        early = float(np.mean([np.mean(r["curve"][:K]) for r in runs]))
+        d_early = [ctrl_early - float(np.mean(r["curve"][:K])) for r in runs]
+        keep = (pred_ctrl - pred_c) > keep_threshold(d_early)
         if not keep and mean_val(runs) < ctrl_val:
             naive_killed_better += 1
         cost = 1.0 if keep else K / FULL
@@ -302,7 +313,8 @@ def live(iters=2, seed=0, steps=700):
         rows_k, _ = run_arm(pick, steps=K)
         curve_k = rows_k[0]["curve"]
         pred_c, pred_ctrl = early_pred(tr, curve_k, ctrl_curves[0])
-        keep = (pred_ctrl - pred_c) > KEEP_GATE
+        ctrl_early = float(np.mean([np.mean(c[:K]) for c in ctrl_curves]))
+        keep = (pred_ctrl - pred_c) > keep_threshold([ctrl_early - float(np.mean(curve_k[:K]))])
         lab = label_of(pick)
         if keep:
             rows_f, vals = run_arm(pick, steps=steps)

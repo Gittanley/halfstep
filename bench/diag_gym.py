@@ -50,6 +50,7 @@ def collect(
     val="data/shards_wt2_valid",
     device=None,
     sketch_k=0,
+    acts=False,
     out=OUT,
 ):
     import torch  # noqa: PLC0415
@@ -73,6 +74,7 @@ def collect(
                 diag_every=diag_every,
                 band=band,
                 sketch_k=sketch_k,
+                acts=acts,
             )
             res["label"] = label
             runs.append(res)
@@ -214,10 +216,13 @@ def main():
     ap.add_argument("--path", default=OUT)
     ap.add_argument("--k", type=int, default=100)
     ap.add_argument("--sketch", type=int, default=0, help="k floats per tensor per diag step (0 disables)")
+    ap.add_argument("--acts", action="store_true", help="also record residual std/spike per depth step")
     ap.add_argument("--out", default=OUT)
     a = ap.parse_args()
     if a.cmd == "collect":
-        collect(a.arms, a.seeds, a.steps, a.diag_every, a.band, a.rung, sketch_k=a.sketch, out=a.out)
+        collect(
+            a.arms, a.seeds, a.steps, a.diag_every, a.band, a.rung, sketch_k=a.sketch, acts=a.acts, out=a.out
+        )
     elif a.cmd == "fit":
         fit(a.path)
     else:

@@ -553,7 +553,7 @@ that needs the body.
   def no_attention(self, x)  #:30  
   def main()  #:39  
 
-# bench/advisor.py (499 lines)
+# bench/advisor.py (529 lines)
   TAIL = ...  #:32
   FILES = ...  #:33
   FILE_META = ...  #:34
@@ -578,15 +578,17 @@ that needs the body.
   def fit_net(X, y, lam=1e-3, epochs=300, seed=0)  #:246  
   def predict_net(net, X)  #:264  
   def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve=False, summary=False)  #:270  
-  def fit(ks=(100, 200))  #:287  
-  def levels(rows, wide)  #:314  
-  def advise(k=200, top=5, wide=False)  #:332  
-  def delta_targets(rows)  #:383  
-  def delta_design(rows)  #:405  
-  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:411  
-  def _has_delta(rows, r)  #:427  
-  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:431  
-  def main()  #:480  
+  def _spearman(a, b)  #:287  
+  def calibration(rows, k=200, use_diag=True, group="setting", fix_curve=False, summary=True)  #:296  
+  def fit(ks=(100, 200))  #:317  
+  def levels(rows, wide)  #:344  
+  def advise(k=200, top=5, wide=False)  #:362  
+  def delta_targets(rows)  #:413  
+  def delta_design(rows)  #:435  
+  def delta_loo(rows, lam=1e-1, epochs=400, seed=0)  #:441  
+  def _has_delta(rows, r)  #:457  
+  def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:461  
+  def main()  #:510  
 
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
@@ -733,6 +735,12 @@ that needs the body.
   POLICIES = ...  #:171
   def main()  #:181  
 
+# bench/curvature.py (143 lines)
+  OUT = ...  #:31
+  def _loss(model, batches, dev)  #:34  
+  def probe( rung_name="micro", seed=0, warm=20, cs=(-0.5, 0.0, 0.5, 1.0, 2.0), train_dir="data/shards_wt2", val_dir="data/shards_wt2_valid", )  #:47  
+  def main()  #:120  
+
 # bench/data_path.py (93 lines)
   DEV = ...  #:20
   def _time(fn, warm=2, reps=7)  #:24  
@@ -791,21 +799,27 @@ that needs the body.
   def loo_by_run(rows)  #:111  
   def main()  #:125  
 
-# bench/diag_gym.py (228 lines)
+# bench/diag_gym.py (233 lines)
   OUT = ...  #:30
   ARMS = ...  #:31
   TAIL = ...  #:39
-  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, sketch_k=0, out=OUT, )  #:42  
-  def load(path=OUT)  #:84  
-  def target(r)  #:88  
-  def curve_feats(curve, k)  #:92  
-  def diag_feats(r, k)  #:99  
-  def _cos(a, b)  #:112  
-  def sketch_feats(r, k)  #:120  
-  def ridge_loo(X, y, lam=1.0, groups=None)  #:146  
-  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:159  
-  def mechanism(path=OUT, k=100)  #:191  
-  def main()  #:205  
+  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, sketch_k=0, acts=False, out=OUT, )  #:42  
+  def load(path=OUT)  #:86  
+  def target(r)  #:90  
+  def curve_feats(curve, k)  #:94  
+  def diag_feats(r, k)  #:101  
+  def _cos(a, b)  #:114  
+  def sketch_feats(r, k)  #:122  
+  def ridge_loo(X, y, lam=1.0, groups=None)  #:148  
+  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:161  
+  def mechanism(path=OUT, k=100)  #:193  
+  def main()  #:207  
+
+# bench/diag_sweep.py (111 lines)
+  OUT = ...  #:22
+  POLICIES = ...  #:24
+  def sweep(args, cache, rung, eval_batches)  #:38  
+  def main()  #:87  
 
 # bench/distill.py (112 lines)
   def fresh(seed, rung)  #:29  
@@ -1161,23 +1175,26 @@ that needs the body.
   def base243(q)  #:28  
   def main()  #:38  
 
-# bench/proposer_loop.py (328 lines)
+# bench/proposer_loop.py (340 lines)
   K = ...  #:38
   KEEP_GATE = ...  #:39
-  FULL = ...  #:40
-  def pool(rows, rung=0.0)  #:43  
-  def mean_val(runs)  #:53  
-  def ridge_fit(X, y, lam=1.0)  #:57  
-  def early_pred(train_runs, cand_curve, ctrl_curve)  #:61  
-  def seed_keys()  #:69  
-  def replay(budget=4.0, seed=0, verbose=True)  #:76  
-  def baselines(budget=4.0, seed=0, reps=200)  #:146  
-  def main()  #:186  
-  STATE = ...  #:210
-  def grid(rows)  #:213  
-  def label_of(k)  #:232  
-  def run_arm(k, steps, seeds=3)  #:240  
-  def live(iters=2, seed=0, steps=700)  #:268  
+  KEEP_MARGIN = ...  #:40
+  KEEP_CAP = ...  #:41
+  FULL = ...  #:42
+  def pool(rows, rung=0.0)  #:45  
+  def mean_val(runs)  #:55  
+  def ridge_fit(X, y, lam=1.0)  #:59  
+  def early_pred(train_runs, cand_curve, ctrl_curve)  #:63  
+  def seed_keys()  #:71  
+  def keep_threshold(deltas)  #:78  
+  def replay(budget=4.0, seed=0, verbose=True)  #:86  
+  def baselines(budget=4.0, seed=0, reps=200)  #:157  
+  def main()  #:197  
+  STATE = ...  #:221
+  def grid(rows)  #:224  
+  def label_of(k)  #:243  
+  def run_arm(k, steps, seeds=3)  #:251  
+  def live(iters=2, seed=0, steps=700)  #:279  
 
 # bench/pythia_damage.py (93 lines)
   def stats(model: NeoX) -> dict  #:22  
@@ -1241,6 +1258,12 @@ that needs the body.
   def shipped(path="model_ref_codes.npz")  #:70  
   def main()  #:78  
 
+# bench/quant_law.py (72 lines)
+  OUT = ...  #:17
+  def corr_rows(path="data/ste_dump.npz")  #:20  
+  def summary(rows)  #:42  
+  def main()  #:55  
+
 # bench/qvec.cu (167 lines)
   __global__ void qacts_rows_kernel(...  #:17
   int iv = __float2int_rn(...  #:46
@@ -1296,14 +1319,14 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (348 lines)
+# bench/rule_screen.py (354 lines)
   RUNGS = ...  #:33
   RULES = ...  #:34
-  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, )  #:37  
-  def steps_to(curve, target)  #:125  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:132  
-  def _summary(res, args)  #:181  
-  def main()  #:203  
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, split=False, )  #:37  
+  def steps_to(curve, target)  #:131  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:138  
+  def _summary(res, args)  #:187  
+  def main()  #:209  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1341,6 +1364,13 @@ that needs the body.
   def sha(path, n=16)  #:77  
   @torch.no_grad() def score(path, batches, tok_per_byte_value, dev, shard_dir)  #:82  
   def main(argv=None)  #:110  
+
+# bench/selection_check.py (113 lines)
+  POLICIES = ...  #:21
+  OUT = ...  #:30
+  def verdicts(rows, key="val")  #:33  
+  def check(rows, gate=0.05)  #:46  
+  def main()  #:66  
 
 # bench/sensitivity.py (103 lines)
   def one(rung, shard_dir, steps, seed, lr_scale=1.0, tail=50)  #:35  
@@ -1474,6 +1504,21 @@ that needs the body.
   int *hc = (...  #:157
   int *href = (...  #:158
 
+# bench/tel_tests.py (178 lines)
+  OUT = ...  #:16
+  def runs(path)  #:19  
+  def rows_of(r)  #:25  
+  def series(r, key)  #:29  
+  def agg(r, key, fn=np.mean, part=slice(None))  #:33  
+  def delta_vs_control(rs, label_key="label")  #:38  
+  def perm_p(x, y, obs, n=2000, seed=0)  #:53  
+  def corr(x, y)  #:65  
+  def by_arm(rs, key, fn, part=slice(None), label_key="label")  #:73  
+  def paired_table(rs, feat, label="", label_key="label", extra=None)  #:81  
+  def spike(rs, label_key="label")  #:95  
+  def tests(rs, label_key="label")  #:105  
+  def main()  #:153  
+
 # bench/thresh_law.py (94 lines)
   TS = ...  #:15
   def damage(w: np.ndarray, t: float) -> np.ndarray  #:18  
@@ -1528,6 +1573,11 @@ that needs the body.
   def seed_sensitivity(rs=None, gate=0.05, band=0.05)  #:80  
   def main()  #:132  
 
+# bench/zlib_ref.py (56 lines)
+  TOK_PER_BYTE = ...  #:17
+  def refs(text: bytes)  #:20  
+  def main()  #:32  
+
 # tests/__init__.py (0 lines)
 
 # tests/_nvcc.py (84 lines)
@@ -1544,13 +1594,14 @@ that needs the body.
 # tests/conftest.py (8 lines)
   def pytest_sessionstart(session)  #:6  
 
-# tests/test_advisor.py (61 lines)
+# tests/test_advisor.py (74 lines)
   def _row(i, diag_keys=None, steps=(10, 200))  #:8  
   LEGACY = ...  #:26
   ENRICHED = ...  #:27
   def test_legacy_and_enriched_diag_rows_share_one_matrix_width()  #:36  
   def test_diag_summary_is_finite_for_legacy_enriched_and_missing()  #:42  
   def test_summary_mode_beats_raw_width_on_synthetic_signal(): # 40 rows, target driven by one summary stat; summary design must fit it, raw-width design dilutes it  #:49  
+  def test_calibration_reports_spread_against_realised_error()  #:64  
 
 # tests/test_attn_bound.py (32 lines)
   def test_score_bound_is_never_below_the_realised_maximum()  #:9  
@@ -1735,7 +1786,7 @@ that needs the body.
   def test_shared_block_weights_are_stored_once(tmp_path)  #:217  
   def test_exporting_a_loaded_artifact_is_exact(tmp_path)  #:240  
 
-# tests/test_gemm_dp4a.py (45 lines)
+# tests/test_gemm_dp4a.py (55 lines)
   ROOT = ...  #:8
   CU = ...  #:9
   @pytest.fixture(scope="module") def output()  #:13  
@@ -1743,7 +1794,7 @@ that needs the body.
   def test_scaled_epilogue_is_exact_not_merely_close(output)  #:26  
   def test_boundary_shape_is_covered(output)  #:30  
   def test_throughput_is_reported_with_a_median_of_five(output)  #:36  
-  def test_no_register_spill_is_announced_at_build_time()  #:42  
+  def test_no_register_spill_is_announced_at_build_time()  #:52  
 
 # tests/test_gemm_dw.py (46 lines)
   ROOT = ...  #:8
@@ -1987,11 +2038,12 @@ that needs the body.
   def test_bitcos_round_trip_is_exact()  #:103  
   def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
 
-# tests/test_proposer.py (59 lines)
+# tests/test_proposer.py (70 lines)
   def test_label_of_names_every_measured_level(): # a=0 is the plain rule; c only appears when it leaves the 0.1119 default  #:13  
   def test_grid_proposes_only_unmeasured_recombinations()  #:22  
   def test_live_label_parses_back_to_its_key(): # run_arm overrides rule_screen's label with label_of(k); parse must return k  #:33  
   def test_early_pred_separates_a_bad_arm_from_control(): # a synthetic control descending to 5.2 and an arm descending to 5.5: the delta must be positive  #:49  
+  def test_keep_threshold_never_exceeds_the_cap_and_scales_with_the_spread()  #:62  
 
 # tests/test_qat.py (251 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:15  
@@ -2020,6 +2072,10 @@ that needs the body.
   def test_quant_error_bound_is_half_gamma()  #:47  
   def test_per_tensor_quantisation_is_used_for_gradients()  #:51  
   def test_dw_accumulator_bound_is_the_int32_limit()  #:61  
+
+# tests/test_quant_law.py (23 lines)
+  def _dump(tmp_path, corr)  #:9  
+  @pytest.mark.parametrize("corr", [0.9, 0.0]) def test_squared_correlation_is_recovered(tmp_path, corr)  #:20  
 
 # tests/test_rotate.py (93 lines)
   def _tiny(rot=True, norm="rms")  #:19  

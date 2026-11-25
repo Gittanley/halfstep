@@ -284,6 +284,36 @@ def loo(rows, k=200, use_diag=True, ridge_only=False, group="setting", fix_curve
     return float(np.mean(np.abs(pred - y))), float(np.percentile(np.abs(pred - y), 90))
 
 
+def _spearman(a, b):
+    """Rank correlation without scipy: the spread has to be USABLE as an error bar, not just exist."""
+    ra = np.argsort(np.argsort(np.asarray(a, float), kind="stable"), kind="stable").astype(float)
+    rb = np.argsort(np.argsort(np.asarray(b, float), kind="stable"), kind="stable").astype(float)
+    if ra.std() == 0 or rb.std() == 0:
+        return float("nan")
+    return float(np.corrcoef(ra, rb)[0, 1])
+
+
+def calibration(rows, k=200, use_diag=True, group="setting", fix_curve=False, summary=True):
+    """A2: out-of-fold ensemble spread against realised error. Gate: Spearman >= 0.4."""
+    X = design(rows, k, use_diag, fix_curve, summary)
+    y = np.array([r["target"] for r in rows])
+    files = np.array([r["file"] for r in rows]) if group == "file" else np.array([str(key(r)) for r in rows])
+    err, sd = [], []
+    for f in np.unique(files):
+        test = files == f
+        net = fit_net(X[~test], y[~test])
+        mu, s = predict_net(net, X[test])
+        err += list(np.abs(mu - y[test]))
+        sd += list(s)
+    return {
+        "n": len(err),
+        "spearman": _spearman(sd, err),
+        "mean_sd": float(np.mean(sd)),
+        "mean_err": float(np.mean(err)),
+        "mae": float(np.mean(err)),
+    }
+
+
 def fit(ks=(100, 200)):
     rows = load()
     print(

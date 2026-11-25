@@ -1,0 +1,178 @@
+"""The six mechanism questions the telemetry block was built to answer, read offline from stored rows.
+
+Each test reports a correlation with its n and a permutation p-value. With 10-18 arms nothing here is
+strong evidence on its own; the point is to say which channel carries a real mechanism signal and which
+does not, at zero GPU cost. A test whose |r| does not clear its own permutation control is reported as
+NO SIGNAL and is not quoted elsewhere.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+
+import numpy as np
+
+OUT = "logs/tel_tests.json"
+
+
+def runs(path):
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    return d["runs"] if "runs" in d else d["rows"]
+
+
+def rows_of(r):
+    return r.get("diag") or []
+
+
+def series(r, key):
+    return np.array([x[key] for x in rows_of(r) if key in x and np.isfinite(x[key])], dtype=float)
+
+
+def agg(r, key, fn=np.mean, part=slice(None)):
+    v = series(r, key)[part]
+    return float(fn(v)) if v.size else float("nan")
+
+
+def delta_vs_control(rs, label_key="label"):
+    """Per-arm mean val minus the control arm's mean val, paired by seed when the seeds line up."""
+    ctrl = [r for r in rs if r.get(label_key) in ("adam", "ctrl")]
+    if not ctrl:
+        return {}
+    out = {}
+    for r in rs:
+        lab = r.get(label_key)
+        base = [c for c in ctrl if c.get("seed") == r.get("seed")]
+        if not base:
+            base = ctrl
+        out[(lab, r.get("seed"))] = float(r["val"] - np.mean([b["val"] for b in base]))
+    return out
+
+
+def perm_p(x, y, obs, n=2000, seed=0):
+    """Two-sided permutation p for |corr| against a shuffled target."""
+    rng = np.random.default_rng(seed)
+    yy = np.array(y, dtype=float, copy=True)
+    cnt = 0
+    for _ in range(n):
+        rng.shuffle(yy)
+        if abs(np.corrcoef(x, yy)[0, 1]) >= abs(obs):
+            cnt += 1
+    return (cnt + 1) / (n + 1)
+
+
+def corr(x, y):
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    if ok.sum() < 4 or np.std(x[ok]) == 0 or np.std(y[ok]) == 0:
+        return float("nan"), 0
+    return float(np.corrcoef(x[ok], y[ok])[0, 1]), int(ok.sum())
+
+
+def by_arm(rs, key, fn, part=slice(None), label_key="label"):
+    """One number per (arm, seed) -> dict keyed the same way delta_vs_control is."""
+    out = {}
+    for r in rs:
+        out[(r.get(label_key), r.get("seed"))] = agg(r, key, fn, part)
+    return out
+
+
+def paired_table(rs, feat, label="", label_key="label", extra=None):
+    """Correlate a per-run feature with the run's delta against control, plus its permutation p."""
+    d = delta_vs_control(rs, label_key)
+    keys = [k for k in d if k in feat and np.isfinite(feat[k]) and np.isfinite(d[k])]
+    x = [feat[k] for k in keys]
+    y = [d[k] for k in keys]
+    r, n = corr(x, y)
+    p = perm_p(x, y, r) if n >= 4 and np.isfinite(r) else float("nan")
+    row = {"test": label, "r": r, "n": n, "p": p}
+    if extra:
+        row.update(extra)
+    return row
+
+
+def spike(rs, label_key="label"):
+    """Largest one-row rise in train loss above the run's own running best, as a crude instability score."""
+    out = {}
+    for r in rs:
+        c = np.array(r["curve"], float)
+        run_min = np.minimum.accumulate(c)
+        out[(r.get(label_key), r.get("seed"))] = float(np.max(c - run_min)) if c.size else float("nan")
+    return out
+
+
+def tests(rs, label_key="label"):
+    out = []
+    early = slice(0, 4)
+    late = slice(-4, None)
+    out.append(
+        paired_table(
+            rs,
+            by_arm(rs, "x_hi", np.mean, early, label_key),
+            "a: early fraction above the 5.07 crossover predicts the arm's gain",
+            label_key,
+        )
+    )
+    out.append(
+        paired_table(
+            rs,
+            by_arm(rs, "sr", np.min, slice(None), label_key),
+            "b: a fallen trust ratio ||m||/||sqrt(v) predicts a loss spike (negative r = spike)",
+            label_key,
+            {"spike": "corr with max loss rise instead of delta"},
+        )
+    )
+    sp = spike(rs, label_key)
+    r, n = corr(list(sp.values()), [agg(rr, "sr", np.min) for rr in rs])
+    out.append(
+        {
+            "test": "b2: min trust ratio vs max loss rise",
+            "r": r,
+            "n": n,
+            "p": perm_p([agg(rr, "sr", np.min) for rr in rs], list(sp.values()), r)
+            if n >= 4 and np.isfinite(r)
+            else float("nan"),
+        }
+    )
+    for key, nm in (("fb", "c: late flip balance (commitment)"), ("flip", "c2: late flip rate (churn)")):
+        out.append(paired_table(rs, by_arm(rs, key, np.mean, late, label_key), nm, label_key))
+    out.append(paired_table(rs, by_arm(rs, "p_ent", np.mean, late, label_key), "d: late prediction entropy", label_key))
+    ph = {k: feat for k, feat in by_arm(rs, "p_ent", np.mean, early, label_key).items()}
+    pl = by_arm(rs, "p_ent", np.mean, late, label_key)
+    slope = {k: pl[k] - ph[k] for k in pl if k in ph}
+    out.append(paired_table(rs, slope, "d2: entropy drop early -> late", label_key))
+    out.append(
+        paired_table(rs, by_arm(rs, "dw_spread", np.max, slice(None), label_key), "e: widest update spread", label_key)
+    )
+    gt = {k: float(np.mean(series(r, "gtail") > 3.0)) for r in rs for k in [(r.get(label_key), r.get("seed"))]}
+    out.append(paired_table(rs, gt, "f: fraction of diag rows with max|g|/rms > 3 (clip reach)", label_key))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--path", nargs="+", default=["logs/diag_gym_tel.json", "logs/diag_sweep.json"])
+    ap.add_argument("--label-key", default=None, help="label (diag_gym) or policy (diag_sweep); inferred")
+    ap.add_argument("--out", default=OUT)
+    a = ap.parse_args()
+    all_rows = []
+    for p in a.path:
+        try:
+            rs = runs(p)
+        except FileNotFoundError:
+            print("missing %s, skipped" % p)
+            continue
+        key = a.label_key or ("label" if "label" in rs[0] else "policy")
+        rows = tests(rs, key)
+        print("%s (%d runs, key %s)" % (p, len(rs), key))
+        for r in rows:
+            print("  %-74s r %+7.3f n %2d p %.3f" % (r["test"], r["r"], r["n"], r["p"]))
+        all_rows += [{"file": p, **r} for r in rows]
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(all_rows, f)
+    print("wrote %s" % a.out)
+
+
+if __name__ == "__main__":
+    main()

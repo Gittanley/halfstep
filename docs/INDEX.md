@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (777 lines, 95.6 KB)
+## NOTES.md (782 lines, 96.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3666 lines, 212.6 KB)
+## docs/MEASURED.md (3705 lines, 215.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -217,6 +217,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   M10.1 result: the sketch is capability, not signal (measured, 18-run re-collect)  #:3606
   Activation telemetry: the one channel that was genuinely missing (built)  #:3635
   The telemetry block: trust census, confidence, update size, flip balance (built, not yet judged)  #:3649
+  A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)  #:3668
+  A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)  #:3681
+  M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)  #:3694
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -247,7 +250,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (596 lines, 44.7 KB)
+## docs/PLAN.md (612 lines, 46.2 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -308,6 +311,10 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   What the harness still cannot do  #:523
   M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:532
   M10.4 -- the telemetry block (built, one re-collect to judge)  #:590
+  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:598
+  A2 RESULT -- calibration passes only on the summary features (measured)  #:602
+  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:606
+  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:610
 
 ## docs/GRAVEYARD.md (147 lines, 13.5 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

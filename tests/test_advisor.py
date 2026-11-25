@@ -59,3 +59,16 @@ def test_summary_mode_beats_raw_width_on_synthetic_signal():
     Xs = design(rows, 200, True, False, summary=True)
     Xr = design(rows, 200, True, False)
     assert Xs.shape[1] < Xr.shape[1]
+
+
+def test_calibration_reports_spread_against_realised_error():
+    from bench.advisor import calibration
+
+    rng = np.random.default_rng(0)
+    rows = [_row(i, ENRICHED) for i in range(24)]
+    for r in rows:
+        r["target"] = 5.0 + rng.normal(0, 0.1)
+    out = calibration(rows, 200, True, "setting")
+    assert out["n"] == len(rows)
+    assert np.isfinite(out["mae"]) and out["mae"] > 0
+    assert np.isfinite(out["spearman"]) or np.isnan(out["spearman"])

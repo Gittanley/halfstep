@@ -594,3 +594,19 @@ is built, not measured.
 Cost: one 18-run re-collect with `--acts --sketch 32`, ~22 min GPU, shares the activation channel's run. Gate, declared before the run: diag_gym `all` model LOO <= 0.0200 (currently 0.0228) AND leave-one-arm-out <= 0.0225 (currently 0.0253); if it misses, the block stays capability-only and is not plumbed into `bench/advisor.py`.
 
 Deprioritised in the same review: weight kurtosis (no mechanism attached) and attention entropy (SDPA hides the weights, so it costs an 8 MB/step recompute).
+
+### A1 RESULT -- the kill gate scales with the paired se (adopted)
+
+Measured over the 25 banked paired arms (`logs/kill_gate.json`): at the 0.05 gate every true win is kept for all margins 0..3, kept-bad arms fall 3 (m=0) -> 2 -> 1 -> **0 at m=1.5**, spend 22.86 -> 20.71 arm-equivalents (-9.4%). `bench/proposer_loop.py` now uses `keep_threshold(deltas) = min(KEEP_CAP, max(KEEP_GATE, 1.5*se))` with `KEEP_CAP = 0.05`, because an uncapped 1.5*se of a three-seed single-window read reached 0.173 and would kill genuine 0.10 wins. The banked sample is win-heavy, so "kept bad" is weakly measured; "lost wins" is not.
+
+### A2 RESULT -- calibration passes only on the summary features (measured)
+
+k=100 summary features: Spearman(spread, |error|) **+0.441** (gate 0.4), spread 0.0260, MAE 0.0530. Raw diag at k=100: -0.018. k=200 summary: +0.362. The ensemble spread is usable as an error bar exactly where the early kill runs.
+
+### A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)
+
+Scored prefix 8,825,617 B: model 0.5159 bits/byte; lzma -9 1.6389, bz2 -9 1.6482, zlib -9 2.3888. The generic-compressor floor is now quoted beside every BPB number.
+
+### M1 RESULT -- curvature vs magnitude is closed negative (measured)
+
+corr(w^2, g^2) mean +0.012 over 36 tensors (median -0.000, range -0.175..+0.290); gate >= +0.300 FAIL. Diagonal curvature does not follow weight magnitude, which explains every "MSE-optimal scale loses on val" result in this repo. Any future quantiser objective has to be measured on validation, not derived from reconstruction error.

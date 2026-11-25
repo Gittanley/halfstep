@@ -52,6 +52,7 @@ def run(
     acts=False,
     band=0.25,
     sketch_k=0,
+    split=False,
 ):
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -117,6 +118,11 @@ def run(
             diag.append(row)
     dt = time.perf_counter() - t0
     out = {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}
+    if split:
+        # M6: half the held-out set decides, the other half confirms; a verdict that flips is selection noise
+        half = len(eval_batches) // 2
+        out["val_a"] = eval_loss(model, eval_batches[:half], device)
+        out["val_b"] = eval_loss(model, eval_batches[half:], device)
     if diag_every:
         out["diag"] = diag
     return out

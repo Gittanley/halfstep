@@ -775,3 +775,8 @@ diag.py: v{g} stored ||exp_avg_sq||, so trust ratio computed NOWHERE -> s{g}=||s
 diag.py: p_max/p_ent from the diag step's existing logits; head is near one-hot (E[p(1-p)] 3.09e-08) = why closed forms priced damage at 1e-11.
 diag.py: fb = sum(dcode)/count(dcode!=0) separates churn from commitment; tested by zeroing half of each row (codes 1 -> 0, fb = -1).
 diag.py: per-group dw_mean/dw_max/dw_spread (upd was global only) and t{g}/gtail gradient heavy tail. Gate for the shared 22-min re-collect: all LOO <= 0.0200 (now 0.0228), leave-one-arm <= 0.0225 (now 0.0253).
+
+- [[A2]] advisor calibration: spearman(spread,|err|) +0.441 at K=100 with the 15 summary features, -0.018 raw -> spread is an error bar only after summarisation.
+- [[A3]] model 0.5159 bits/byte vs lzma 1.6389 on the same 8.83M-byte held-out prefix -> 3.2x better than the best generic compressor.
+- [[M1]] corr(w^2,g^2) mean +0.012 (36 tensors) -> curvature is orthogonal to magnitude; that is why gamma* (15% better MSE) moves val 1.5042 -> 3.7277.
+- [[A1]] proposer kill gate is now min(0.05, max(0.02, 1.5*se)); at 1.5 se every true win survived and 3 bad arms died.

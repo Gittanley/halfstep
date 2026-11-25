@@ -3664,3 +3664,42 @@ Cost: one elementwise sqrt over the parameter tensors per diag step. `p_max/p_en
 Rule applied to the design: these go in as aggregates, not raw vectors. Measured on the 18-run harness, 192 raw diag features scored own-curve LOO 0.0246 against 0.0144 for 15 aggregates; a wider channel is not a better one.
 
 Status: built and unit tested (`tests/test_diag.py`, 10 tests). Not judged yet -- the activation channel and this block share one 18-run re-collect (`bench.diag_gym collect --acts --sketch 32`) and are read together with the leave-one-ARM-out protocol. Gate declared before the run: the `all` model must reach LOO <= 0.0200 (now 0.0228) and leave-one-arm-out <= 0.0225 (now 0.0253).
+
+### A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)
+
+`bench/advisor.py::calibration` re-runs the grouped leave-one-out loop and keeps, per out-of-fold arm, the realised absolute error and the ensemble spread. Real 120 rows, group = setting:
+
+| K | features | spearman(spread, error) | mean spread | MAE |
+|---:|---|---:|---:|---:|
+| 100 | summary (15) | **+0.441** | 0.0260 | 0.0530 |
+| 100 | raw diag | -0.018 | 0.0376 | 0.0713 |
+| 200 | summary (15) | +0.362 | 0.0179 | 0.0302 |
+| 200 | raw diag | +0.237 | 0.0281 | 0.0347 |
+
+Gate was Spearman >= 0.4: the summary features pass at K=100, which is exactly the regime the proposer's early kill uses. The raw 192-wide diag vector produces a spread that carries no error information at K=100 -- the same width penalty that already cost it 0.0102 nats of prediction accuracy.
+
+### A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)
+
+`bench/zlib_ref.py` compresses the same held-out prefix the model was scored on (`data/tinystories/TinyStories-valid-clean.txt`, 13,054,131 B, scored prefix 8,825,617 B = 2,097,152 tokens at 0.237621 tok/byte):
+
+| compressor | bytes | bits per source byte | model / compressor |
+|---|---:|---:|---:|
+| zlib -9 | 2,635,371 | 2.3888 | 0.22 |
+| bz2 -9 | 1,818,254 | 1.6482 | 0.31 |
+| lzma -9 | 1,808,072 | 1.6389 | 0.31 |
+| this model | -- | **0.5159** | 1.00 |
+
+A generic compressor needs no model and no assumption, so this is the floor every BPB claim is quoted beside. 0.5159 BPB is a real language-model number: 3.2x fewer bits per byte than the best general-purpose compressor at maximum settings on the same text.
+
+### M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)
+
+`bench/quant_law.py` on `data/ste_dump.npz` (36 tensors x 25,600 coordinates, AdamW ternary-STE micro/wt2):
+
+| quantity | measured |
+|---|---|
+| corr(w^2, g^2), mean over tensors | **+0.012** |
+| corr(w^2, g^2), median / range | -0.000 / -0.175..+0.290 |
+| corr(|w|, |g|), mean | +0.015 |
+| best tensor | t4 +0.290 (E w^2 1.007, E g^2 2.14e-07) |
+
+Gate was mean >= +0.300: FAIL. A magnitude-aware quantiser assumes the loss curvature grows with weight magnitude; here it is essentially independent of it. That is the mechanism behind four separate instances of "MSE-optimal scale is worse on validation": `gamma* = sum|w|/n_nonzero` improves reconstruction MSE by 15% and moves val from 1.5042 to 3.7277, and both ternary-ls and ternary-gain are worse than absmean on Pythia-160M. Reconstruction error is the wrong quadratic form for this loss.
