@@ -823,3 +823,7 @@ before its reaction to a fitted one is believed.
   wrong 80/80 (1d/2d/3d all 0.0). The parse and the operator are learned; the digit arithmetic is not.
 - T22.2 tool: EM 0.010 -> **0.990** on 100 held-out questions, same 48 tokens. Real GSM8K: 0.000 both
   ways. Next lever is data shape (GSM8K-like prose), not more steps on six templates.
+- GSM8K-shaped generator (8 templates, 250k records, 27.35M tokens) trains tool EM 1.000 synthetic but
+  0.000 on real GSM8K; real-only and mixed arms are 0.000 too, and the dump shows why: arm A ignores the
+  question and emits a template problem, arms C/D condition but loop arithmetically ("EXPR: 9999-999").
+  Verdict: capacity+human-prose gap, not grammar. `bench.gsm8k --dump N` is the diagnostic that settled it.

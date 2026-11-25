@@ -4085,3 +4085,40 @@ Ternary's measured cost in this arm is **+0.0170 nats** (0.3651 vs 0.3481) and *
 binomial s.e. 0.01). The nats gap agrees in sign with the 29.6M-rung measurement (+0.0096 for ternary
 against fp32 acts) and is the same order. Reading: ternary costs a little validation loss, trains slower
 because of the quantiser passes, and does not damage a rigid output grammar.
+
+## GSM8K-shaped data: the tool grammar transfers inside the generator, never to human questions
+
+Protocol: `bench/gsm8k_gen.py` writes word problems from 8 templates (buy/give, boxes, sharing,
+discount, daily, three days, two items, half-and-more); every label is re-derived by
+`bench/symbolic_math.py::evaluate` and the row is rejected on mismatch or a negative answer. Corpus
+`data/math/gsm8k.txt` 250,000 records -> `data/math/gsm8k_shards` 27,351,414 tokens (0.4529 tok/byte);
+held-out `data/math/gsm8k_eval.jsonl` 200 rows from the same generator, seed 99991.
+
+| arm | rung | data | tokens | params | synthetic EM (tool) | real GSM8K EM (tool) |
+|---|---|---:|---:|---:|---:|---:|
+| A | micro | 1 pass synthetic | 27.35M | 5,313,024 | **1.000** | **0.000** |
+| B | micro | 3 passes real GSM8K text | 4.74M | 5,313,024 | -- | 0.020 (no tool) |
+| C | small | 3 passes real GSM8K in tool grammar | 3.86M | 13M | -- | **0.000** |
+| D | small | 1 pass real 7,000 + 150,000 synthetic | 17.7M | 13M | **1.000** | **0.000** |
+
+Arm A: 6678 steps, 896.9 s, 30,497 tok/s, 878 MiB, loss 9.0950 -> 0.2805, `data/math/micro_gsm8k.pt`.
+Synthetic held-out 100 questions, 96 new tokens: plain EM 0.020, tool EM 1.000 (0.62 s/question).
+Real GSM8K test, same checkpoint: 0.000 with and without the tool at 96 and at 256 new tokens.
+
+Why: dumping the generations (`bench/gsm8k.py --dump N`) shows the arm-A model ignores the question and
+emits a freshly generated template problem ("16 coins and buys 16 more ... Q: Gia reads 31 laps ..."), so
+its EXPR line contains no operand from the prompt. Arms C and D do condition on the real question -- the
+prose echoes its numbers ("the farm made $20 for * $2") -- but degenerate into arithmetic loops and end
+with a placeholder ("EXPR: 9999-999"), which the calculator then evaluates correctly and uselessly.
+
+Two conclusions, both measured:
+- The 8-template distribution carries the tool grammar perfectly (1.000 at 5.3M params) and carries no
+  information about human problem prose. Adding real rows at 4% of the token budget (arm D) does not
+  change that: the synthetic mode still wins the argmax.
+- Real GSM8K offers only 1.29M tokens, so a real-only arm (C) sees 3.86M tokens; at 13M params that is
+  text degeneration, not reasoning. Arith loop, not a distribution mismatch.
+
+The remaining routes are both outside a 4 GB card's budget as measured: more tokens of human problem
+prose (not available offline beyond 1.29M), or ~100M+ params. The thinking axis is therefore gated on
+capacity and data, not on the grammar or on the optimiser -- and the arithmetic tool (T22.2) remains the
+one free win: it turns a 0.010 model into a 0.990 model on any question it can parse.

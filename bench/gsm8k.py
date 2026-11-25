@@ -135,7 +135,7 @@ def sample(model, idx, new_tokens, temp=0.0, top_p=1.0):
     return idx
 
 
-def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False):
+def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False, dump=0):
     hits, spent, times, covered = 0, 0, [], 0
     for i, row in enumerate(rows):
         prompt = (FEW if shots else "") + "Q: " + row["question"] + "\nA:"
@@ -149,6 +149,10 @@ def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False)
             idx = torch.tensor([ids], device=next(model.parameters()).device)
             out = sample(model, idx, budget, temp)
             text = sp.decode(out[0, len(ids) :].tolist())
+            if i < dump:
+                print("  Q:", row["question"][:200])
+                print("  GOLD:", row["answer"][:120])
+                print("  OUT:", text[:400], flush=True)
             spent += out.shape[1] - len(ids)
             pred = tool_value(text) if tool else None
             any_hit |= correct(pred if pred is not None else extract(text), gold(row["answer"]))
@@ -196,6 +200,7 @@ def main(argv=None):
     ap.add_argument("--qat", default=None, choices=["acts", "weights"], help="rebuild the quantised forward")
     ap.add_argument("--boundary", nargs=2, type=float, metavar=("A", "S"), help="ternary boundary surrogate")
     ap.add_argument("--data", default=None, help="jsonl of {question, answer} instead of gsm8k test")
+    ap.add_argument("--dump", type=int, default=0, help="print the first N generations verbatim")
     ap.add_argument("--tool", action="store_true", help="evaluate the model's own EXPR with a calculator")
     ap.add_argument("--out", default="logs/gsm8k.json")
     a = ap.parse_args(argv)
@@ -215,7 +220,7 @@ def main(argv=None):
     )
     if pos < 1.0 or neg > 0.0:
         raise SystemExit("harness self-test failed: a broken extractor would read as a model at chance")
-    res = run(model, sp, rows, a.max_new, a.shots, a.temp, a.samples, tool=a.tool)
+    res = run(model, sp, rows, a.max_new, a.shots, a.temp, a.samples, tool=a.tool, dump=a.dump)
     print(
         "tool=%s  em %.3f  coverage %.3f  tokens/question %.0f  sec/question p50 %.2f"
         % (a.tool, res["em"], res["coverage"], res["tokens_per_question"], res["sec_per_question_p50"])

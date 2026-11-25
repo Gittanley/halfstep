@@ -946,7 +946,7 @@ that needs the body.
   def main(argv=None)  #:50  
   def report(rows, small, big, steps)  #:109  
 
-# bench/gsm8k.py (229 lines)
+# bench/gsm8k.py (234 lines)
   URL = ...  #:34
   RAW = ...  #:35
   NUM = ...  #:36
@@ -961,9 +961,36 @@ that needs the body.
   def from_ckpt(path, dev, rung="micro", int_path=False, qat=None, boundary=None)  #:95  
   def build(path, dev, cfg=None)  #:110  
   @torch.no_grad() def sample(model, idx, new_tokens, temp=0.0, top_p=1.0)  #:118  
-  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False)  #:138  
-  def self_test()  #:172  
-  def main(argv=None)  #:183  
+  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False, dump=0)  #:138  
+  def self_test()  #:176  
+  def main(argv=None)  #:187  
+
+# bench/gsm8k_gen.py (414 lines)
+  NAMES = ...  #:24
+  ITEMS = ...  #:46
+  STRIP_NUM = ...  #:64
+  SHE = ...  #:65
+  CONTAINERS = ...  #:66
+  PLACES = ...  #:67
+  def _plural(word)  #:70  
+  def _subj(name, cap=False)  #:76  
+  def _uniq(rng, n=2)  #:82  
+  def _buy_then_give(rng)  #:91  
+  def _boxes_plus_singles(rng)  #:125  
+  def _shared_then_extra(rng)  #:158  
+  def _price_discount(rng)  #:179  
+  def _daily(rng)  #:210  
+  def _three_days(rng)  #:239  
+  def _two_items(rng)  #:262  
+  def _half_and_more(rng)  #:295  
+  FAMILIES = ...  #:310
+  def record(family, rng)  #:322  
+  ANN = ...  #:337
+  FINAL = ...  #:338
+  def from_real(path, limit=0)  #:341  
+  def corpus_text(rows)  #:374  
+  def records(n, seed=0, families=None)  #:378  
+  def main(argv=None)  #:384  
 
 # bench/hess_bound.py (150 lines)
   def fisher_diag(model, batches, dev, n_tok)  #:26  
@@ -1939,6 +1966,16 @@ that needs the body.
   def test_sampling_is_exact_at_zero_temperature_and_the_cache_matches_plain()  #:33  
   def test_the_tool_reads_the_models_own_expression_and_not_its_arithmetic(): # the micro arithmetic arm emits the right EXPR and the wrong ANSWER 80/80; the calculator must fix # exactly that number and nothing else  #:46  
   def test_the_tool_declines_rather_than_guessing()  #:54  
+
+# tests/test_gsm8k_gen.py (79 lines)
+  def test_every_label_is_rederived_and_positive()  #:11  
+  def test_every_number_in_the_expression_appears_in_the_question()  #:19  
+  def test_the_answer_block_keeps_the_tool_grammar()  #:28  
+  def test_generation_is_deterministic_in_the_seed()  #:35  
+  def test_eight_families_and_only_eight_shapes()  #:41  
+  def test_plurals_are_spelled_and_not_concatenated()  #:46  
+  def test_the_held_out_file_parses_as_gsm8k()  #:55  
+  def test_real_rows_keep_the_tool_grammar(tmp_path)  #:63  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14

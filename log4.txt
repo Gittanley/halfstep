@@ -1,0 +1,106 @@
+Time
+#
+Log Message
+12.8s	0	rebuilt trainer package from 31 loose modules in /kaggle/input/datasets/ratormouse/floatops-code/trainer
+14.2s	1	shard sets: [(774, '/kaggle/input/datasets/ratormouse/tinystories-shards'), (6, '/kaggle/input/datasets/ratormouse/tinystories-valid')]
+23.7s	2	building /usr/local/cuda/bin/nvcc -O3 -std=c++17 -arch=sm_75 -shared -Xcompiler -fPIC -o /kaggle/working/trainer/csrc/intgemm.so /kaggle/working/trainer/csrc/intgemm.cu
+32.6s	3	built /kaggle/working/trainer/csrc/intgemm.so (1.6 MB)
+32.6s	4	config  {'rung': 'reference', 'steps': 47000, 'qat': 'acts', 'log_every': 50, 'save_every': 0, 'eval_every': 0, 'until': None, 'resume': False, 'deterministic': False, 'export': 'ternary', 'int': True, 'batch': 8, 'act_ckpt': True, 'gpus': 2, 'layers': 4, 'depth': 8, 'share_attn': True, 'n_kv': 2, 'qat_emb4': False, 'opt': 'rule_grad', 'boundary': [0.5, 0.05], 'thresh': 0.5}
+32.6s	5	shards  /kaggle/input/datasets/ratormouse/tinystories-shards (5 files)
+32.6s	6	launching 2 workers: /usr/bin/python3 -m torch.distributed.run --standalone --nproc_per_node 2 -m trainer.train --rung reference --shards /kaggle/input/datasets/ratormouse/tinystories-shards --steps 47000 --qat acts --log-every 50 --save /kaggle/working/ck.pt --save-every 0 --gpus 2 --batch 8 --int --act-ckpt --layers 4 --depth 8 --share-attn --n-kv 2 --no-deterministic --opt rule_grad --boundary 0.5 0.05 --thresh 0.5
+37.4s	7	qat: acts (20 modules), boundary a=0.5 s=0.05
+37.4s	8	qat: acts (20 modules), boundary a=0.5 s=0.05
+43.7s	9	rung reference: 13509632 params, 387251010 shard tokens, device cuda:0, world 2 | trust: the final quality number only
+48.4s	10	step     0  loss  9.1289  lr 3.00e-05
+104.3s	11	step    50  loss  4.4806  lr 1.50e-03
+146.0s	12	step   100  loss  4.1549  lr 1.50e-03
+184.0s	13	step   150  loss  4.0573  lr 1.50e-03
+218.6s	14	step   200  loss  4.0192  lr 1.50e-03
+251.0s	15	step   250  loss  3.8241  lr 1.50e-03
+280.4s	16	step   300  loss  3.9095  lr 1.50e-03
+308.4s	17	step   350  loss  3.8201  lr 1.50e-03
+334.7s	18	step   400  loss  3.7954  lr 1.50e-03
+360.5s	19	step   450  loss  3.5433  lr 1.50e-03
+384.7s	20	step   500  loss  3.6190  lr 1.50e-03
+407.4s	21	step   550  loss  3.7440  lr 1.50e-03
+431.0s	22	step   600  loss  3.4020  lr 1.50e-03
+452.8s	23	step   650  loss  3.2786  lr 1.50e-03
+473.3s	24	step   700  loss  3.4612  lr 1.50e-03
+494.7s	25	step   750  loss  3.3492  lr 1.50e-03
+514.0s	26	step   800  loss  3.4094  lr 1.50e-03
+533.1s	27	step   850  loss  3.5161  lr 1.50e-03
+552.3s	28	step   900  loss  3.0644  lr 1.50e-03
+570.8s	29	step   950  loss  3.1749  lr 1.50e-03
+589.4s	30	step  1000  loss  3.1948  lr 1.50e-03
+607.4s	31	step  1050  loss  3.1458  lr 1.50e-03
+625.3s	32	step  1100  loss  3.1046  lr 1.50e-03
+642.0s	33	step  1150  loss  2.9130  lr 1.50e-03
+659.3s	34	step  1200  loss  2.8650  lr 1.50e-03
+676.0s	35	step  1250  loss  2.9464  lr 1.50e-03
+692.7s	36	step  1300  loss  2.8492  lr 1.50e-03
+709.0s	37	step  1350  loss  2.5750  lr 1.50e-03
+725.0s	38	step  1400  loss  3.0362  lr 1.50e-03
+740.9s	39	step  1450  loss  2.6381  lr 1.50e-03
+756.7s	40	step  1500  loss  2.7859  lr 1.50e-03
+772.4s	41	step  1550  loss  2.7523  lr 1.50e-03
+788.1s	42	step  1600  loss  2.9680  lr 1.50e-03
+803.8s	43	step  1650  loss  2.8390  lr 1.50e-03
+819.3s	44	step  1700  loss  2.9893  lr 1.50e-03
+835.2s	45	step  1750  loss  2.9240  lr 1.50e-03
+850.6s	46	step  1800  loss  3.0200  lr 1.50e-03
+865.5s	47	step  1850  loss  2.9074  lr 1.50e-03
+880.3s	48	step  1900  loss  2.7555  lr 1.49e-03
+895.6s	49	step  1950  loss  2.6525  lr 1.49e-03
+910.3s	50	step  2000  loss  2.5353  lr 1.49e-03
+925.2s	51	step  2050  loss  2.5756  lr 1.49e-03
+939.9s	52	step  2100  loss  3.1064  lr 1.49e-03
+954.4s	53	step  2150  loss  2.8426  lr 1.49e-03
+969.1s	54	step  2200  loss  2.4972  lr 1.49e-03
+983.6s	55	step  2250  loss  2.7344  lr 1.49e-03
+998.2s	56	step  2300  loss  2.8829  lr 1.49e-03
+1013.5s	57	step  2350  loss  2.7198  lr 1.49e-03
+1027.9s	58	step  2400  loss  2.6490  lr 1.49e-03
+1042.4s	59	step  2450  loss  2.8065  lr 1.49e-03
+1056.8s	60	step  2500  loss  2.6638  lr 1.49e-03
+1071.3s	61	step  2550  loss  2.7183  lr 1.49e-03
+1085.6s	62	step  2600  loss  2.5356  lr 1.49e-03
+1100.0s	63	step  2650  loss  2.7869  lr 1.49e-03
+1114.4s	64	step  2700  loss  2.4646  lr 1.49e-03
+1128.5s	65	step  2750  loss  2.5532  lr 1.49e-03
+1142.9s	66	step  2800  loss  2.7610  lr 1.49e-03
+1157.1s	67	step  2850  loss  2.7595  lr 1.49e-03
+1171.5s	68	step  2900  loss  2.6018  lr 1.49e-03
+1185.8s	69	step  2950  loss  2.8541  lr 1.49e-03
+1200.3s	70	step  3000  loss  2.6321  lr 1.49e-03
+1214.5s	71	step  3050  loss  2.6803  lr 1.49e-03
+1228.6s	72	step  3100  loss  2.5851  lr 1.49e-03
+1242.5s	73	step  3150  loss  2.7027  lr 1.49e-03
+1256.6s	74	step  3200  loss  2.5520  lr 1.49e-03
+1270.9s	75	step  3250  loss  2.6951  lr 1.48e-03
+1285.1s	76	step  3300  loss  2.6756  lr 1.48e-03
+1299.2s	77	step  3350  loss  2.5262  lr 1.48e-03
+1313.5s	78	step  3400  loss  2.4147  lr 1.48e-03
+1327.5s	79	step  3450  loss  2.6467  lr 1.48e-03
+1341.9s	80	step  3500  loss  2.3763  lr 1.48e-03
+1356.0s	81	step  3550  loss  2.5731  lr 1.48e-03
+1370.2s	82	step  3600  loss  2.7119  lr 1.48e-03
+1384.1s	83	step  3650  loss  2.2580  lr 1.48e-03
+1398.3s	84	step  3700  loss  2.6426  lr 1.48e-03
+1412.6s	85	step  3750  loss  2.5852  lr 1.48e-03
+1426.6s	86	step  3800  loss  2.7072  lr 1.48e-03
+1440.7s	87	step  3850  loss  2.6580  lr 1.48e-03
+1454.8s	88	step  3900  loss  2.4621  lr 1.48e-03
+1469.0s	89	step  3950  loss  2.4797  lr 1.48e-03
+1482.9s	90	step  4000  loss  2.5182  lr 1.48e-03
+1497.1s	91	step  4050  loss  2.5931  lr 1.48e-03
+1511.2s	92	step  4100  loss  2.5415  lr 1.48e-03
+1525.0s	93	step  4150  loss  2.3998  lr 1.47e-03
+34.6s	94	
+34.6s	95	*****************************************
+34.6s	96	Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+34.6s	97	*****************************************
+44.6s	98	/kaggle/working/trainer/train.py:342: UserWarning: training on GPU without deterministic algorithms: repeated runs of this code differ (measured 0.038-0.066 in 60-200 step micro losses). Call trainer.determinism.enable() before comparing two arms.
+44.6s	99	  hist, opt, source = run(
+44.6s	100	/kaggle/working/trainer/train.py:342: UserWarning: training on GPU without deterministic algorithms: repeated runs of this code differ (measured 0.038-0.066 in 60-200 step micro losses). Call trainer.determinism.enable() before comparing two arms.
+44.6s	101	  hist, opt, source = run(
+1539.2s	102	step  4200  loss  2.3957  lr 1.47e-03
