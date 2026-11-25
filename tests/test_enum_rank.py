@@ -6,7 +6,7 @@ puts a transferable neighbour's value first (which is the behaviour the whole me
 
 import numpy as np
 
-from bench.enum_rank import _plausibility, rank_rows
+from bench.enum_rank import _plausibility, fit_rate, geometric_recall, rank_rows
 from bench.knn_math import sims_for
 
 
@@ -47,3 +47,17 @@ def test_the_random_baseline_scales_with_the_set_size():
     rows = _rows()
     out = rank_rows(rows, np.ones((2, 2)) - np.eye(2))
     assert 0.0 < out["recall"]["random"]["8"] < 1.0
+
+
+def test_the_rank_law_inverts_its_own_recall():
+    for r in (0.0123, 0.1341, 0.3995, 0.0):
+        assert abs(geometric_recall(fit_rate(r, 32), 32) - r) < 1e-12
+
+
+def test_the_rank_law_predicts_the_smaller_k_of_a_measured_curve():
+    rows = _rows()
+    out = rank_rows(rows, sims_for([r["question"] for r in rows]))
+    law = out["law"]["knn"]
+    assert law["rate"] > 0.0
+    assert law["max_err"] < 0.25, "the geometric head should not be wildly off a 2-row curve"
+    assert law["pred"]["1"] == law["pred"]["1"], "pred must be a number, not NaN"

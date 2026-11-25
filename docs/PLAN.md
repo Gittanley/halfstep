@@ -824,6 +824,14 @@ listed in cost order and none of them needs a bigger model.
   a one-neighbour heuristic at ordering a 32-wide set (gate: EM at k=32 beats greedy 3x). Removing the
   11 constants shrinks the set to a median of 102 and lifts every ranker (knn 0.0229 / 0.1298 /
   0.5267), so the constants, not the arithmetic, are what make the pool wide.
+  **RANK LAW (`bench/enum_rank.py`, free).** The head of these curves is one-parameter: fitting the
+  geometric rate `p` at k=32 predicts recall@1 and recall@8 to within 0.012-0.022 absolute for all five
+  rankers (knn p 0.0158, trivial 0.0155, plausible 0.0081, both 0.0112, random 0.0003), so rankers
+  compare by `p` and the gate can be read at one k. The tail is heavier than geometric when the pool is
+  wide (mean rank 228 measured against 63 predicted at 4,000 values; 58 against 43 at 102), and that
+  mean rank is the size of the real search problem: the knn ranker concentrates 4,000 values into about
+  230 plausible slots. The next step is therefore a log-prob scorer over a few hundred candidates per
+  question, not over four thousand.
 - **T22.12 repeat the structure in the data (largest data change).** The existing pipeline already
   resamples numbers (`bench/gsm8k_aug.py`, measured: number resampling alone does NOT help, 0.00 held
   out, because the structure is what does not repeat). The untested change is structural paraphrase:

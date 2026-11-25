@@ -892,3 +892,10 @@ Next lever is capacity/data volume, not format.
 - c plateau on val: 0.06-0.25 all within 0.019 nats = 4.2x in c that costs nothing.
 - Statistic narrower than plateau => lever 3 CLOSED unmeasurable by construction. LARS trust ratio
   degenerate here (u carries 1/sqrt(v), ratio runs to 1e12).
+
+## Rank law (measured 2026-11-26)
+- Gold rank under a ranker: geometric head. Fit p at k=32, predict k=1/k=8: max err 0.012-0.022 over
+  five rankers. p = knn 0.0158 | trivial 0.0155 | plausible 0.0081 | both 0.0112 | random 0.0003.
+- Tail is heavier: mean rank 228 (observed) vs 63 (geometric) at a 4,000-wide set; agrees at 102 wide
+  (58 vs 43). Head law only, k <= ~32.
+- knn concentrates 4,000 values into ~230 plausible slots => a scorer orders hundreds, not thousands.

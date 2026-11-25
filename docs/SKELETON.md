@@ -874,13 +874,16 @@ that needs the body.
   def run(path="data/math/gsm8k_sym.txt", nodes: int = 2, limit: int = 0, cap: int = MAX_VALUES) -> dict  #:113  
   def main() -> None  #:177  
 
-# bench/enum_rank.py (127 lines)
+# bench/enum_rank.py (165 lines)
   CAP = ...  #:30
   KS = ...  #:31
-  def _plausibility(v: float, nums: list[float]) -> float  #:34  
-  def rank_rows(rows: list[dict], sims: np.ndarray, knots: int = 2, consts: bool = False) -> dict  #:46  
-  def _rows(path: str, limit: int) -> list[dict]  #:94  
-  def main() -> None  #:109  
+  FIT_K = ...  #:32
+  def fit_rate(recall_at_k: float, k: int = FIT_K) -> float  #:35  
+  def geometric_recall(p: float, k: int) -> float  #:41  
+  def _plausibility(v: float, nums: list[float]) -> float  #:45  
+  def rank_rows(rows: list[dict], sims: np.ndarray, knots: int = 2, consts: bool = False) -> dict  #:57  
+  def _rows(path: str, limit: int) -> list[dict]  #:125  
+  def main() -> None  #:140  
 
 # bench/ep_scale.cu (110 lines)
   __global__ void ep_kernel(...  #:21
@@ -2007,12 +2010,14 @@ that needs the body.
   def test_decoys_are_wrong_answers_and_skip_rows_where_bumping_changes_nothing()  #:40  
   def test_the_corpus_measurement_reports_coverage_and_ambiguity()  #:46  
 
-# tests/test_enum_rank.py (49 lines)
+# tests/test_enum_rank.py (63 lines)
   def test_the_plausibility_key_prefers_an_integer_in_the_questions_magnitude()  #:13  
   def _rows()  #:20  
   def test_the_retrieval_ranker_puts_a_transferable_neighbours_value_first()  #:29  
   def test_an_unreachable_gold_answer_is_not_scored_rather_than_counted_as_a_miss()  #:37  
   def test_the_random_baseline_scales_with_the_set_size()  #:46  
+  def test_the_rank_law_inverts_its_own_recall()  #:52  
+  def test_the_rank_law_predicts_the_smaller_k_of_a_measured_curve()  #:57  
 
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6

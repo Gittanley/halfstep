@@ -4448,3 +4448,32 @@ unmeasured. The other candidate statistic, the LARS trust ratio `||w||/||u||`, i
 The general form of this test, now written into `docs/MATH.md`: before spending an arm on turning a
 fitted constant into a statistic, compare the statistic's spread across tensors with the width of the
 validated plateau. Narrower statistic, wider plateau, no measurement possible.
+
+## The recall curve of a candidate ranker is one-parameter in its head (measured)
+
+`bench/enum_rank.py`, 800 rows, candidate set = 2-node reachable values over the question's numbers
+plus the 11 constants (median 4,000). One geometric rate `p` fitted at k=32, then k=1 and k=8 predicted:
+
+| ranker | p | recall@1 (meas / pred) | recall@8 (meas / pred) | max err | mean rank pred / observed |
+|---|---:|---|---|---:|---|
+| knn | 0.0158 | 0.0123 / 0.0158 | 0.1341 / 0.1197 | 0.0144 | 63 / 228 |
+| trivial | 0.0155 | 0.0014 / 0.0155 | 0.1395 / 0.1172 | 0.0223 | 65 / 193 |
+| plausible | 0.0081 | 0.0178 / 0.0081 | 0.0807 / 0.0632 | 0.0175 | 123 / 216 |
+| both | 0.0112 | 0.0233 / 0.0112 | 0.0903 / 0.0865 | 0.0120 | 89 / 132 |
+| random | 0.0003 | 0.0003 / 0.0003 | 0.0023 / 0.0023 | 0.0000 | 3480 / inf |
+
+At the 102-wide no-constant set the same fit gives knn p 0.0231 (max err 0.0408, mean rank 43 predicted
+against 58 observed), both 0.0257 / 0.0157 / 39 vs 43, plausible 0.0281 / 0.0202 / 36 vs 43.
+
+Reading:
+
+- The head of every ranker's recall curve is a single number. Measuring recall@32 fixes recall@1 and
+  recall@8 to about 0.02 absolute, so rankers compare by `p` instead of by a curve, and the T22.11 gate
+  can be evaluated at one k.
+- The tail is heavier than geometric when the pool is wide: mean rank 228 against a geometric 63 at
+  4,000 values, and 58 against 43 at 102 values. The law is a head law (k up to about 32) and the
+  separately measured mean rank is the useful statement: knn concentrates 4,000 values into about 230
+  plausible slots, so a scorer only has to order a few hundred, not four thousand.
+- Mean rank is also the honest size of the search problem. At 228 candidate forward passes per question
+  the scoring cost is affordable; at 4,000 it would not be.
+

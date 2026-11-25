@@ -29,6 +29,17 @@ from bench.symbolic_math import question_numbers
 
 CAP = 4000
 KS = (1, 8, 32)
+FIT_K = 32
+
+
+def fit_rate(recall_at_k: float, k: int = FIT_K) -> float:
+    """One-parameter rank law: if the gold's rank is geometric with rate p, recall@k = 1-(1-p)^k."""
+    rate = 1.0 - max(0.0, min(1.0, 1.0 - recall_at_k)) ** (1.0 / k)
+    return rate
+
+
+def geometric_recall(p: float, k: int) -> float:
+    return 1.0 - (1.0 - p) ** k
 
 
 def _plausibility(v: float, nums: list[float]) -> float:
@@ -46,6 +57,7 @@ def _plausibility(v: float, nums: list[float]) -> float:
 def rank_rows(rows: list[dict], sims: np.ndarray, knots: int = 2, consts: bool = False) -> dict:
     names = ("knn", "trivial", "plausible", "both", "random")
     hit = {name: {k: 0 for k in KS} for name in names}
+    ranks = {name: [] for name in names}
     scored = 0
     for i, row in enumerate(rows):
         nums = row["nums"]
@@ -70,22 +82,41 @@ def rank_rows(rows: list[dict], sims: np.ndarray, knots: int = 2, consts: bool =
             "trivial": lambda v, triv=trivial: (0 if v in triv else 1,),
             "plausible": lambda v, ns=nums: (_plausibility(v, ns),),
             "both": lambda v, first=knn_first, triv=trivial, ns=nums: (
-                0 if v in first else (1 if v in triv else 2), _plausibility(v, ns)),
+                0 if v in first else (1 if v in triv else 2),
+                _plausibility(v, ns),
+            ),
         }
         for name, key in keys.items():
             ordered = sorted(cand, key=key)
             pos = ordered.index(gold)
+            ranks[name].append(pos + 1)
             for k in KS:
                 if pos < k:
                     hit[name][k] += 1
         for k in KS:
             hit["random"][k] += min(1.0, k / len(cand))
+    recall = {n: {str(k): (hit[n][k] / scored if scored else 0.0) for k in KS} for n in hit}
+    law = {}
+    for name in names:
+        rate = fit_rate(recall[name][str(FIT_K)])
+        law[name] = {
+            "rate": rate,
+            "mean_rank": 1.0 / rate if rate > 0 else float("inf"),
+            "observed_mean_rank": float(np.mean(ranks[name])) if ranks[name] else float("inf"),
+            "pred": {str(k): geometric_recall(rate, k) for k in (*KS, 128)},
+            "max_err": max(abs(geometric_recall(rate, k) - recall[name][str(k)]) for k in KS),
+        }
     out = {
         "rows": len(rows),
         "scored": scored,
-        "recall": {n: {str(k): (hit[n][k] / scored if scored else 0.0) for k in KS} for n in hit},
-        "median_set": float(np.median([len(reachable(list(r["nums"]) + (list(CONSTANTS) if consts else []),
-                                                        nodes=knots)) for r in rows])),
+        "recall": recall,
+        "law": law,
+        "fit_k": FIT_K,
+        "median_set": float(
+            np.median(
+                [len(reachable(list(r["nums"]) + (list(CONSTANTS) if consts else []), nodes=knots)) for r in rows]
+            )
+        ),
         "consts": consts,
     }
     return out
@@ -119,6 +150,13 @@ def main() -> None:
     out = rank_rows(rows, sims, knots=a.nodes, consts=a.constants)
     for name, rec in out["recall"].items():
         print(f"{name:10s} " + "  ".join(f"k={k}: {rec[str(k)]:.4f}" for k in KS))
+    for name, law in out["law"].items():
+        print(
+            f"law {name:10s} p {law['rate']:.4f}  pred@1 {law['pred']['1']:.4f} "
+            f"pred@8 {law['pred']['8']:.4f}  pred@128 {law['pred']['128']:.4f}  "
+            f"max err {law['max_err']:.4f}  mean rank {law['mean_rank']:.0f} "
+            f"(observed {law['observed_mean_rank']:.0f})"
+        )
     print(f"rows {out['rows']}  scored {out['scored']}  median set {out['median_set']:.0f}")
     Path(a.out).write_text(json.dumps(out, indent=1), encoding="utf-8")
 

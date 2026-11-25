@@ -78,6 +78,21 @@ Six classes of question this project could not answer with math, each with its c
 6. **Finite budget, unbounded space.** About 130 closed paths, and every nat that shipped came from
    a run, not from a derivation.
 
+### The head of a ranker's recall curve has one parameter
+
+For any ranker over a candidate set, let the gold's rank be `R`. If `R` were geometric with rate `p`,
+`P(R <= k) = 1 - (1-p)^k`, so a single measured `recall@32` fixes `p` and predicts every smaller `k`.
+Measured on 800 rows of `data/math/gsm8k_sym.txt` at a 4,000-wide candidate set, fitting `p` at k=32
+and predicting k=1 and k=8: knn p 0.0158, max error **0.0144**; trivial 0.0155, 0.0223; plausible
+0.0081, 0.0175; both 0.0112, 0.0120; random 0.0003, 0.0000. So the head of the curve is one-parameter
+to about 0.02 absolute, and a ranker can be compared by its single rate `p` instead of by a curve.
+
+The tail is where the law breaks: the geometric model puts the mean rank at `1/p` = 63 for knn while
+the measured mean rank is **228**, so 3.6x of the mass sits far deeper than a geometric would allow.
+At a 102-wide set the two agree (predicted 43, measured 58). Use the law for k up to about 32 and use
+the measured mean rank as the separate, decision-relevant statement: the ranker concentrates a
+4,000-wide pool into roughly 230 plausible slots.
+
 ### The plateau is wider than any statistic that could replace the constant
 
 One derivation, no run: `aug`'s constant `c = 0.1119` was shown to sit in a plateau where every value
