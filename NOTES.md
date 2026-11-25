@@ -886,3 +886,9 @@ Next lever is capacity/data volume, not format.
 - Self-check: knn @1 brackets the 0.015 retrieval floor -> ordering machinery is right.
 - Consequence: pool recall is NOT the obstacle (0.40 inside k=32); ordering is. A perfect ranker of the
   top 32 would score 0.40 EM vs the 0.015 greedy floor.
+
+## Constant vs statistic (measured 2026-11-26)
+- E|g|/rms(g) over 36 tensors: mean 0.5869, spread 2.71x (0.2831-0.7678); Gaussian would be 0.7979.
+- c plateau on val: 0.06-0.25 all within 0.019 nats = 4.2x in c that costs nothing.
+- Statistic narrower than plateau => lever 3 CLOSED unmeasurable by construction. LARS trust ratio
+  degenerate here (u carries 1/sqrt(v), ratio runs to 1e12).

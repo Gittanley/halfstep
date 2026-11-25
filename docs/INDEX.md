@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (888 lines, 104.3 KB)
+## NOTES.md (894 lines, 104.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -80,8 +80,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Symbolic regression engines: the control kills the whole class (measured 2026-11-26)  #:851
   Candidate enumeration priced (measured 2026-11-26)  #:870
   Candidate ranker (measured 2026-11-26)  #:881
+  Constant vs statistic (measured 2026-11-26)  #:890
 
-## docs/MEASURED.md (4431 lines, 264.5 KB)
+## docs/MEASURED.md (4450 lines, 265.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -260,6 +261,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Reading  #:4347
   Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)  #:4360
   The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4398
+  A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)  #:4433
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -290,7 +292,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (862 lines, 72.3 KB)
+## docs/PLAN.md (862 lines, 72.5 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -398,11 +400,12 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   8. Reproduction  #:363
   9. Artifact  #:378
 
-## docs/MATH.md (84 lines, 11.2 KB)
+## docs/MATH.md (96 lines, 12.2 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
   Tier 1 -- trivia, and the seeds of better questions  #:41
   The boundary, stated once  #:64
+  The plateau is wider than any statistic that could replace the constant  #:81
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

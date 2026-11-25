@@ -4429,3 +4429,22 @@ Reading:
   one-neighbour heuristic, not random.
 - Nothing here is learned: all four rankers are 3 lines of sort key. The measured headroom between
   "gold in the top 32" (0.40) and "gold first" (0.012) is the space a ranker has to fill.
+
+## A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)
+
+No run, 36 tensors of `data/ste_dump.npz`. Lever 3 of the math plan (`c -> c* * E[|g|]/rms(g)`) asks
+whether the fitted constant in the update rule can be turned into a measured dimensionless number.
+
+- `E[|g|]/rms(g)` per tensor: mean **0.5869**, sd 0.1104, range **0.2831 to 0.7678**, spread **2.71x**.
+  A Gaussian gradient would give `sqrt(2/pi) = 0.7979`, so the real gradients are heavy-tailed.
+- The `c` plateau measured on val: every value from **0.06 to 0.25** lands within **0.019 nats**, a
+  spread of **4.2x** in `c` that costs nothing.
+
+The statistic spans 2.71x, the plateau spans 4.2x, so any per-tensor `c* * statistic` stays inside the
+region where the loss does not move: the reparameterisation is unmeasurable by construction, not merely
+unmeasured. The other candidate statistic, the LARS trust ratio `||w||/||u||`, is degenerate here
+(`u` carries `1/sqrt(v)` and the coordinate-wise ratio runs to 1e12), so it was not carried further.
+
+The general form of this test, now written into `docs/MATH.md`: before spending an arm on turning a
+fitted constant into a statistic, compare the statistic's spread across tensors with the width of the
+validated plateau. Narrower statistic, wider plateau, no measurement possible.

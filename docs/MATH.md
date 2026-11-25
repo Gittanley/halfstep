@@ -78,6 +78,18 @@ Six classes of question this project could not answer with math, each with its c
 6. **Finite budget, unbounded space.** About 130 closed paths, and every nat that shipped came from
    a run, not from a derivation.
 
+### The plateau is wider than any statistic that could replace the constant
+
+One derivation, no run: `aug`'s constant `c = 0.1119` was shown to sit in a plateau where every value
+from 0.06 to 0.25 lands within 0.019 nats of it -- a factor of 4.2 in `c` that costs nothing. The one
+dimensionless statistic that could formalise it, `E[|g|]/rms(g)`, measured over the 36 tensors of
+`data/ste_dump.npz`, has mean 0.5869 (a Gaussian would give 0.7979) and spread 2.71x (0.2831 to
+0.7678). So the statistic spans less than the plateau it would have to replace. A per-tensor
+`c* * statistic` is therefore unmeasurable by construction: the whole range the statistic can produce
+is inside the region where the loss does not move. This is the general test for the "make the fitted
+constant dimensionless" family -- compare the statistic's spread with the plateau's width before
+running the arm.
+
 The synthesis those six give: **math works where the object is counted (bytes, MACs, accumulator
 bounds, identities, reparameterisations) and fails where the object is measured (a constant, a val
 loss, a decoder, a corpus, an allocator peak).** Two formulas changed what ships -- the ternary
