@@ -69,8 +69,14 @@ def _adam(_g, mh, vh, _t=0):
     return mh / (torch.sqrt(vh) + 1e-8)
 
 
-RULES = {"adam": _adam, "grad": _make_grad(0.1119, 4.2017), "aug": _make_aug(0.1119),
-         "clip": _clip, "tag": _tag, "mix": _mix}
+RULES = {
+    "adam": _adam,
+    "grad": _make_grad(0.1119, 4.2017),
+    "aug": _make_aug(0.1119),
+    "clip": _clip,
+    "tag": _tag,
+    "mix": _mix,
+}
 # parameterised rules are built per optimiser, so they are valid names but not entries in RULES
 VALID = set(RULES) | {"aug_sched"} | {"aug_p%d" % p for p in (2, 3, 4, 5, 6, 8)}
 
@@ -108,8 +114,10 @@ class RuleAdamW(torch.optim.Optimizer):
                     continue
                 g = p.grad
                 state = self.state[p]
-                if not state:
-                    state["step"] = 0
+                if not state or "m" not in state:
+                    # a checkpoint written by a different optimizer rule has exp_avg keys here, and
+                    # resuming with --opt rule_grad must start its moments rather than crash
+                    state["step"] = state.get("step", 0)
                     state["m"] = torch.zeros_like(p)
                     state["v"] = torch.zeros_like(p)
                 state["step"] += 1

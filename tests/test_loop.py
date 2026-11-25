@@ -226,3 +226,27 @@ def test_fp16_amp_is_refused_on_cpu():
     x = torch.zeros(2, 16, dtype=torch.long)
     with pytest.raises(ValueError, match="needs CUDA"):
         train_step(model, make_optimizer(model, cfg), (x, x), cfg)
+
+
+def test_resuming_with_a_different_optimizer_rule_starts_its_own_moments(tmp_path):
+    """A checkpoint carries the AdamW state dict under exp_avg keys, so resuming with --opt
+    rule_grad used to raise KeyError: 'm' on the first step. A fine-tune must instead start the
+    new rule's moments from zero."""
+    from trainer.model import ModelCfg, TinyLM
+
+    torch.manual_seed(0)
+    model = TinyLM(ModelCfg(vocab=64, ctx=16, d=32, layers=1, heads=2, ffn=64))
+    base = TrainCfg(batch_size=2, seq_len=16, total_steps=4, opt="adamw")
+    opt = make_optimizer(model, base)
+    x = torch.randint(0, 64, (2, 16))
+    train_step(model, opt, (x, x), base)
+    path = tmp_path / "ck.pt"
+    save_ckpt(str(path), model, opt, 1, base)
+
+    cfg = TrainCfg(batch_size=2, seq_len=16, total_steps=8, opt="rule_grad")
+    fresh = TinyLM(ModelCfg(vocab=64, ctx=16, d=32, layers=1, heads=2, ffn=64))
+    rod = make_optimizer(fresh, cfg)
+    start, _ = load_ckpt(str(path), fresh, rod)
+    assert start == 1
+    rec = train_step(fresh, rod, (x, x), cfg)
+    assert torch.isfinite(torch.tensor(rec["loss"]))

@@ -4169,3 +4169,30 @@ What the numbers say:
 Verdict: distil-to-math does not transfer at 13M parameters and 16M tokens on this corpus. The remaining
 levers are capacity and data volume, not format; T22.4 is re-gated on those and the GRPO branch stays closed
 because RL cannot repair a zero-EM floor.
+
+## The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)
+
+The `combo` recipe (`layers 4, depth 8` depth sharing, `share_attn`, `n_kv 2`, `rule_grad`,
+`boundary 0.5 0.05`, `--qat acts --int`) ran on Kaggle 2xT4 at the reference rung for 47,000
+steps, per-GPU batch 8 (global 16), 13,509,632 params. Kernel finished: 13,226 s wall, 29,111
+tok/s aggregate, peak VRAM 887 MiB, loss 9.1289 -> 1.8416. Only `ck.pt` was written, so the
+export was done locally from the checkpoint's own recipe.
+
+| artifact | params | MiB | nats | BPB |
+|---|---:|---:|---:|---:|
+| shipped `model_ref_codes.npz` | 29,639,680 | 7.451 | **1.5050** | 0.5159 |
+| `model_combo_kaggle.npz` | 13,509,632 | 5.551 | 1.9237 +-0.0059 | 0.6595 |
+
+Protocol: `python -m bench.score model_combo_kaggle.npz --batches 512` (2,097,152 tokens),
+sha256_16 `b743ad5ae95e0ec4`.
+
+The projection was 1.414 nats from adding the micro-screen deltas (-0.10 levers, -0.01 n_kv,
++0.019 depth sharing) to the shipped 1.5050. It was wrong by 0.41 nats, and the reason is the
+same one that killed the loss-law transfer: every one of those screens ran at 2.15M tokens where
+capacity was not binding, so a parameter cut was nearly free there. At the 385M-token budget of
+the reference run, 13.5M params is capacity-starved. The global batch 16 also halves the update
+count at equal tokens, which is the +0.19 class of penalty measured on the batch axis.
+
+Consequence: the param-cut direction is closed at this token budget. The shipped reference
+artifact stays the ship candidate, and a smaller file needs more tokens, not a better recipe.
+Cost: 3.7 wall-hours on Kaggle (~7.4 of 30 weekly quota-hours).

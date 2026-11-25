@@ -519,7 +519,7 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/steopt.py (125 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
+# trainer/steopt.py (133 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
   def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:16  
   def _make_aug(c): # the closed-form APPROXIMATION of the grad rule: the g^2 term in the # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.  #:23  
   def _make_aug_sched(c, exp, total)  #:32  A6: the gradient term decays with the measured flip law `(1 - tau)**0.671` (T18.2).
@@ -529,10 +529,10 @@ that needs the body.
   def _mix(g, mh, vh, _t=0)  #:64  
   def _adam(_g, mh, vh, _t=0)  #:68  
   RULES = ...  #:72
-  VALID = ...  #:75
-  class RuleAdamW(torch.optim.Optimizer)  #:78  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
-    def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:81  
-    @torch.no_grad() def step(self, closure=None)  #:102  
+  VALID = ...  #:81
+  class RuleAdamW(torch.optim.Optimizer)  #:84  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
+    def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:87  
+    @torch.no_grad() def step(self, closure=None)  #:108  
 
 # trainer/train.py (366 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
@@ -2156,7 +2156,7 @@ that needs the body.
   def test_generate_until_returns_a_string_without_the_prompt(adapter)  #:45  
   def _req(args)  #:50  
 
-# tests/test_loop.py (228 lines)
+# tests/test_loop.py (252 lines)
   CFG = ...  #:18
   TCFG = ...  #:19
   def tiny_model(cfg=CFG, seed=0)  #:22  
@@ -2175,6 +2175,7 @@ that needs the body.
   def test_tied_factorized_head_adds_only_the_page_table()  #:180  
   def test_train_step_moves_batches_to_the_model_device()  #:194  
   def test_fp16_amp_is_refused_on_cpu()  #:218  
+  def test_resuming_with_a_different_optimizer_rule_starts_its_own_moments(tmp_path)  #:231  
 
 # tests/test_mathdump.py (65 lines)
   CFG = ...  #:9
