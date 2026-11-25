@@ -1,22 +1,21 @@
 {
  "rung": "reference",
- "steps": 47000,
+ "steps": 72000,
  "qat": "acts",
  "opt": "rule_grad",
  "boundary": [
   0.5,
   0.05
  ],
+ "thresh": 0.5,
  "int": true,
  "gpus": 2,
  "batch": 8,
  "act_ckpt": true,
  "deterministic": false,
  "eval_every": 0,
- "log_every": 50,
- "save_every": 2000,
+ "log_every": 500,
+ "save_every": 12000,
  "export": "none",
- "layers": 4,
- "depth": 8,
- "share_attn": true, "n_kv": 2
+ "n_kv": 2
 }

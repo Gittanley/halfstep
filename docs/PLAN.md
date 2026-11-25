@@ -710,7 +710,7 @@ accuracy/latency curve, never accuracy alone.
 
 ## Tier 1 -- GPU, proven on practice (short arms first, one job at a time)
 
-- **T22.4 SFT on GSM8K-symbolic with the tool format** (Kaggle, ~1.5 h wall = ~3 quota-h of the 20 left;
+- **T22.4 SFT on GSM8K-symbolic with the tool format** (Kaggle, ~1.5 h wall = ~1.5 quota-h of the 12.6 left;
   local pre-check on 200 steps, ~10 min). Not RL: a reward-hacked 13.5M model burns GPU and teaches
   nothing. Data: synthetic, generated locally with exact solutions so no leakage; format is the T22.2
   grammar. Gate: +10 points EM on held-out symbolic questions over T22.1's floor. Keep `--opt rule_grad

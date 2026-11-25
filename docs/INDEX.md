@@ -77,7 +77,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The arithmetic arm (measured 2026-11-25)  #:814
   Distil to math (measured 2026-11-25)  #:831
 
-## docs/MEASURED.md (4198 lines, 248.5 KB)
+## docs/MEASURED.md (4199 lines, 248.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25

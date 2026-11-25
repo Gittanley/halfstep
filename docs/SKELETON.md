@@ -2465,7 +2465,7 @@ that needs the body.
   def cmd_next() -> int  #:836  
   def main(argv: list[str] | None = None) -> int  #:851  
 
-# tools/kaggle_drive.py (260 lines)
+# tools/kaggle_drive.py (270 lines)
   ROOT = ...  #:23
   KAG = ...  #:24
   CODE_FILES = ...  #:27
@@ -2476,12 +2476,13 @@ that needs the body.
   def stage_dataset(dest, dataset_id, title)  #:62  
   def _bump(path, msg)  #:75  
   def upload(args)  #:93  
-  def push(args)  #:124  
-  def push_probe(_args)  #:164  
-  def status(_args)  #:177  
-  def status_probe(_args)  #:182  
-  def fetch(args)  #:187  
-  def main()  #:196  
+  def _cfg_from_args(args)  #:124  
+  def push(args)  #:156  
+  def push_probe(_args)  #:173  
+  def status(_args)  #:186  
+  def status_probe(_args)  #:191  
+  def fetch(args)  #:196  
+  def main()  #:205  
 
 # tools/kaggle_dry.py (94 lines)
   ROOT = ...  #:17

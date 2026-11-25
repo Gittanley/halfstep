@@ -121,6 +121,38 @@ def upload(args):
     print("datasets ready")
 
 
+def _cfg_from_args(args):
+    """The kernel config: --from-cfg pushes exactly the json the dry run used, otherwise the flags."""
+    if args.from_cfg:
+        cfg = json.loads(pathlib.Path(args.from_cfg).read_text(encoding="utf-8"))
+        cfg.pop("until", None)
+        return cfg
+    return {
+        "rung": args.rung,
+        "steps": args.steps,
+        "qat": args.qat,
+        "log_every": args.log_every,
+        "save_every": args.save_every,
+        "eval_every": args.eval_every,
+        "until": args.until,
+        "resume": args.resume,
+        "deterministic": args.deterministic,
+        "export": args.export,
+        "int": args.int,
+        "batch": args.batch,
+        "act_ckpt": args.act_ckpt,
+        "gpus": args.gpus,
+        "layers": args.layers,
+        "depth": args.depth,
+        "share_attn": args.share_attn,
+        "n_kv": args.n_kv,
+        "qat_emb4": args.qat_emb4,
+        "opt": args.opt,
+        "boundary": args.boundary,
+        "thresh": args.thresh,
+    }
+
+
 def push(args):
     user = username()
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -130,30 +162,7 @@ def push(args):
         meta = json.loads((kdir / "kernel-metadata.json").read_text().replace("__USER__", user))
         meta["id"] = "%s/%s" % (user, KERNEL_SLUG)
         (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
-        cfg = {
-            "rung": args.rung,
-            "steps": args.steps,
-            "qat": args.qat,
-            "log_every": args.log_every,
-            "save_every": args.save_every,
-            "eval_every": args.eval_every,
-            "until": args.until,
-            "resume": args.resume,
-            "deterministic": args.deterministic,
-            "export": args.export,
-            "int": args.int,
-            "batch": args.batch,
-            "act_ckpt": args.act_ckpt,
-            "gpus": args.gpus,
-            "layers": args.layers,
-            "depth": args.depth,
-            "share_attn": args.share_attn,
-            "n_kv": args.n_kv,
-            "qat_emb4": args.qat_emb4,
-            "opt": args.opt,
-            "boundary": args.boundary,
-            "thresh": args.thresh,
-        }
+        cfg = _cfg_from_args(args)
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
         out = kag(["kernels", "push", "-p", str(kdir)])
@@ -206,6 +215,7 @@ def main():
     up.set_defaults(fn=upload)
 
     pu = sub.add_parser("push")
+    pu.add_argument("--from-cfg", default=None, help="push this json config verbatim")
     pu.add_argument("--rung", default="reference")
     pu.add_argument("--steps", type=int, default=4_200_000, help="schedule horizon in steps")
     pu.add_argument("--until", type=int, default=None, help="stop at this step (split a session)")

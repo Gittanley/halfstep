@@ -4195,4 +4195,5 @@ count at equal tokens, which is the +0.19 class of penalty measured on the batch
 
 Consequence: the param-cut direction is closed at this token budget. The shipped reference
 artifact stays the ship candidate, and a smaller file needs more tokens, not a better recipe.
-Cost: 3.7 wall-hours on Kaggle (~7.4 of 30 weekly quota-hours).
+Cost: 3.7 wall-hours on Kaggle. A 2xT4 session bills ONE quota-hour per clock hour, so
+that is 3.7 of the 30 weekly quota-hours, not 7.4.
