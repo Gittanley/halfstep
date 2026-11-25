@@ -784,3 +784,9 @@ diag.py: per-group dw_mean/dw_max/dw_spread (upd was global only) and t{g}/gtail
 small/wt2 1335s: grad -0.1005 | bnd(a.5,s.05) -0.1051 | stacked -0.1861 (se .0006), steps 1281->871.
   micro stacked -0.1535. Both additive at two rungs. --boundary sets AMPLITUDE, --boundary-s the width:
   a .05/s .25 gives only -0.023. Next: reference-rung arm before any retrain.
+
+## Cost bookkeeping (measured 2026-11-25, replaces the estimates)
+Reference-rung arm on wt2, int path, 1335 steps = 978 s per seed-run, against the 490 s that
+tools/jobs.py assumed -> every registered local estimate is 2x low (fixed cost per run ~45 s is
+on top for the micro arms). Kaggle: 3.1 h wall and 6.2 quota-h per push, 25.5 quota-h left.
+Local registered queue ~12 h corrected; build-only backlog ~2-4 days CPU; artifact levers = 3 pushes.
