@@ -1,0 +1,16 @@
+{
+ "rung": "reference",
+ "steps": 47000,
+ "qat": "acts",
+ "opt": "rule_grad",
+ "boundary": [0.5, 0.05],
+ "int": true,
+ "gpus": 2,
+ "batch": 8,
+ "act_ckpt": true,
+ "deterministic": false,
+ "eval_every": 0,
+ "log_every": 50,
+ "save_every": 2000,
+ "export": "none"
+}

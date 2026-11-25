@@ -151,3 +151,21 @@ changed, run `python -m tools.kaggle_drive upload` once, which takes about 20 mi
   masters and the corpus; nothing regenerates them cheaply.
 - Do not edit `docs/MEASURED.md` numbers. Append a new section with the protocol instead.
 - Do not run two jobs "because they are short". The card does not know they are short.
+
+## Launching the levers retrain by hand (the CLI push queues forever)
+
+The kernel now takes its config from `kaggle/kernel/cfg.json` inside the code dataset when no
+push-time literal is injected, so a UI launch is enough:
+
+1. `python -u -m tools.kaggle_drive upload --code-only` refreshes the code dataset including that
+   cfg.json. This starts no run; it only publishes a dataset version.
+2. Open `https://www.kaggle.com/code/<you>/floatops-tinystories-qat`, attach
+   `ratormouse/tinystories-shards` and the code dataset, accelerator `GPU T4 x2`, and press Run All.
+   The kernel prints `config {...}` first: check it says `rule_grad`, `boundary [0.5, 0.05]`, `int`.
+3. ~3.1 h. The output artifact is `/kaggle/working/ck.pt`; download it, then
+   `python -m bench.fisher_quant --ckpt ck.pt --write model_ref_codes.npz --write-top 0.30 --rank fisher
+   --batches 512` and `python -u -m bench.score model_ref_codes.npz --batches 512`. Ship only if it
+   beats 1.5050 by more than 0.0053.
+
+`export` is `none` in cfg.json on purpose: fp16 masters of a ternary-QAT model are not deployable,
+and the table has to be written by the fisher_quant path above, from the checkpoint.

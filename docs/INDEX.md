@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (786 lines, 96.5 KB)
+## NOTES.md (792 lines, 97.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -71,6 +71,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T9.2 int8 chunked head: measured, not a speed win  #:614
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
+  Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:788
 
 ## docs/MEASURED.md (3875 lines, 227.7 KB)
   Measured results: the training stack  #:1

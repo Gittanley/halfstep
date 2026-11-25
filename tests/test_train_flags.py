@@ -48,3 +48,19 @@ def test_the_kernel_forwards_the_levers():
     assert argv[argv.index("--opt") + 1] == "rule_grad"
     assert argv[argv.index("--boundary") + 1:argv.index("--boundary") + 3] == ["0.5", "0.05"]
     assert argv[argv.index("--thresh") + 1] == "0.5"
+
+
+def test_a_hand_launched_kernel_takes_its_config_from_the_dataset(tmp_path):
+    """A UI "Run All" gets no injected literal, so the config must be readable from the attached
+    code dataset; without this the kernel dies at import with NameError: __CONFIG__."""
+    src = pathlib.Path("kaggle/kernel/train.py").read_text(encoding="utf-8")
+    ns = {"__name__": "kernel_under_test"}
+    exec(compile(src, "kaggle/kernel/train.py", "exec"), ns)
+    assert ns["CFG"] is None
+    ns["INPUT"] = tmp_path
+    with pytest.raises(SystemExit):
+        ns["find_cfg"]()
+    d = tmp_path / "code"
+    d.mkdir()
+    (d / "cfg.json").write_text('{"rung": "tiny", "steps": 2}', encoding="utf-8")
+    assert ns["find_cfg"]()["rung"] == "tiny"

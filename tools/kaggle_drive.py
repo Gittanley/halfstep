@@ -22,7 +22,9 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KAG = [sys.executable, "-m", "kaggle"]
-CODE_FILES = ["trainer", "bench/tc_gemm.cu"]  # the training package and the tensor-core probe
+# The training package, the tensor-core probe, and the config a hand-launched kernel reads: a UI
+# "Run All" has no push-time injection, so cfg.json in the code dataset is the only config source.
+CODE_FILES = ["trainer", "bench/tc_gemm.cu", "kaggle/kernel/cfg.json"]
 KERNEL_SLUG = "floatops-tinystories-qat"
 
 

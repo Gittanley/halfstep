@@ -9,6 +9,7 @@ Runs headless via `kaggle kernels push`. Inputs are three attached datasets:
 Checkpoints and stdout land in /kaggle/working, which `kaggle kernels output` retrieves.
 """
 
+import json
 import pathlib
 import shutil
 import subprocess
@@ -16,7 +17,10 @@ import sys
 
 # Replaced by tools/kaggle_drive.py at push time. The kernel runner uploads only the code file, so a
 # side-car JSON is not present in the session; the config has to travel inside this script.
-CFG = __CONFIG__  # replaced by tools/kaggle_drive.py at push time
+try:  # tools/kaggle_drive.py injects a literal here at push time
+    CFG = __CONFIG__
+except NameError:  # a kernel launched by hand from the UI has no injection point
+    CFG = None
 
 INPUT = pathlib.Path("/kaggle/input")
 WORK = pathlib.Path("/kaggle/working")
@@ -40,6 +44,15 @@ def find_code():
         return d
     raise SystemExit(
         "no code dataset attached; input tree: %s" % sorted(str(p) for p in INPUT.rglob("*") if p.is_file())[:10]
+    )
+
+
+def find_cfg():
+    """The hand-launched path: a cfg.json inside the attached code dataset carries the config."""
+    for d in dirs_holding("cfg.json"):
+        return json.loads((d / "cfg.json").read_text(encoding="utf-8"))
+    raise SystemExit(
+        "no config: push with tools.kaggle_drive.py, or ship a cfg.json next to the code dataset"
     )
 
 
@@ -171,7 +184,7 @@ def main():
     shards, valid = find_shard_sets()
     sys.path.insert(0, str(code))
 
-    cfg = CFG
+    cfg = CFG if CFG is not None else find_cfg()
     if cfg.get("int"):
         import torch as _t
 

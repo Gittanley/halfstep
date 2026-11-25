@@ -2210,12 +2210,13 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tests/test_train_flags.py (50 lines)
+# tests/test_train_flags.py (66 lines)
   def _parse(argv)  #:14  
   def test_the_searched_rule_is_an_accepted_optimizer_name()  #:18  
   def test_boundary_reaches_the_qat_wrapper()  #:25  
   def test_make_optimizer_builds_the_rule_optimizer()  #:33  
   def test_the_kernel_forwards_the_levers()  #:39  
+  def test_a_hand_launched_kernel_takes_its_config_from_the_dataset(tmp_path)  #:53  
 
 # tests/test_trajectory.py (37 lines)
   RS = ...  #:3
@@ -2272,23 +2273,23 @@ that needs the body.
   def cmd_next() -> int  #:836  
   def main(argv: list[str] | None = None) -> int  #:851  
 
-# tools/kaggle_drive.py (256 lines)
+# tools/kaggle_drive.py (258 lines)
   ROOT = ...  #:23
   KAG = ...  #:24
-  CODE_FILES = ...  #:25
-  KERNEL_SLUG = ...  #:26
-  def kag(args, check=True)  #:29  
-  def username()  #:37  
-  def auth(_args)  #:51  
-  def stage_dataset(dest, dataset_id, title)  #:60  
-  def _bump(path, msg)  #:73  
-  def upload(args)  #:91  
-  def push(args)  #:122  
-  def push_probe(_args)  #:161  
-  def status(_args)  #:174  
-  def status_probe(_args)  #:179  
-  def fetch(args)  #:184  
-  def main()  #:193  
+  CODE_FILES = ...  #:27
+  KERNEL_SLUG = ...  #:28
+  def kag(args, check=True)  #:31  
+  def username()  #:39  
+  def auth(_args)  #:53  
+  def stage_dataset(dest, dataset_id, title)  #:62  
+  def _bump(path, msg)  #:75  
+  def upload(args)  #:93  
+  def push(args)  #:124  
+  def push_probe(_args)  #:163  
+  def status(_args)  #:176  
+  def status_probe(_args)  #:181  
+  def fetch(args)  #:186  
+  def main()  #:195  
 
 # tools/kaggle_dry.py (79 lines)
   ROOT = ...  #:15
