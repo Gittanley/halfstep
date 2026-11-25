@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (901 lines, 105.1 KB)
+## NOTES.md (903 lines, 105.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:890
   Rank law (measured 2026-11-26)  #:896
 
-## docs/MEASURED.md (4479 lines, 267.6 KB)
+## docs/MEASURED.md (4519 lines, 269.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -264,6 +264,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4398
   A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)  #:4433
   The recall curve of a candidate ranker is one-parameter in its head (measured)  #:4452
+  Scoring the candidates with the model: a 1.5x reranker, not a solver  #:4480
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -294,7 +295,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (870 lines, 73.3 KB)
+## docs/PLAN.md (880 lines, 74.2 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -369,7 +370,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:738
   Tier 2 -- the four compressions, priced by what they can move  #:752
   Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:784
-  Order of spending  #:858
+  Order of spending  #:868
 
 ## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

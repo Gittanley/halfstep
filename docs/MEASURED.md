@@ -4477,3 +4477,43 @@ Reading:
 - Mean rank is also the honest size of the search problem. At 228 candidate forward passes per question
   the scoring cost is affordable; at 4,000 it would not be.
 
+## Scoring the candidates with the model: a 1.5x reranker, not a solver
+
+`bench/enum_score.py`. Setup: `data/math/small_gsm8k_sym.pt` (small rung, 13,969,152 params, `--qat acts
+--boundary 0.5 0.05`, 4,000 steps on the 410,734-token symbolic corpus, train loss 0.1358, val 0.6613 at
+step 2,000), tokenizer `data/tokenizer/ts8k.model` verified against the shard bytes, candidates = every
+value reachable with at most 2 operators over the question's own numbers (no constants), each scored by
+the teacher-forced log-prob of `EXPR: <expr>` after the prompt `Q: <question>\nA: `.
+
+200 rows of `data/math/gsm8k_sym.txt`, gold reachable in the enumerated set for 122 of them, mean set
+width 1,295, 11 min GPU. recall@1 / @8 / @32:
+
+| key | @1 | @8 | @32 |
+|---|---:|---:|---:|
+| model log-prob | 0.0164 | **0.2049** | **0.4508** |
+| knn (one-neighbour template) | **0.0246** | 0.1311 | 0.3525 |
+| plausible (integral, in-magnitude) | 0.0164 | 0.1393 | 0.4180 |
+
+Pooled to the cheap ranker's head of 32 (50 rows whose gold survives the prefilter, 17 s):
+
+| key | @1 | @8 |
+|---|---:|---:|
+| model log-prob | 0.0400 | **0.5600** |
+| knn | **0.0800** | 0.3800 |
+| plausible | 0.0400 | 0.2800 |
+
+Reading:
+
+- The model's ordering is real and mid-rank: recall@8 is 1.47x the best cheap key on the full set and
+  2.0x inside the 32-wide head. So a forward pass per candidate does carry information the heuristics
+  do not.
+- It has no top-1 skill. recall@1 equals the plausible baseline (0.0164, 0.0400) and sits below the
+  one-neighbour heuristic at both set sizes, which is the retrieval floor 0.015 measured independently.
+  The scoring pass therefore discriminates candidates without deciding between them, and the T22.11
+  gate - EM at k=32 beating greedy by 3x - needs @1, so it is not met by this scorer.
+- What survives is the reranker under a verifier: a perfect checker over the model's top 32 would score
+  0.4508 EM, 30x the 0.015 greedy floor, and the model's own ordering already holds the gold there for
+  45% of rows against 35% for knn. That is T22.3's shape (search plus check), not T22.11's argmax.
+- Cost is the binding constraint on the full-pool version: 5.4 s/row at a 1,295-wide pool against
+  0.07 s/row for the cheap ranker, so scoring everything is 100x the heuristic. The 32-wide head costs
+  0.14 s/row and is the only affordable configuration.

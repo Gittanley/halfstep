@@ -850,6 +850,16 @@ listed in cost order and none of them needs a bigger model.
   structure accuracy on held-out questions above the 0.005 parameter-free level by >= 10 points, else
   the structure itself is not being learned and T22.11/T22.12 are the only routes left. Cost: 2 h, no
   training.
+  **MODEL SCORER MEASURED (`bench/enum_score.py`, 11 min GPU).** Teacher-forced log-prob of `EXPR:
+  <expr>` orders the same set better than the cheap keys at mid rank and worse at the top: over 122
+  rows (mean set 1,295) recall@1/@8/@32 = model 0.0164 / 0.2049 / 0.4508, knn 0.0246 / 0.1311 /
+  0.3525, plausible 0.0164 / 0.1393 / 0.4180; pooled to the plausible head of 32 (50 rows) model
+  0.0400 / 0.5600, knn 0.0800 / 0.3800. So the model doubles the mid-rank and has no top-1 skill, and
+  the gate above (3x greedy EM) needs @1. Verdict: T22.11 as an argmax is CLOSED at this checkpoint;
+  the route that survives is T22.3's search-plus-check shape, where the same measurement gives a
+  perfect-ranker ceiling of 0.4508 EM at k=32 against the 0.015 floor. Not to be retried at this size
+  without a scorer that differs by more than a forward pass over the enumerated strings.
+
 
 Ordering among the three: T22.13 first (2 h, pure diagnostic, decides whether structure is learnable
 here at all), then T22.11 (coverage is a CPU measurement that can kill it in an hour), then T22.12

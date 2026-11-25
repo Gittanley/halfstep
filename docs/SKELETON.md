@@ -885,6 +885,18 @@ that needs the body.
   def _rows(path: str, limit: int) -> list[dict]  #:125  
   def main() -> None  #:140  
 
+# bench/enum_score.py (223 lines)
+  OPS = ...  #:26
+  KS = ...  #:27
+  CAP = ...  #:28
+  def trees(nums, nodes: int = 2) -> dict  #:31  
+  def _encode(sp, text: str) -> list[int]  #:62  
+  def _common_prefix(a: list[int], b: list[int]) -> int  #:66  
+  def sequences(sp, question: str, exprs: list[str])  #:75  
+  def score(model, sp, question: str, exprs: list[str], dev: str, batch: int = 64) -> np.ndarray  #:91  
+  def rank_one(model, sp, row, others, sims_row, dev: str, pool: int = 0) -> tuple[dict, dict]  #:116  
+  def main() -> None  #:153  
+
 # bench/ep_scale.cu (110 lines)
   __global__ void ep_kernel(...  #:21
   static float bench(...  #:62
@@ -2018,6 +2030,15 @@ that needs the body.
   def test_the_random_baseline_scales_with_the_set_size()  #:46  
   def test_the_rank_law_inverts_its_own_recall()  #:52  
   def test_the_rank_law_predicts_the_smaller_k_of_a_measured_curve()  #:57  
+
+# tests/test_enum_score.py (44 lines)
+  class StubSp  #:9  
+    def EncodeAsIds(self, text: str) -> list[int]  #:12  
+  class FlatModel  #:16  
+    def __call__(self, x)  #:19  
+  def test_trees_render_the_corpus_style_and_never_parenthesise_the_whole_expression()  #:23  
+  def test_the_scored_span_begins_where_the_prompt_ends()  #:32  
+  def test_a_gold_outside_the_pooled_head_is_a_miss_not_a_crash()  #:40  
 
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6
