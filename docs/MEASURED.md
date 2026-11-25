@@ -3499,3 +3499,54 @@ re-bought. `--fresh` recomputes, `--cache ""` disables, `--no-deterministic` opt
 guarantee. Tests: `tests/test_control_cache.py` (a missing knob raises instead of silently missing
 the cache, every knob moves the key, put/load round trip, report separates the default config from
 lr and fp32 files).
+
+## Bounded in-run telemetry: a sketch instead of a stream (T22.1, built and measured)
+
+The object worth having is per-tensor, per-step gradient direction. The object that cannot be kept is the
+same thing raw: at the reference rung one step of `g` is 29,639,680 x 4 B = 118 MB, and a 700-step run
+would write **83 GB** -- more than half the free disk for one run. So the run keeps a projection, not the
+vectors.
+
+`trainer/sketch.py` (new): `fold(x, k)` = `sum over rows of sign(i,j) x_i`, a fixed +-1 sketch with the
+sign matrix cached on the device; `Book` collects one tensor set per step; `Normal` accumulates `XtX`,
+`Xty`, `yty` so a law is fit from a d x d matrix with no rows retained; `fit_decay` returns
+`(tau, floor, amplitude, rmse)` for `y = a + b*exp(-t/tau)` with the floor clamped to `min(y)`.
+
+Accuracy, measured at n = 2^14 over 60 random correlated pairs (median / p90 absolute cosine error):
+
+| k | median | p90 |
+|---|---|---|
+| 16 | 0.056 | 0.126 |
+| 32 | 0.044 | 0.124 |
+| 64 | 0.027 | 0.063 |
+
+Reading: one pair is coarse; an aggregate is tight. The self-test's wide sketch split into independent
+32-wide blocks lands within 0.02 of the exact cosine across 5 pairs. So the sketch is used as a
+per-tensor or per-run MEAN, never as a single-pair verdict.
+
+Cost per diag step, measured on the 4 GB card (all parameters, one pass each):
+
+| rung | params | sketch pass |
+|---|---|---|
+| micro | 5.31M | 9.99 ms |
+| small | 13.97M | 15.37 ms |
+| reference | 29.64M | 22.06 ms (18.0 ms at chunk 2^24 vs 25.6 ms at 2^20) |
+
+A first version rebuilt the sign matrix per call and read 134.6 ms at micro -- 13x slower than the model
+step it was sampling; caching the matrix by `(rows, k, seed, device)` fixed it. Storage: a 200-step micro
+screen with 8 diag rows and 18 tensors went from 131 KB to 792 KB of JSON (0.66 MB per run, so ~70 MB for
+the 105 banked runs if every one carried a k=32 sketch).
+
+End-to-end: the same screen (`--rules adam aug --steps 200 --seeds 2 --diag-every 25`) with and without
+`--sketch 32` returns identical vals and identical paired deltas (aug 5.9782, -0.1017) because the sketch
+is read-only; wall time 24 s vs 25 s per arm, one measurement each, so within noise.
+
+First measurement the sketch makes available that nothing before could answer: offline,
+`cos(g_step_25, g_step_50)` per tensor from the stored 32-float vectors -- mean **-0.066** over 18 tensors,
+range -0.311 to +0.301, i.e. the gradient direction of this model at batch 8 has no memory between two
+diag points 25 steps apart. One run, one pair, quoted as a capability check, not a result.
+
+Status: mechanism built, wired behind `bench/rule_screen.py --sketch K` (and `--diag-every N`, which the
+flag needs), tested by `tests/test_sketch.py` (4 tests). Payoff untested: whether sketch features improve
+the trajectory model's leave-one-out error below the current 0.0144 (`bench/advisor.py::diag_summary`)
+needs the 18 `diag_gym` arms re-collected with sketches, ~22 min GPU.

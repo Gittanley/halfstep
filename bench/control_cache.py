@@ -40,6 +40,7 @@ KEY_FIELDS = (
     "diag_every",
     "band",
     "deterministic",
+    "sketch_k",
 )
 
 

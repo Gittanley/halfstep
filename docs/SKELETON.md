@@ -471,6 +471,28 @@ that needs the body.
   @torch.no_grad() def rotate_model(model, h=None, hh=None)  #:61  Rotate the model in place into the basis x' = x @ H. Returns the matrices used.
   @torch.no_grad() def residual_stats(model, batches, device=None)  #:101  Per-token absmax of the residual stream, and the error of one static per-tensor int8 scale.
 
+# trainer/sketch.py (198 lines) -- In-run telemetry that costs a projection instead of a stream.
+  K_DEFAULT = ...  #:28
+  def signs(rows, k=K_DEFAULT, seed=0)  #:31  A fixed +-1 matrix of shape (rows, k); one row per k-vector of the flattened input.
+  _SIGNS = ...  #:37
+  def _signs(rows, k, seed, device)  #:40  Cached on the device: rebuilding a (rows, k) matrix per call measured 25x slower (135 ms for 5.3M).
+  CHUNK = ...  #:48
+  def fold(x, k=K_DEFAULT, seed=0)  #:51  k-float sketch of one vector (or row-wise flattening of a tensor), in device-sized chunks.
+  def cos_est(sa, sb)  #:68  Cosine from two sketches; the estimate is the honest one for paired vectors.
+  def exact(g, dw=None)  #:77  Reference quantities the sketch approximates, computed in one pass.
+  class Book  #:85  Per-parameter sketches, keyed by name, for one step at a time.
+    def __init__(self, k=K_DEFAULT, seed=0)  #:88  
+    def add(self, name, g, dw=None)  #:93  
+    def as_row(self)  #:101  
+  class Normal  #:108  Sufficient statistics for least squares: keep the matrix, not the stream.
+    def __init__(self, d)  #:111  
+    def add(self, x, y)  #:118  
+    def solve(self, ridge=0.0)  #:127  
+    def cost(self, w)  #:133  Mean squared residual over the retained stream.
+  def fit_decay(ts, ys, taus=(20, 30, 45, 65, 100, 150, 220, 320, 480, 700, 1000, 1500))  #:140  `y = a + b*exp(-t/tau)` for each tau; the floor `a` is clamped to the observed minimum.
+  def self_test(k=K_DEFAULT, seed=0, n=1 << 16)  #:165  A known positive: the sketch must recover cos and the decay true tau must come back.
+  def main(argv=None)  #:182  
+
 # trainer/sources.py (116 lines) -- trainer/sources.py -- batch sources, so the loop does not know where tokens live.
   def sample_batch(tokens, batch_size, seq_len, gen)  #:15  Random contiguous crops, targets shifted by one. tokens is a flat int64 tensor.
   class TensorSource  #:25  Random crops from one flat int64 token tensor.
@@ -683,15 +705,15 @@ that needs the body.
   def measure(model, enc, params)  #:36  
   def main(ckpt="ck2.pt")  #:79  
 
-# bench/control_cache.py (152 lines)
+# bench/control_cache.py (153 lines)
   KEY_FIELDS = ...  #:28
-  def signature(**kw)  #:46  
-  def load(path="logs/controls.json")  #:54  
-  def put(cache, sig, row, path="logs/controls.json")  #:61  
-  SAME_CONFIG = ...  #:73
-  def report(paths=("logs/rule_*.json",))  #:85  
-  def probe(steps=60, det=True, seed=0, out=None)  #:115  
-  def main(argv=None)  #:136  
+  def signature(**kw)  #:47  
+  def load(path="logs/controls.json")  #:55  
+  def put(cache, sig, row, path="logs/controls.json")  #:62  
+  SAME_CONFIG = ...  #:74
+  def report(paths=("logs/rule_*.json",))  #:86  
+  def probe(steps=60, det=True, seed=0, out=None)  #:116  
+  def main(argv=None)  #:137  
 
 # bench/controller.py (213 lines)
   BOX = ...  #:31
@@ -1250,14 +1272,14 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (310 lines)
+# bench/rule_screen.py (333 lines)
   RUNGS = ...  #:31
   RULES = ...  #:32
-  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, band=0.25, )  #:35  
-  def steps_to(curve, target)  #:110  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:117  
-  def _summary(res, args)  #:161  
-  def main()  #:183  
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, band=0.25, sketch_k=0, )  #:35  
+  def steps_to(curve, target)  #:117  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:124  
+  def _summary(res, args)  #:171  
+  def main()  #:193  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1555,12 +1577,12 @@ that needs the body.
   def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
   def test_every_rung_carries_its_trust_statement()  #:50  
 
-# tests/test_control_cache.py (70 lines)
+# tests/test_control_cache.py (71 lines)
   BASE = ...  #:9
-  def test_a_missing_knob_is_an_error_not_a_silent_extra_cache_hit()  #:27  
-  def test_every_knob_changes_the_key()  #:34  
-  def test_put_then_load_returns_the_row(tmp_path)  #:53  
-  def test_report_separates_the_default_config_from_lr_and_fp32_files(tmp_path, capsys)  #:63  
+  def test_a_missing_knob_is_an_error_not_a_silent_extra_cache_hit()  #:28  
+  def test_every_knob_changes_the_key()  #:35  
+  def test_put_then_load_returns_the_row(tmp_path)  #:54  
+  def test_report_separates_the_default_config_from_lr_and_fp32_files(tmp_path, capsys)  #:64  
 
 # tests/test_controller.py (45 lines)
   def _rig()  #:10  
@@ -1993,6 +2015,12 @@ that needs the body.
 
 # tests/test_skeleton.py (11 lines)
   def test_generated_orientation_files_are_current()  #:10  
+
+# tests/test_sketch.py (66 lines)
+  def test_the_sketch_recovers_a_single_cosine_coarsely_and_an_average_tightly()  #:9  
+  def test_the_sketch_is_a_function_of_its_seed()  #:22  
+  def test_normal_equations_recover_a_law_and_price_its_residual()  #:38  
+  def test_the_decay_fit_returns_the_true_tau_and_a_non_negative_floor()  #:56  
 
 # tests/test_slm.py (30 lines)
   def test_slm_drops_tokens_the_model_already_beats_the_reference_on()  #:9  

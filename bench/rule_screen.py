@@ -17,7 +17,7 @@ import torch
 
 from bench import control_cache
 from bench.qat_screen import paired
-from trainer import determinism
+from trainer import determinism, sketch
 from trainer.configs import LADDER
 from trainer.data import Shards
 from trainer.diag import grad_norm as diag_grad
@@ -48,6 +48,7 @@ def run(
     boundary=None,
     diag_every=None,
     band=0.25,
+    sketch_k=0,
 ):
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -99,6 +100,12 @@ def run(
                 )
             row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl, vp=vp)
             row.update(step=step, loss=out["loss"], gn=diag_grad(model))
+            if sketch_k:
+                book = sketch.Book(k=sketch_k)
+                for name, p in model.named_parameters():
+                    if p.dim() >= 2 and p.grad is not None:
+                        book.add(name, p.grad)
+                row["sketch"] = book.as_row()
             diag.append(row)
     dt = time.perf_counter() - t0
     out = {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}
@@ -130,9 +137,10 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
             grad_c=grad_c,
             grad_b=args.grad_b,
             boundary=boundary,
-            diag_every=None,
+            diag_every=args.diag_every,
             band=0.25,
             deterministic=args.deterministic,
+            sketch_k=args.sketch,
         )
         if sig in cache:
             rows.append(cache[sig])
@@ -151,6 +159,8 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
             thresh=thresh,
             qat_on=not args.no_qat,
             grad_b=args.grad_b,
+            diag_every=args.diag_every,
+            sketch_k=args.sketch,
         )
         if args.cache:
             control_cache.put(cache, sig, row, args.cache)
@@ -227,6 +237,19 @@ def main():
         "--no-qat",
         action="store_true",
         help="train plain fp32 (no ternary weights, no int8 acts): is the rule about quantisation at all (T21.2)",
+    )
+    ap.add_argument(
+        "--diag-every",
+        type=int,
+        default=None,
+        help="record per-tensor diagnostics every N steps into the run row (the sketch needs this)",
+    )
+    ap.add_argument(
+        "--sketch",
+        type=int,
+        default=0,
+        help="k-float per-tensor sketch of the gradients on diag steps; 0 disables (measured 18 ms per "
+        "diag step at the reference rung, 10 ms at micro)",
     )
     ap.add_argument("--out", default="logs/rule_screen.json")
     ap.add_argument(

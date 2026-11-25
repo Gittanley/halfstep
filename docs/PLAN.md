@@ -528,3 +528,31 @@ Rules that follow:
 - It cannot see a 0.008-nat effect, and half the plan's items claim less than that.
 - All 75 pairs come from two corpora and three rungs; a fourth rung or a third corpus family would
   cost more than the entire measurement budget so far.
+
+### M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)
+
+Per-tensor per-step gradients are the most informative object the harness could keep and the one it
+cannot: at the reference rung a single `g` is 118 MB and a 700-step run is **83 GB**. The run now keeps a
+fixed +-1 projection instead.
+
+| measurement | value |
+|---|---|
+| cosine error, one pair, k=16 / 32 / 64 | median 0.056 / 0.044 / 0.027 |
+| mean of 32 independent blocks of a wide sketch | within 0.02 of the exact cosine |
+| sketch pass, micro / small / reference | 9.99 / 15.37 / 22.06 ms per diag step |
+| storage, 200-step micro, 8 diag rows, 18 tensors | 131 KB -> 792 KB JSON (0.66 MB/run) |
+| end-to-end effect on vals and paired deltas | none (identical), as expected: read-only |
+| first new measurement: `cos(g_25, g_50)` per tensor | mean -0.066, range -0.311..+0.301 |
+
+Adopted as `--sketch K` (needs `--diag-every N`), tests `tests/test_sketch.py`. Parking rule: it is a
+CANDIDATE feature source, not a result.
+
+- **M10.1 payoff test** (22 min GPU, 1 job): re-collect the 18 `diag_gym` arms with `--sketch 32` and ask
+  whether sketch features (per-tensor cross-step cosine profile, its decay with lag) beat
+  `diag_summary`'s own-curve LOO of 0.0144. Gate: LOO <= 0.0125, i.e. at least a 0.002 improvement, and
+  the gain must survive leave-one-ARM-out, not just leave-one-run-out. If it fails, the sketch stays a
+  capability (it is cheap and answers questions nothing else can) and never becomes a feature source.
+- **M10.2 streaming law fits** (`Normal`/`fit_decay`, built, untested in a run): a run can fit its own
+  decay `L(t) = Linf + (L0-Linf)exp(-t/tau)` from three numbers per step instead of storing the curve.
+  Gate on the already-banked curves: tau recovered within 1.2x of the full-series fit, on >= 20 runs,
+  which is free (CPU over `logs/*.json`).

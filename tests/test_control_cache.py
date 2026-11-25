@@ -21,6 +21,7 @@ BASE = {
     "diag_every": None,
     "band": 0.25,
     "deterministic": True,
+    "sketch_k": 0,
 }
 
 

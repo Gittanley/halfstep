@@ -764,3 +764,5 @@ bench/control_cache.py -- 44,505 banked control seed-steps = 63.6 arm-equivalent
 bench/control_cache.py -- determinism ON: two 60-step runs bit-identical; OFF: vals 0.0057 apart, curve max diff 0.1896 -- noise is reduction scheduling.
 bench/control_cache.py -- determinism shifts the level (+0.0115 at 200 steps micro), so `deterministic` is in the cache key and absolute vals never cross the flag.
 bench/rule_screen.py -- cache: 4 seed-runs 28 s -> 6 s, identical vals; --fresh / --cache "" / --no-deterministic.
+trainer/sketch.py -- +-1 fold sketch, k floats/tensor/step; cos error 0.044 at k=32; 22.06 ms per diag step at reference; raw per-step g would be 83 GB/run -- next: M10.1 re-collect diag_gym with --sketch (22 min GPU), gate LOO <= 0.0125
+docs/MEASURED.md: bounded telemetry section; PLAN M10 -- sketch built, payoff parked behind a gate
