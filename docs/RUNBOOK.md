@@ -182,3 +182,16 @@ config through `find_cfg()`, trained 6 steps and wrote `ck.pt`. The argv the rea
   --opt rule_grad --boundary 0.5 0.05
 
 checked by calling `train_argv(cfg, ...)` directly, so the levers cannot be silently dropped.
+
+### The two hand-launchable configs
+
+- `kaggle/kernel/cfg.json` - the shipped recipe plus the two measured levers (reference rung,
+  47,000 steps, `--opt rule_grad --boundary 0.5 0.05`). This is the run whose projection changes what
+  ships.
+- `kaggle/kernel/cfg_combo.json` - the same levers on the combo body (`layers 4, depth 8,
+  share_attn`), 13,902,848 params against 29,639,680, artifact 5.81 MiB at emb8 instead of 7.45. The
+  penalty at 12.0M tokens was +0.0191; over a full epoch at reference scale it is unmeasured.
+
+`find_cfg()` looks for `cfg.json` only, so launching the combo variant means shipping `cfg_combo.json`
+under the name `cfg.json` in the code dataset (or renaming it in place before a push). Verify either
+path with `python -u tools/kaggle_dry.py --from-cfg --steps 6` after the swap.

@@ -47,10 +47,10 @@ def find_code():
     )
 
 
-def find_cfg():
+def find_cfg(name="cfg.json"):
     """The hand-launched path: a cfg.json inside the attached code dataset carries the config."""
-    for d in dirs_holding("cfg.json"):
-        return json.loads((d / "cfg.json").read_text(encoding="utf-8"))
+    for d in dirs_holding(name):
+        return json.loads((d / name).read_text(encoding="utf-8"))
     raise SystemExit(
         "no config: push with tools.kaggle_drive.py, or ship a cfg.json next to the code dataset"
     )

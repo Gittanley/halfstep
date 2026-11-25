@@ -2320,7 +2320,7 @@ that needs the body.
   def fetch(args)  #:186  
   def main()  #:195  
 
-# tools/kaggle_dry.py (93 lines)
+# tools/kaggle_dry.py (94 lines)
   ROOT = ...  #:17
   TMP = ...  #:18
   def stage(shards: str, cfg_path: pathlib.Path | None = None) -> pathlib.Path  #:21  

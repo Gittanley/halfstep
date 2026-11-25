@@ -43,13 +43,14 @@ def main():
     ap.add_argument("--depth", type=int, default=0)
     ap.add_argument("--share-attn", action="store_true")
     ap.add_argument("--qat-emb4", action="store_true")
-    ap.add_argument("--from-cfg", action="store_true", help="load kaggle/kernel/cfg.json the way a hand launch does")
+    ap.add_argument("--from-cfg", action="store_true", help="load a kernel config the way a hand launch does")
+    ap.add_argument("--cfg-file", default="cfg.json", help="which kaggle/kernel/*.json to stage as cfg.json")
     args = ap.parse_args()
 
     staged_cfg = None
     if args.from_cfg:
         # the real config, shrunk only in cost: what is under test is the loading path and the levers
-        cfg_json = json.loads((ROOT / "kaggle" / "kernel" / "cfg.json").read_text(encoding="utf-8"))
+        cfg_json = json.loads((ROOT / "kaggle" / "kernel" / args.cfg_file).read_text(encoding="utf-8"))
         cfg_json.update(rung="tiny", steps=args.steps, batch=4, int=False, act_ckpt=False, gpus=1,
                         log_every=1, save_every=0)
         TMP.mkdir(parents=True, exist_ok=True)
