@@ -31,7 +31,7 @@ from trainer.qat import apply_qat
 from trainer.steopt import RuleAdamW
 
 RUNGS = {r.name: r for r in LADDER}
-RULES = ["adam", "grad", "aug", "clip", "tag", "mix"]
+RULES = ["adam", "grad", "aug", "clip", "tag", "mix", "aug_sched", "aug_p2", "aug_p3", "aug_p4"]
 
 
 def run(
@@ -69,6 +69,7 @@ def run(
         betas=(0.9, 0.95),
         c=grad_c,
         b=grad_b,
+        total=steps,
     )
     shards = Shards(train_dir)
     gen = np.random.default_rng(seed)

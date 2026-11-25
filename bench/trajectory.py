@@ -30,8 +30,13 @@ TAIL = 25
 # teaches corpus identity. They are separate pools until a normalised version is built.
 SKIP = {"rule_ts_small"}
 
+# The predictor's features are windows of the curve, so a run's length changes what "the first 400
+# steps" means: in a 700-step run that is most of the run, in a 3000-step run it is the fast phase.
+# Only one horizon is pooled, and the confirmations at 1335/3000 steps are excluded by it.
+HORIZON = 700
 
-def runs(pattern="logs/rule_*.json"):
+
+def runs(pattern="logs/rule_*.json", horizon=HORIZON):
     out = []
     for f in sorted(glob.glob(pattern)):
         if pathlib.Path(f).stem in SKIP:
@@ -40,7 +45,7 @@ def runs(pattern="logs/rule_*.json"):
         for label, seeds in d["runs"].items():
             for r in seeds:
                 curve = [float(x) for x in r["curve"]]
-                if len(curve) < 100:
+                if len(curve) != horizon:
                     continue
                 out.append({"file": f, "label": label, "seed": r["seed"], "val": r.get("val"), "curve": curve})
     return out

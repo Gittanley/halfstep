@@ -610,3 +610,27 @@ Scored prefix 8,825,617 B: model 0.5159 bits/byte; lzma -9 1.6389, bz2 -9 1.6482
 ### M1 RESULT -- curvature vs magnitude is closed negative (measured)
 
 corr(w^2, g^2) mean +0.012 over 36 tensors (median -0.000, range -0.175..+0.290); gate >= +0.300 FAIL. Diagonal curvature does not follow weight magnitude, which explains every "MSE-optimal scale loses on val" result in this repo. Any future quantiser objective has to be measured on validation, not derived from reconstruction error.
+
+### A4 RESULT -- the shape law loses to the ridge (measured, closed)
+
+138 banked curves, power form fitted on a prefix. Paired-delta MAE 0.0758 at K=100 and 0.0366 at K=200 against the ridge's 0.0517 / 0.0320, with a -0.055 bias at K=100 that vanishes by K=400. Describing a curve and extrapolating a prefix are different problems; early reads stay with `bench/trajectory.py`.
+
+### A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands
+
+- **A6 `aug_sched`**: the gradient term of `aug` decays as `c(t) = 0.1119 * (1 - tau)**0.671`, the exponent T18.2 measured on 18 runs (flip mass is front-loaded; 63% of a run's code changes fall in its first seventh). A constant `c` presses hardest while the schedule is still exploring. Gate: paired <= -0.02 nats against `aug` at micro/wt2, 3 seeds.
+- **A7 `aug_p3` / `aug_p4`**: the same rule with `vh**(1/p)` in place of `sqrt(vh)`. `aug_p2` is registered as the exact control so the family differs only in the normaliser. Gate: any p beats p2 by >= 0.02 nats paired, else the square root stands.
+- Both are one line of arithmetic inside `trainer/steopt.py::RuleAdamW`, reachable from `bench/rule_screen.py --rules`, and unit tested (`tests/test_steopt_rules.py`: p2 equals `aug`, p4 differs, the schedule starts at `aug` and ends at plain Adam).
+- MEASURED (700 steps, micro/wt2, 3 paired seeds): `aug_sched` 5.3364 vs `aug` 5.3223 = +0.0140 (se 0.0161),
+  a null -- the gradient term pays at a level, not front-loaded. `aug_p3` 6.1021 = +0.7797 (se 0.0128), so
+  Adam's `sqrt(v)` is not a free normaliser parameter. Both closed; the plain `aug` form stands.
+- Cost paid: 12 runs x ~95 s = 18 min, one GPU job.
+
+### A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)
+
+micro/wt2 700 steps: grad -0.0748, boundary(a 0.5, s 0.05) -0.0872, stacked -0.1535 (se 0.0049).
+small/wt2 1335 steps, 2 paired seeds: grad -0.1005 (se 0.0021), boundary -0.1051 (se 0.0008), stacked
+**-0.1861 (se 0.0006)**, steps-to-target 1281 -> 871. Additive within 0.02 nats at both rungs, so the two
+levers are independent. The narrow width is the effect: a 0.05 amplitude at the default 0.25 width gives
+-0.0226 alone / -0.1151 stacked.
+Remaining gate before it can alter a shipped artifact: a reference-rung arm (wt2 reference, 1335 steps,
+2 seeds) and, if that holds, a full reference retrain with both levers on.

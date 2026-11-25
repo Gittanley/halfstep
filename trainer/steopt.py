@@ -14,7 +14,7 @@ import torch
 
 
 def _make_grad(c, b):  # the PySR form: gradient inside both the numerator and the denominator
-    def _grad(g, mh, vh):
+    def _grad(g, mh, vh, _t=0):
         return (mh + c * g) / torch.sqrt(vh + (g / b) ** 2 + 1e-12)
 
     return _grad
@@ -23,45 +23,78 @@ def _make_grad(c, b):  # the PySR form: gradient inside both the numerator and t
 def _make_aug(c):  # the closed-form APPROXIMATION of the grad rule: the g^2 term in the
     # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median
     # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.
-    def _aug(g, mh, vh):
+    def _aug(g, mh, vh, _t=0):
         return (mh + c * g) / (torch.sqrt(vh) + 1e-8)
 
     return _aug
 
 
-def _clip(_g, mh, vh):
+def _make_aug_sched(c, exp, total):
+    """A6: the gradient term decays with the measured flip law `(1 - tau)**0.671` (T18.2).
+
+    Flip mass is front-loaded: 63% of a run's code changes happen in the first seventh, so a constant
+    gradient term fights the model hardest exactly when the schedule is still exploring.
+    """
+
+    def _sched(g, mh, vh, t=0):
+        c_t = c * max(0.0, 1.0 - t / max(1, total)) ** exp
+        return (mh + c_t * g) / (torch.sqrt(vh) + 1e-8)
+
+    return _sched
+
+
+def _make_aug_p(c, power):
+    """A7: does the second moment belong under a square root? `p=2` reproduces `aug` exactly."""
+
+    def _aug_p(g, mh, vh, _t=0):
+        return (mh + c * g) / (vh ** (1.0 / power) + 1e-8)
+
+    return _aug_p
+
+
+def _clip(_g, mh, vh, _t=0):
     return torch.clamp(mh / (torch.sqrt(vh) + 1e-8), -1.0, 1.0)
 
 
-def _tag(_g, mh, vh):  # fractional power on the trust ratio keeps its sign, compresses its spread
+def _tag(_g, mh, vh, _t=0):  # fractional power on the trust ratio keeps its sign, compresses its spread
     u = mh / (torch.sqrt(vh) + 1e-8)
     return u.sign() * u.abs() ** 0.75
 
 
-def _mix(g, mh, vh):
+def _mix(g, mh, vh, _t=0):
     return 0.5 * mh / (torch.sqrt(vh) + 1e-8) + 0.5 * torch.sign(g)
 
 
-def _adam(_g, mh, vh):
+def _adam(_g, mh, vh, _t=0):
     return mh / (torch.sqrt(vh) + 1e-8)
 
 
 RULES = {"adam": _adam, "grad": _make_grad(0.1119, 4.2017), "aug": _make_aug(0.1119),
          "clip": _clip, "tag": _tag, "mix": _mix}
+# parameterised rules are built per optimiser, so they are valid names but not entries in RULES
+VALID = set(RULES) | {"aug_sched"} | {"aug_p%d" % p for p in (2, 3, 4, 5, 6, 8)}
 
 
 class RuleAdamW(torch.optim.Optimizer):
     """AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`."""
 
-    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None):
-        if rule not in RULES:
-            raise ValueError("unknown rule %r; choose from %s" % (rule, ", ".join(sorted(RULES))))
+    def __init__(
+        self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None
+    ):
+        if rule not in VALID:
+            raise ValueError("unknown rule %r; choose from %s" % (rule, ", ".join(sorted(VALID))))
         super().__init__(params, dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay))
         # the two fitted constants of the PySR rule are tunable; every other rule ignores them
         if rule == "grad":
             self.rule = _make_grad(0.1119 if c is None else c, 4.2017 if b is None else b)
         elif rule == "aug":
             self.rule = _make_aug(0.1119 if c is None else c)
+        elif rule == "aug_sched":
+            if total is None:
+                raise ValueError("rule 'aug_sched' needs total=<steps> for its decay")
+            self.rule = _make_aug_sched(0.1119 if c is None else c, 0.671, total)
+        elif rule.startswith("aug_p"):
+            self.rule = _make_aug_p(0.1119 if c is None else c, float(rule.removeprefix("aug_p")))
         else:
             self.rule = RULES[rule]
 
@@ -88,5 +121,5 @@ class RuleAdamW(torch.optim.Optimizer):
                 vh = v / (1 - b2**t)
                 if group["weight_decay"]:
                     p.mul_(1 - group["lr"] * group["weight_decay"])
-                p.add_(self.rule(g, mh, vh).float(), alpha=-group["lr"])
+                p.add_(self.rule(g, mh, vh, t).float(), alpha=-group["lr"])
         return loss

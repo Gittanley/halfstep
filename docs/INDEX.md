@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (782 lines, 96.1 KB)
+## NOTES.md (786 lines, 96.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3705 lines, 215.2 KB)
+## docs/MEASURED.md (3809 lines, 223.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -220,6 +220,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)  #:3668
   A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)  #:3681
   M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)  #:3694
+  A4: the curve is a power law, but a fitted shape is a worse early read than the ridge (measured, closed)  #:3707
+  Telemetry (M10) at 12 arms: the channels rank the arms and carry nothing beyond the harness read  #:3721
+  A5 curvature probe: a one-step quadratic cannot see why the gradient term helps (closed)  #:3754
+  M6 selection check: half the valid set decides the same way as all of it (PASS)  #:3763
+  A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)  #:3767
+  The rule and the code boundary are separately additive, and together they are the largest micro win banked  #:3784
+  The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung  #:3788
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -250,7 +257,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (612 lines, 46.2 KB)
+## docs/PLAN.md (636 lines, 48.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -315,6 +322,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   A2 RESULT -- calibration passes only on the summary features (measured)  #:602
   A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:606
   M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:610
+  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:614
+  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:618
+  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:628
 
 ## docs/GRAVEYARD.md (147 lines, 13.5 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

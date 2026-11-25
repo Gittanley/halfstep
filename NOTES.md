@@ -780,3 +780,7 @@ diag.py: per-group dw_mean/dw_max/dw_spread (upd was global only) and t{g}/gtail
 - [[A3]] model 0.5159 bits/byte vs lzma 1.6389 on the same 8.83M-byte held-out prefix -> 3.2x better than the best generic compressor.
 - [[M1]] corr(w^2,g^2) mean +0.012 (36 tensors) -> curvature is orthogonal to magnitude; that is why gamma* (15% better MSE) moves val 1.5042 -> 3.7277.
 - [[A1]] proposer kill gate is now min(0.05, max(0.02, 1.5*se)); at 1.5 se every true win survived and 3 bad arms died.
+- [[A4]] power-law shape fit on a prefix loses to the ridge (paired MAE 0.0758 vs 0.0517 at K=100) -> closed.
+small/wt2 1335s: grad -0.1005 | bnd(a.5,s.05) -0.1051 | stacked -0.1861 (se .0006), steps 1281->871.
+  micro stacked -0.1535. Both additive at two rungs. --boundary sets AMPLITUDE, --boundary-s the width:
+  a .05/s .25 gives only -0.023. Next: reference-rung arm before any retrain.

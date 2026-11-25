@@ -3703,3 +3703,107 @@ A generic compressor needs no model and no assumption, so this is the floor ever
 | best tensor | t4 +0.290 (E w^2 1.007, E g^2 2.14e-07) |
 
 Gate was mean >= +0.300: FAIL. A magnitude-aware quantiser assumes the loss curvature grows with weight magnitude; here it is essentially independent of it. That is the mechanism behind four separate instances of "MSE-optimal scale is worse on validation": `gamma* = sum|w|/n_nonzero` improves reconstruction MSE by 15% and moves val from 1.5042 to 3.7277, and both ternary-ls and ternary-gain are worse than absmean on Pythia-160M. Reconstruction error is the wrong quadratic form for this loss.
+
+### A4: the curve is a power law, but a fitted shape is a worse early read than the ridge (measured, closed)
+
+`bench/curve_shape.py` fits `L(t) = a + b*t**-p` on the first K steps of every banked curve (138 runs) and reads it at the end of the run. The screened quantity is a delta against the arm's own control, where a shared bias cancels:
+
+| K | shape law, absolute MAE | persistence, absolute MAE | shape law, paired-delta MAE | paired bias |
+|---:|---:|---:|---:|---:|
+| 25 | 0.7573 | 2.7763 | 0.3578 | -0.3252 |
+| 50 | 0.3222 | 2.2869 | 0.0915 | -0.0876 |
+| 100 | 0.1990 | 1.8315 | 0.0758 | -0.0550 |
+| 200 | 0.0825 | 1.3674 | 0.0366 | -0.0181 |
+| 400 | 0.0353 | 0.9241 | 0.0190 | +0.0005 |
+
+Against the flexible ridge on curve features (`bench/trajectory.py`: paired-delta MAE 0.0517 at K=100, 0.0320 at K=200) the parametric law is worse at every prefix and systematically under-reads improvement (-0.055 at K=100, vanishing by K=400). Gate was "beat the ridge at K=200": FAIL. The power form describes a finished curve (rmse 0.1892 against the exponential's 0.3354) but extrapolating a prefix magnifies its curvature error, so closing a run early stays a ridge problem.
+
+### Telemetry (M10) at 12 arms: the channels rank the arms and carry nothing beyond the harness read
+
+The first read was made on 18 rows that were 6 arms, so its p-values were pseudo-replication: seeds of one arm are not independent. `bench/tel_tests.py` now collapses seeds to arm means and permutes over arms (exact, 720 orderings at n=6; 2,000 draws above that). The same read was then repeated on 36 rows / 12 arms by adding rule-diverse arms (`aug`, `aug_sched`, `aug_p3`, `clip`, `tag`, `grad_bnd0.10`) to `bench/diag_gym.py::ARMS`.
+
+| test | 6 arms r (exact p) | 12 arms r (perm p) |
+|---|---:|---:|
+| a: early mean `|g|/sqrt(v)` | +0.161 (0.787) | +0.371 (0.219) |
+| b: fallen trust ratio `sr` vs gain | +0.390 (0.390) | +0.789 (0.021) |
+| b2: min `sr` vs max loss rise | -0.160 (0.806) | -0.382 (0.228) |
+| c: late flip balance | -0.456 (0.374) | +0.386 (0.222) |
+| c2: late flip rate | +0.599 (0.276) | -0.356 (0.236) |
+| d: late prediction entropy | +0.981 (0.014) | **+0.993 (0.000)** |
+| d2: entropy drop early to late | +0.600 (0.217) | +0.727 (0.018) |
+| e: widest update spread | -0.745 (0.049) | **-0.983 (0.000)** |
+| f: clip reach `max|g|/rms > 100` | +0.215 (0.756) | -0.738 (0.087) |
+
+Two channels clear a Bonferroni correction over nine tests at 12 arms: late prediction entropy and widest update spread. Then the control that decides whether either is information or a restatement of the arm's label:
+
+| correlation over 11 non-control arms | r |
+|---|---:|
+| final paired delta vs widest update spread | -0.984 |
+| final paired delta vs late prediction entropy | +0.993 |
+| final paired delta vs the arm's own train loss at steps 150-200 | +0.992 |
+| update spread vs that early train loss | -0.955 |
+| partial: delta vs spread, holding early loss fixed | -0.963 |
+| partial: delta vs entropy, holding early loss fixed | +0.989 |
+| within-arm (36 rows, deviation from the arm mean) vs spread | -0.003 |
+| within-arm vs late entropy | +0.088 |
+
+Both surviving channels are rank-equivalent to the arm's own early training loss, which the harness already reads, and neither moves with the seed-level outcome inside an arm. Verdict: **capability only, not plumbed into `bench/advisor.py`**, the same disposition the sketch channel got. The pre-declared gate (diag_gym `all` LOO <= 0.0200, leave-one-arm-out <= 0.0225) is not met by a channel that is a relabelling of the curve.
+
+Two instrument bugs fixed while reading: `corr()` returned n=0 for a constant feature, which reads as "no data" instead of "no variance" and hid two void tests; and two thresholds were outside the measured range (`x_hi` is the fraction above 5.07, which is above nearly every coordinate, and `gtail` measures 90-150, so `>100` replaces `>3`).
+
+### A5 curvature probe: a one-step quadratic cannot see why the gradient term helps (closed)
+
+`bench/curvature.py` probes `dL(c)` for the searched rule's gradient coefficient and fits `c* = -B/(2A)`:
+
+    c    -0.5      +0.5      +1.0      +2.0
+    dL  +5.4797   +0.00919  +0.02139  +0.07008      (c = 0 is the reference)
+
+A quadratic through the non-negative probes has its vertex at c < 0, and including c=-0.5 gives `c* = +0.914` with r2 0.35. Gate was `|c* - 0.1119| <= 0.05`: FAIL. The measured val optimum is a plateau at 0.06-0.25, so the gradient term does not pay by decreasing the next-step loss at all; it pays by escaping the stale second-moment geometry over hundreds of steps. A 1-step objective is the wrong instrument, and this closes the "derive c from local curvature" route without contradicting the measured gain.
+
+### M6 selection check: half the valid set decides the same way as all of it (PASS)
+
+`bench/selection_check.py`, 6 policies x 2 seeds x 200 steps, deciding keep/kill on half the valid set and confirming on the other half: **flip rate 0.00**, rank agreement r_half 0.998, every policy's delta within 0.001 nats between halves. Gate was flip rate <= 10%. Consequence: a screening decision can read half the valid batches, which halves the eval part of every arm.
+
+### A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)
+
+700 steps, micro/wt2, 3 paired seeds, `bench/diag_gym.py`:
+
+| arm | val | paired vs `aug` |
+|---|---:|---:|
+| adam | 5.4023 | +0.0800 |
+| aug | 5.3223 | 0 |
+| aug_sched (decay 0.671) | 5.3364 | +0.0140 (se 0.0161) |
+| aug_p3 (`vh**(1/3)`) | 6.1021 | +0.7797 (se 0.0128) |
+| clip | 5.4109 | +0.0886 |
+| tag | 5.4974 | +0.1750 |
+
+The decay exponent measured on flip mass (0.671) buys nothing: the gradient term's value is level, not front-loaded. Replacing `sqrt(vh)` with a cube root costs 0.78 nats, so Adam's second-moment normaliser is not a free parameter.
+
+`bench/diag_sweep.py` was abandoned after two policies: 423 s per policy against a 90 s estimate, because the per-step diag work dominates at 200 steps. The arm-diverse re-collect above bought the same comparison for the same GPU time with fewer moving parts.
+
+### The rule and the code boundary are separately additive, and together they are the largest micro win banked
+
+From the same 12-arm set, paired against `adam` over 3 seeds: `grad` -0.0748 (se 0.0066), `bnd0.05` -0.0872, **`grad_bnd0.05` -0.1535 (se 0.0049)**, `grad_bnd0.10` -0.1477 (se 0.0054). The two effects add (sum of the parts -0.1620 against -0.1535 measured), so the gradient term and a tighter ternary code boundary are independent levers. 0.1535 nats is 15 gate widths at micro; it needs a small-rung and then a reference confirmation before anything ships, because the shipped artifact was trained with boundary 0.25-ish and plain AdamW.
+
+### The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung
+
+The 12-arm micro read left one open question: the rule and the boundary were additive there, but both were measured on the same 700-step micro runs. Confirmed at the small rung (13.0M params, wt2, 1335 steps, 2 paired seeds, `bench/rule_screen.py`):
+
+| arm | val (mean of 2) | paired vs adam | se | steps-to-target |
+|---|---:|---:|---:|---:|
+| adam | 5.0105 | 0 | -- | 1281 |
+| grad | 4.9099 | -0.1005 | 0.0021 | 1023 |
+| adam + boundary (a 0.5, s 0.05) | 4.9054 | -0.1051 | 0.0008 | 976 |
+| grad + boundary (a 0.5, s 0.05) | **4.8244** | **-0.1861** | 0.0006 | **871** |
+
+The two levers are again additive within 0.02 nats (sum of parts -0.2056 against -0.1861 measured) and both keep their size at the larger rung, which the micro read could not establish. Steps to reach the control's own final loss fall by 32%.
+
+The width matters, not just the amplitude: the same sweep with a 0.05 amplitude and a 0.25 width (the default width, an easy mistake because `--boundary` sets the amplitude) gives adam 4.9879 / -0.0226 (se 0.0132) and grad 4.8953 / -0.1151 (se 0.0060) -- about a fifth of the effect. The gain lives in a narrow bump around the dead zone, not in nudging the threshold.
+
+Every arm above was measured against the same controls, and 8 of 12 seed-runs were reused from `logs/controls.json` (`bench/control_cache.py`), so the incremental cost of the two confirmations was 4 seed-runs, not 16.
+
+Refreshed on the grown 700-step set (84 pairs, `bench/trajectory.py`): paired-delta MAE 0.0611 / 0.0772 /
+0.0506 / 0.0304 at K=50/100/200/400, decisions kept 69/78/83/84 of 84. So the ridge read is *at* the
+0.05 gate at K=200 rather than comfortably inside it, and a decision narrower than one gate width needs
+K=400. Curves of a different length are no longer pooled with these: features are windows, and 400 steps
+of a 3000-step run is the fast phase, not most of the run.

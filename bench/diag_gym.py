@@ -35,6 +35,14 @@ ARMS = {
     "bnd0.10": {"boundary": (0.5, 0.10)},
     "bnd0.25": {"boundary": (0.5, 0.25)},
     "grad_bnd0.05": {"rule": "grad", "boundary": (0.5, 0.05)},
+    # second batch: arms that differ in the update rule rather than the code boundary, so the
+    # telemetry read has 12 arms instead of 6 (seeds of one arm are not independent rows)
+    "aug": {"rule": "aug"},
+    "aug_sched": {"rule": "aug_sched"},
+    "aug_p3": {"rule": "aug_p3"},
+    "clip": {"rule": "clip"},
+    "tag": {"rule": "tag"},
+    "grad_bnd0.10": {"rule": "grad", "boundary": (0.5, 0.10)},
 }
 TAIL = 25
 

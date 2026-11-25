@@ -517,17 +517,20 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/steopt.py (92 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
+# trainer/steopt.py (125 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
   def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:16  
   def _make_aug(c): # the closed-form APPROXIMATION of the grad rule: the g^2 term in the # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.  #:23  
-  def _clip(_g, mh, vh)  #:32  
-  def _tag(_g, mh, vh): # fractional power on the trust ratio keeps its sign, compresses its spread  #:36  
-  def _mix(g, mh, vh)  #:41  
-  def _adam(_g, mh, vh)  #:45  
-  RULES = ...  #:49
-  class RuleAdamW(torch.optim.Optimizer)  #:53  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
-    def __init__(self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None)  #:56  
-    @torch.no_grad() def step(self, closure=None)  #:69  
+  def _make_aug_sched(c, exp, total)  #:32  A6: the gradient term decays with the measured flip law `(1 - tau)**0.671` (T18.2).
+  def _make_aug_p(c, power)  #:46  A7: does the second moment belong under a square root? `p=2` reproduces `aug` exactly.
+  def _clip(_g, mh, vh, _t=0)  #:55  
+  def _tag(_g, mh, vh, _t=0): # fractional power on the trust ratio keeps its sign, compresses its spread  #:59  
+  def _mix(g, mh, vh, _t=0)  #:64  
+  def _adam(_g, mh, vh, _t=0)  #:68  
+  RULES = ...  #:72
+  VALID = ...  #:75
+  class RuleAdamW(torch.optim.Optimizer)  #:78  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
+    def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:81  
+    @torch.no_grad() def step(self, closure=None)  #:102  
 
 # trainer/train.py (344 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
@@ -741,6 +744,16 @@ that needs the body.
   def probe( rung_name="micro", seed=0, warm=20, cs=(-0.5, 0.0, 0.5, 1.0, 2.0), train_dir="data/shards_wt2", val_dir="data/shards_wt2_valid", )  #:47  
   def main()  #:120  
 
+# bench/curve_shape.py (119 lines)
+  TAIL = ...  #:22
+  CUTS = ...  #:23
+  OUT = ...  #:24
+  def prefix_pred(curve, k, total=None)  #:27  
+  def curves(paths=None)  #:36  
+  def table(rows, cuts=CUTS)  #:51  
+  def paired_delta(rows, k)  #:75  
+  def main()  #:95  
+
 # bench/data_path.py (93 lines)
   DEV = ...  #:20
   def _time(fn, warm=2, reps=7)  #:24  
@@ -799,21 +812,21 @@ that needs the body.
   def loo_by_run(rows)  #:111  
   def main()  #:125  
 
-# bench/diag_gym.py (233 lines)
+# bench/diag_gym.py (241 lines)
   OUT = ...  #:30
   ARMS = ...  #:31
-  TAIL = ...  #:39
-  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, sketch_k=0, acts=False, out=OUT, )  #:42  
-  def load(path=OUT)  #:86  
-  def target(r)  #:90  
-  def curve_feats(curve, k)  #:94  
-  def diag_feats(r, k)  #:101  
-  def _cos(a, b)  #:114  
-  def sketch_feats(r, k)  #:122  
-  def ridge_loo(X, y, lam=1.0, groups=None)  #:148  
-  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:161  
-  def mechanism(path=OUT, k=100)  #:193  
-  def main()  #:207  
+  TAIL = ...  #:47
+  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, sketch_k=0, acts=False, out=OUT, )  #:50  
+  def load(path=OUT)  #:94  
+  def target(r)  #:98  
+  def curve_feats(curve, k)  #:102  
+  def diag_feats(r, k)  #:109  
+  def _cos(a, b)  #:122  
+  def sketch_feats(r, k)  #:130  
+  def ridge_loo(X, y, lam=1.0, groups=None)  #:156  
+  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:169  
+  def mechanism(path=OUT, k=100)  #:201  
+  def main()  #:215  
 
 # bench/diag_sweep.py (111 lines)
   OUT = ...  #:22
@@ -1319,14 +1332,14 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (354 lines)
+# bench/rule_screen.py (355 lines)
   RUNGS = ...  #:33
   RULES = ...  #:34
   def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, split=False, )  #:37  
-  def steps_to(curve, target)  #:131  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:138  
-  def _summary(res, args)  #:187  
-  def main()  #:209  
+  def steps_to(curve, target)  #:132  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:139  
+  def _summary(res, args)  #:188  
+  def main()  #:210  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1504,7 +1517,7 @@ that needs the body.
   int *hc = (...  #:157
   int *href = (...  #:158
 
-# bench/tel_tests.py (178 lines)
+# bench/tel_tests.py (216 lines)
   OUT = ...  #:16
   def runs(path)  #:19  
   def rows_of(r)  #:25  
@@ -1514,10 +1527,12 @@ that needs the body.
   def perm_p(x, y, obs, n=2000, seed=0)  #:53  
   def corr(x, y)  #:65  
   def by_arm(rs, key, fn, part=slice(None), label_key="label")  #:73  
-  def paired_table(rs, feat, label="", label_key="label", extra=None)  #:81  
-  def spike(rs, label_key="label")  #:95  
-  def tests(rs, label_key="label")  #:105  
-  def main()  #:153  
+  def arm_means(feat, d, n_arms)  #:81  
+  def exact_p(x, y, r)  #:97  
+  def paired_table(rs, feat, label="", label_key="label", extra=None)  #:112  
+  def spike(rs, label_key="label")  #:125  
+  def tests(rs, label_key="label")  #:135  
+  def main()  #:191  
 
 # bench/thresh_law.py (94 lines)
   TS = ...  #:15
@@ -1548,19 +1563,20 @@ that needs the body.
   def measure(sp, corpus, offset_bytes, length_bytes)  #:42  
   def main(argv=None)  #:52  
 
-# bench/trajectory.py (161 lines)
+# bench/trajectory.py (166 lines)
   CUTS = ...  #:24
   TAIL = ...  #:25
   SKIP = ...  #:31
-  def runs(pattern="logs/rule_*.json")  #:34  
-  def target(r)  #:49  
-  def features(curve, k)  #:53  
-  def ridge_loo(X, y, lam=1.0)  #:62  
-  def table(rs=None)  #:72  
-  def pairs(rs=None)  #:91  
-  def delta_table(rs=None, k=200, gate=0.05)  #:109  
-  def decisions(rs=None, k=100, gate=0.05)  #:124  
-  def main()  #:146  
+  HORIZON = ...  #:36
+  def runs(pattern="logs/rule_*.json", horizon=HORIZON)  #:39  
+  def target(r)  #:54  
+  def features(curve, k)  #:58  
+  def ridge_loo(X, y, lam=1.0)  #:67  
+  def table(rs=None)  #:77  
+  def pairs(rs=None)  #:96  
+  def delta_table(rs=None, k=200, gate=0.05)  #:114  
+  def decisions(rs=None, k=100, gate=0.05)  #:129  
+  def main()  #:151  
 
 # bench/windows.py (175 lines)
   KS = ...  #:25
@@ -1678,6 +1694,12 @@ that needs the body.
   def test_tokenizer_choice_is_a_4x_schedule_decision()  #:63  
   def test_the_470m_token_estimate_was_a_bpe_figure()  #:72  
   def test_epoch_hours_uses_the_measured_tokenizer()  #:79  
+
+# tests/test_curve_shape.py (25 lines)
+  def _curve(a=5.0, b=20.0, p=0.3, n=700)  #:6  
+  def test_prefix_pred_recovers_an_exact_power_curve()  #:11  
+  def test_table_reports_the_persistence_baseline_too()  #:16  
+  def test_paired_delta_is_zero_when_the_arm_equals_its_control()  #:23  
 
 # tests/test_data.py (139 lines)
   class FakeTok  #:9  
@@ -2140,6 +2162,12 @@ that needs the body.
   def test_factorized_head_uses_the_same_loss_path()  #:133  
   def test_micro_rung_builds_and_steps()  #:141  
 
+# tests/test_steopt_rules.py (32 lines)
+  def _units(seed=0)  #:6  
+  def test_aug_p2_reproduces_aug()  #:13  
+  def test_aug_p4_is_a_different_normaliser()  #:18  
+  def test_aug_sched_starts_at_aug_and_decays_to_plain_adam()  #:25  
+
 # tests/test_surrogate.py (33 lines)
   def test_a_law_that_exists_is_recovered()  #:6  
   def test_real_deltas_have_no_metadata_law()  #:13  
@@ -2162,6 +2190,10 @@ that needs the body.
   def test_every_anchor_is_reproduced_and_the_unfitted_one_predicts()  #:31  
   def test_the_model_moves_the_way_the_stack_does()  #:39  
 
+# tests/test_tel_tests.py (16 lines)
+  def test_a_constant_feature_reports_its_row_count_not_an_empty_test()  #:6  
+  def test_paired_table_reports_n_for_a_constant_feature()  #:11  
+
 # tests/test_tokenizer.py (86 lines)
   ROOT = ...  #:16
   def test_every_byte_value_roundtrips()  #:19  
@@ -2174,13 +2206,13 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tests/test_trajectory.py (35 lines)
+# tests/test_trajectory.py (37 lines)
   RS = ...  #:3
   def test_features_are_finite_and_windowed()  #:6  
   def test_early_prediction_beats_persistence()  #:12  
   def test_prediction_improves_with_more_steps()  #:19  
   def test_paired_delta_at_200_steps_is_inside_the_gate_with_margin()  #:26  
-  def test_the_target_is_the_tail_mean_not_the_last_value()  #:33  
+  def test_the_target_is_the_tail_mean_not_the_last_value()  #:35  
 
 # tests/test_windows.py (31 lines)
   def test_loo_recovers_a_linear_law(): # The intercept column must not be standardised: a constant column has sd 0 and # scaling it by 1/1e-12 injects float noise. Before that fix this MAE was 0.068.  #:6  
