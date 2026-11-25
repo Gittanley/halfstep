@@ -4197,3 +4197,33 @@ Consequence: the param-cut direction is closed at this token budget. The shipped
 artifact stays the ship candidate, and a smaller file needs more tokens, not a better recipe.
 Cost: 3.7 wall-hours on Kaggle. A 2xT4 session bills ONE quota-hour per clock hour, so
 that is 3.7 of the 30 weekly quota-hours, not 7.4.
+
+### Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall
+
+`bench/knn_math.py` crosses out the model entirely: it applies the nearest neighbour's symbolic
+expression to each question's own numbers and scores it against the gold answer, self excluded
+(4,171 distilled rows from `data/math/gsm8k_sym.txt`).
+
+| predictor | structure match | expression valid | EM |
+|---|---:|---:|---:|
+| kNN top-1 | 0.005 | 0.713 | **0.015** |
+| kNN top-3 (oracle) | 0.008 | 0.906 | 0.033 |
+| kNN top-5 (oracle) | 0.010 | 0.953 | 0.044 |
+| permuted-template control, top-1 | - | - | 0.006 |
+| majority template `n1-(n2+n3)` | - | - | 0.012 |
+| 13M symbolic fine-tune, held out | - | 0.99 | 0.02 |
+
+Self-check: with the query left in the bank, top-1 identity is 4,171/4,171, so the similarity is
+not blind; permuting the templates drops EM to the control level, so the metric measures transfer.
+
+Mechanism: the 4,171 rows contain **3,302 distinct expressions**. One question in 1.4 is even
+structurally similar to another, so there is no template to transfer. Success is confined to
+near-duplicate phrasing - top-1 similarity >= 0.9 gives EM 0.250 (n 24), everything below gives
+0.013-0.014 next to a 0.012 majority baseline.
+
+Consequence: a parameter-free retrieval floor of 0.015 against the model's 0.02 means the 13M
+model is already AT the information limit of this data, not below its capacity. The synthetic
+corpus reached tool EM 1.000 because it has eight families, i.e. repeated structure; real GSM8K
+train does not. The next arm therefore has to change the data (repeat the structure: TinyGSM /
+OpenMathInstruct-2 at 50k-2M rows) or shrink the output space (enumerate templates, let the model
+rank candidates: T13.8 checker) - not add parameters.

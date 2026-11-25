@@ -1076,6 +1076,16 @@ that needs the body.
   def summary(gs, rows)  #:68  
   def main()  #:82  
 
+# bench/knn_math.py (118 lines)
+  ROW = ...  #:19
+  EXPR = ...  #:20
+  ANS = ...  #:21
+  def load(path)  #:24  
+  def transfer(expr, question)  #:35  
+  def predict(sims, i, k=1)  #:45  
+  def score(rows, sims, k=1)  #:51  
+  X = ...  #:80
+
 # bench/kv_cache.py (86 lines)
   @torch.no_grad() def greedy_plain(model, idx, steps)  #:21  
   @torch.no_grad() def greedy_cached(model, idx, steps)  #:29  

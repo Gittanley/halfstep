@@ -832,3 +832,8 @@ before its reaction to a fitted one is believed.
 Symbolic target: grammar 1.00 valid at every arm, mapping 0.00-0.02 held out. Small number alphabet does not help.
 13M memorises 46% of 4171 rows (0.02 held out); with fresh numbers it cannot compile. Synthetic templates = 1.000.
 Next lever is capacity/data volume, not format.
+- bench/knn_math.py: parameter-free retrieval on the 4171 distilled rows, self excluded, gives EM
+  0.015 (top-1) / 0.044 (top-5 oracle); 3302 distinct expressions among 4171 rows. 13M model held-out
+  0.02 = the retrieval floor, so the wall is data structure, not capacity. Success only on
+  near-duplicate phrasings (sim >= 0.9 -> 0.25, n 24). Next: repeat the structure (TinyGSM /
+  OpenMathInstruct-2) or enumerate templates and let the model rank (T13.8).
