@@ -4542,3 +4542,34 @@ base file `model_ref_scales_d0.05_1500.npz`), 512-batch protocol:
   shipped artifact (7.451 MiB / 1.5050). That is 0.0282 nats per MiB, the best bytes-for-nats rate
   measured anywhere in this project (block bits 0.00049 nats/MiB, embedding precision 0.0025). The
   decision is the owner's; the file and its evidence are ready.
+
+## The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation
+
+`bench/hess_scale.py` builds the perturbation in row-scale space (62,976 numbers: the per-row multipliers
+that carry every ternary gamma, int8 scale and pos row), takes `g = dL/ds` and one Hessian-vector product
+`H dw` at `s = 1` with `dw = s_fit - s_ship`, and predicts `dL = g.dw + 0.5 dw'H dw`. The measured `dL`
+is the same 512-batch-protocol loss on both artifacts over the same batches.
+
+| batches | lin | quad | pred | measured | err |
+|---:|---:|---:|---:|---:|---:|
+| 4 | -0.02861 | +0.02643 | -0.01540 | -0.01541 | +0.00001 |
+| 16 | -0.02865 | +0.02632 | -0.01549 | -0.01555 | +0.00006 |
+
+- **The quadratic model is exact here to 4.0e-03 of the effect it predicts** (6e-05 on 1.55e-02). The
+  perturbation moves each scale by at most 5%, so third-order terms are below the measurement noise.
+- **The linear term alone is 1.84x too large and the curvature cancels 47.9% of it.** This is the
+  mechanism behind the six earlier failures: the diagonal Fisher bound was not "the quadratic term,
+  approximated" - it was the wrong sign, because the off-diagonal and cross-tensor terms carry about
+  half the total and the diagonal part is not even its leading half.
+- **It discriminates.** The same instrument applied to a row-shuffled perturbation (the same magnitudes,
+  permuted, so nothing fitted survives) predicts +0.03314 against the true -0.01555, a 0.0487 error. So
+  the machinery can rank candidate perturbations, not just reproduce a known one.
+- Limit, measured by test rather than assumed: `tests/test_hess_scale.py` asserts the prediction holds
+  to 5% at a 1% perturbation and FAILS to hold at a 60% one, so the instrument is not quoted outside
+  the small-perturbation region.
+- Cost: 131 s for 4 batches, 11 min for 16, because the fused SDPA backward has no second derivative and
+  the math backend must be used (`RuntimeError: derivative for
+  aten::_scaled_dot_product_efficient_attention_backward is not implemented`).
+- Consequence for the artifact work: any candidate perturbation - a scale refit, a delta patch, an
+  embedding bit allocation - can now be priced **before** its file is written, in about ten minutes on
+  the local card. That is lever 2 of `docs/PLAN.md`, closed as a capability.

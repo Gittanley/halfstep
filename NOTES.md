@@ -903,3 +903,6 @@ Next lever is capacity/data volume, not format.
   = retrieval floor -> reranker not solver; T22.11 argmax closed, T22.3 search+check ceiling 0.45 EM.
 - patch_delta controls PASS: fitted -0.0065 vs base, magnitude-matched noise +0.0097; both files
   calibrated at T=1.00 and the patch wins at every T. 0.0282 nats/MiB, best rate measured.
+- HVP prices the scale refit exactly: pred -0.01549 vs measured -0.01555 (16 batches), shuffled
+  control +0.03314. lin alone 1.84x too big, curvature cancels 47.9% -> the diagonal Fisher bound
+  was never its approximation. Tests pin the small-perturbation regime and its break at 60%.

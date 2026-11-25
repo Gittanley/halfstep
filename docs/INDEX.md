@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (905 lines, 105.5 KB)
+## NOTES.md (908 lines, 105.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:890
   Rank law (measured 2026-11-26)  #:896
 
-## docs/MEASURED.md (4544 lines, 271.5 KB)
+## docs/MEASURED.md (4575 lines, 273.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -266,6 +266,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The recall curve of a candidate ranker is one-parameter in its head (measured)  #:4452
   Scoring the candidates with the model: a 1.5x reranker, not a solver  #:4480
   The low-rank delta patch passes its two missing controls  #:4521
+  The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation  #:4546
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -296,7 +297,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (893 lines, 75.2 KB)
+## docs/PLAN.md (893 lines, 75.5 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -405,7 +406,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   8. Reproduction  #:363
   9. Artifact  #:378
 
-## docs/MATH.md (111 lines, 13.3 KB)
+## docs/MATH.md (112 lines, 13.5 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
   Tier 1 -- trivia, and the seeds of better questions  #:41

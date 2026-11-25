@@ -1064,6 +1064,12 @@ that needs the body.
   def block_names(model)  #:66  
   def main(argv=None)  #:71  
 
+# bench/hess_scale.py (124 lines)
+  def base_and_ratio(ship_path, fit_path, dev)  #:25  
+  def loss_of(model, weights, batches, dev)  #:46  
+  def quad_model(model, base, ratio, batches, dev, step_of)  #:58  
+  def main(argv=None)  #:84  
+
 # bench/hfdataset.py (11 lines)
   def wikitext_train_ids(tok, path: str = "data/hf/wt2raw/wikitext-2-raw-v1/train-00000-of-00001.parquet") -> list[int]  #:8  
 
@@ -2177,6 +2183,11 @@ that needs the body.
     def loss(self, out, _target)  #:22  
   def test_fisher_carries_the_per_token_factor()  #:26  
   def test_predict_is_half_the_weighted_square()  #:33  
+
+# tests/test_hess_scale.py (32 lines)
+  def _setup(seed=0, amp=0.01)  #:11  
+  def test_the_quadratic_model_reproduces_a_small_perturbation()  #:23  
+  def test_the_expansion_breaks_on_a_large_perturbation()  #:29  
 
 # tests/test_hybrid.py (101 lines)
   SAMPLE = ...  #:12
