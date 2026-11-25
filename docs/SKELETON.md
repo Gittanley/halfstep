@@ -211,7 +211,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (296 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (301 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:28
   def _layer_state(layer)  #:31  
   def _has_ternary(layer)  #:46  
@@ -946,6 +946,22 @@ that needs the body.
   def main(argv=None)  #:50  
   def report(rows, small, big, steps)  #:109  
 
+# bench/gsm8k.py (180 lines)
+  URL = ...  #:30
+  RAW = ...  #:31
+  NUM = ...  #:32
+  STRIP = ...  #:33
+  FEW = ...  #:34
+  def load(path=RAW, limit=64)  #:42  
+  def gold(text)  #:50  
+  def extract(text)  #:57  
+  def correct(pred, want)  #:67  
+  def build(path, dev, cfg=None)  #:73  
+  @torch.no_grad() def sample(model, idx, new_tokens, temp=0.0, top_p=1.0)  #:81  
+  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8)  #:101  
+  def self_test()  #:134  
+  def main(argv=None)  #:145  
+
 # bench/hess_bound.py (150 lines)
   def fisher_diag(model, batches, dev, n_tok)  #:26  
   def predict(fisher, deltas)  #:43  
@@ -1207,6 +1223,15 @@ that needs the body.
   def codes_of(path=ART)  #:22  
   def base243(q)  #:28  
   def main()  #:38  
+
+# bench/patch_delta.py (185 lines)
+  GATE = ...  #:34
+  def targets(model)  #:37  
+  def fit(model, train, steps, lr, rank, dev, log_every=20, batch=BATCH, seq=SEQ)  #:42  
+  def quantise(factors)  #:85  
+  def write(src, dst, packed)  #:99  
+  def model_for(path, args, dev)  #:111  
+  def main(argv=None)  #:126  
 
 # bench/proposer_loop.py (340 lines)
   K = ...  #:38
@@ -1505,6 +1530,22 @@ that needs the body.
   def search(X, y, niterations=80, maxsize=14)  #:75  
   def loo_form(X, y, g, expr)  #:98  
   def main()  #:132  
+
+# bench/symbolic_math.py (137 lines)
+  OPS = ...  #:19
+  NAMES = ...  #:26
+  def evaluate(expr)  #:29  
+  def _fmt(x)  #:46  
+  def _add(rng)  #:50  
+  def _sub(rng)  #:59  
+  def _mul(rng)  #:64  
+  def _div(rng)  #:69  
+  def _two(rng)  #:74  
+  def _mul3(rng)  #:83  
+  FAMILIES = ...  #:92
+  def record(family, rng, tool=True)  #:95  
+  def records(n, seed=0, families=None, tool=True)  #:103  
+  def main(argv=None)  #:109  
 
 # bench/sysmodel.py (258 lines)
   NAT_PER_BPB = ...  #:29
@@ -1887,6 +1928,13 @@ that needs the body.
   def test_second_hold_is_refused_and_released_on_close()  #:17  
   def test_two_trainer_processes_cannot_share_the_gpu()  #:29  
 
+# tests/test_gsm8k.py (43 lines)
+  def test_gold_reads_the_number_after_the_hash_marks()  #:10  
+  def test_extract_prefers_after_the_hash_marks_then_the_last_number()  #:16  
+  def test_correct_is_numeric_not_string_equal()  #:22  
+  def test_the_self_test_sees_a_correct_answer_and_rejects_a_wrong_one()  #:29  
+  def test_sampling_is_exact_at_zero_temperature_and_the_cache_matches_plain()  #:33  
+
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14
   def test_pages_partition_every_token_exactly_once()  #:17  
@@ -2230,6 +2278,13 @@ that needs the body.
   def test_it_recovers_a_law_written_with_free_symbols()  #:31  
   def test_it_refits_a_law_written_with_literals()  #:37  
   def test_a_shuffled_target_is_not_recovered()  #:43  
+
+# tests/test_symbolic_math.py (44 lines)
+  def test_the_evaluator_is_plain_arithmetic_only()  #:10  
+  def test_every_generated_label_is_re_derived_from_its_expression()  #:18  
+  def test_the_plain_format_carries_its_solution_too()  #:27  
+  def test_families_are_balanced_and_distinct()  #:34  
+  def test_a_mismatched_label_is_refused(monkeypatch)  #:41  
 
 # tests/test_sysmodel.py (46 lines)
   @pytest.mark.parametrize( "got,said", [ (sm.params(512, 8, 2048, 8192, 512), 29639680), (sm.params(512, 8, 2048, 8192, 512, uniq=4), 17048576), (sm.params(512, 8, 2048, 8192, 512, uniq=4, share_attn=True), 13902848), (sm.macs_fwd(512, 8, 2048, 8192, 512), 33554432), (sm.artifact_bytes(512, 8, 2048, 8192, 512), 10981312), ], ) def test_structure_matches_the_published_numbers(got, said)  #:23  

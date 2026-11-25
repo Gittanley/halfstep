@@ -3993,3 +3993,23 @@ seed. Reading: `n_kv=2` is free-to-better as a parameter lever, worth ~0.7 MiB a
 measured speed cost or gain. Adopt into the next shippable run; the arm is a candidate, not a verdict,
 because both corpora are one rung and one horizon each.
 
+## GSM8K floor of the shipped artifact (T22.1, measured)
+
+The shipped body has 29,639,680 parameters trained on TinyStories and scores at chance on every lm-eval
+task measured in P19.1. GSM8K exact match is therefore expected to be zero, and the point of the run is
+to make that a protocol, not an assumption. Harness `bench/gsm8k.py`; the answer is the number after
+`####` in the gold field, extraction is the last number the model printed, comparison is numeric at 1e-3
+relative tolerance.
+
+Harness self-test (run before every measurement, `SystemExit` on failure): hand-written correct answers
+score EM 1.00, shuffled labels 0.00.
+
+| arm | questions | max new | greedy | EM | coverage | tokens/question | s/question p50 |
+|---|---:|---:|---|---:|---:|---:|---:|
+| shipped artifact | 64 | 160 | yes | **0.000** | 0.000 | 160 | 1.44 |
+
+Read: 160 tokens per question at 1.44 s is 111 tok/s, which matches the generation measurements of
+`bench/decode_speed.py`, so the harness is not the bottleneck -- the model is. Conversely this is the
+floor every thinking-axis item must beat, and a zero floor means exact match alone cannot rank arms:
+pass@k coverage, tokens spent and latency are the carrying metrics until a fine-tune produces a
+non-zero floor.

@@ -261,7 +261,7 @@ def load_compressed(path, into):
         aliases = dict(e.split("|") for e in z["meta_alias"].tolist()) if "meta_alias" in z.files else {}
         sd = {}
         for name in z.files:
-            if name.endswith(("|gamma", "|scale")) or name.startswith("meta_"):
+            if "|" in name or name.startswith("meta_"):
                 continue
             if name in tern:
                 codes = unpack_bitcos(z[name]) if name in bitcos else z[name]
@@ -290,6 +290,11 @@ def load_compressed(path, into):
             full[lo] = sd["emb.weight"]
             sd["emb.weight"] = full
             del sd["emb.weight.hi"]
+        # A low-rank additive patch is stored as two int8 factors and one scale (bench/patch_delta.py):
+        # it is applied before the aliases so a depth-shared weight carries it at every depth.
+        for name in [n[:-2] for n in z.files if n.endswith("|a")]:
+            ab = z[name + "|a"].astype(np.int32) @ z[name + "|b"].astype(np.int32)
+            sd[name] = sd[name] + torch.from_numpy(ab.astype(np.float32) * float(z[name + "|dscale"]))
         for name, src in aliases.items():
             sd[name] = sd[src]
     into.load_state_dict(sd)

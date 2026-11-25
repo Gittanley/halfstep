@@ -650,3 +650,110 @@ levers are independent. The narrow width is the effect: a 0.05 amplitude at the 
 -0.0226 alone / -0.1151 stacked.
 Remaining gate before it can alter a shipped artifact: a reference-rung arm (wt2 reference, 1335 steps,
 2 seeds) and, if that holds, a full reference retrain with both levers on.
+
+# Part VII -- the thinking axis (wish 4: answer fast, think when it pays, tools when it must)
+
+Target from the user: high accuracy on GSM8K and GSM8K-symbolic at maximum effective speed on every axis
+(accuracy, latency, tokens, VRAM), with tool assistance and real `think` behaviour, by RL/GRPO or any
+other means. The four named compressions (latent KV, linear-recurrent state, adaptive halt, int8/int4
+scratchpad) are placed below by what they can actually move here.
+
+## The honest floor first (measured, not assumed)
+
+The shipped artifact is 29,639,680 parameters trained on TinyStories. Its lm-eval row is chance: piqa
+0.545, arc_easy 0.185, winogrande 0.470, lambada acc 0.175 / ppl 2201 at 200 samples (P19.1). A model
+that has never seen a number line does not solve `Natalia sold clips`. Two consequences, both load
+bearing:
+
+- **GSM8K EM at 29.6M is expected 0.000, and at the 13.5M combo body 0.000.** No compression makes it
+  non-zero. The first deliverable is therefore a measured floor plus a harness, not a training run.
+- What CAN be non-zero at this size, in order of leverage: (1) the arithmetic is moved out of the model
+  into a tool, so the model only has to write an expression; (2) candidates are ranked by a verifier, so
+  pass@k coverage is spent instead of pass@1; (3) the body is fine-tuned on synthetic GSM8K-symbolic,
+  which is unbounded and free to generate. Each of those is cheap and testable before anything is wired
+  into a training loop.
+
+Reference for the ceiling of route (2): Brown et al., arXiv 2407.21787, measure Pythia-160M at 0.27%
+GSM8K pass@1 and 57% coverage at 10,000 samples -- search closes PROCEDURAL gaps (a valid trajectory
+exists) and cannot create facts. Our body is 5x smaller, so the reachable target is
+**GSM8K-symbolic with tool use and a verifier**, and the score to optimise is the
+accuracy/latency curve, never accuracy alone.
+
+## Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)
+
+- **T22.1 `bench/gsm8k.py`**: harness over `openai/gsm8k` (main + `socratic` not needed) and
+  `reasoning-machines/gsm8k-symbolic` if it resolves, else the same questions with symbolic numbers
+  substituted by generator. Metrics, all pre-declared before the first run: exact-match (EM) on the
+  final number, strict-match, pass@k coverage at k = 1/4/16/64 (temperature 0.8, top-p 0.95),
+  tokens per question, seconds per question p50/p90, and EM per token spent. Answer extraction is
+  `#### <number>` with a regex, then a numeric compare with 1e-3 tolerance.
+  Gate: the harness must reproduce a known-positive before its floor is believed -- self-test on a
+  hand-written correct solution set (EM 1.0) and on a shuffled-label copy (EM ~0.0). Trap 78 in a new
+  place: a broken extractor reads as a model at chance.
+- **T22.2 tool-assisted decoding**: constrain the output grammar to `EXPR: <python-safe arithmetic>`
+  then `ANSWER: <number>`. The tool evaluates EXPR with a whitelist AST (numbers, + - * / **, parens,
+  unary minus -- no names, no calls), and the model copies the result. The model never does arithmetic.
+  Gate: EM on GSM8K-symbolic must rise by at least 5 points over plain greedy at an equal token budget,
+  else the tool route is priced out.
+- **T22.3 verifier-guided selection**: enumerate k candidate expressions (k = 8/32/128) and accept the
+  one whose value satisfies the question's own constraints (magnitude/unit/last-line agreement, and
+  when available the checker from T13.8). Gate: EM at k=32 must beat greedy EM by 3x, and the cost per
+  solved question must stay under 3x greedy tokens.
+
+## Tier 1 -- GPU, proven on practice (short arms first, one job at a time)
+
+- **T22.4 SFT on GSM8K-symbolic with the tool format** (Kaggle, ~1.5 h wall = ~3 quota-h of the 20 left;
+  local pre-check on 200 steps, ~10 min). Not RL: a reward-hacked 13.5M model burns GPU and teaches
+  nothing. Data: synthetic, generated locally with exact solutions so no leakage; format is the T22.2
+  grammar. Gate: +10 points EM on held-out symbolic questions over T22.1's floor. Keep `--opt rule_grad
+  --boundary 0.5 0.05 --int`, because the levers are measured and this is a fine-tune.
+- **T22.5 fast-first, think-on-demand** (the user's actual product requirement): two decoders over one
+  model -- (a) an immediate answer with no reasoning, emitted when a cheap confidence signal fires
+  (top-1 probability of the answer token, or an entropy probe from `trainer/diag.py::pred_stats`);
+  (b) the tool/CoT path only when (a) is unconfident. The deliverable is a curve: EM vs mean seconds per
+  question, swept by the threshold. Gate: at 90% of full-CoT EM, mean latency must fall by at least 40%.
+  This is measurable at ~100 tokens/s here, so it is cheap; do it before any architecture work.
+
+## Tier 2 -- the four compressions, priced by what they can move
+
+Each of these is a real multi-day build. Their ordering is decided by our own measurements, not by their
+popularity:
+
+- **T22.9 adaptive halt on the loop we already have** (`ModelCfg.depth` applies one block at several
+  depths; measured -42.5% params for +0.019 nats at reference scale, and it is the body of the combo
+  shard). A per-token halt head (PonderNet/ACT style, trained with a ponder cost) is ~1 day and is the
+  only one of the four that directly serves "3x faster on easy tokens" ON THIS HARDWARE, because our
+  decode is launch-bound (T=1 forward 9.37 ms vs T=256 9.14 ms; KV cache gave no speedup at all --
+  bench/kv_cache.py). Gate: equal EM at mean loops <= 0.6 of fixed-depth, else it is a curiosity.
+  Ordering: after T22.4/T22.5, before any KV work.
+- **T22.6 int8/int4 activation scratchpad**: only after a float loop actually helps; the quantised
+  scratchpad is a memory-footprint change on top of a path that does not exist yet here. Priced at 1 day
+  of kernel work with gates on loop-path VRAM, never on the main path (the main path is already ternary
+  and its activation channel is measured).
+- **T22.7 MLA-style latent KV**: compresses KV 4-8x. On this box that buys nothing today: we measured a
+  naive KV cache at exact 9.5e-07 fidelity and ZERO speedup, because the step is launch-overhead bound
+  (docs/GRAVEYARD.md section 6). It pays only with a serving case at batch >= 16 and traces in the
+  thousands of tokens. Gate before building: a decode benchmark showing the KV tensor is a measured
+  fraction of step time at that batch. Until then: priced, not started.
+- **T22.8 linear-recurrent working memory (Mamba/DeltaNet/GLA hybrid)**: replaces O(T) KV with a fixed
+  state. This is a new body, i.e. weeks, and every one of our compression results says the body is not
+  where the nats are at this size (capacity lives in the FFN; depth sharing is the one architecture
+  lever that paid). Gate: needs a task whose accuracy depends on 4k+ token memory, which no current
+  benchmark here does. Keep it as the long-horizon item, not the next one.
+- **T22.10 RL / GRPO**: last, by construction. It needs a verifier that cannot be gamed, a non-zero
+  floor from T22.4, and a decode loop that can afford k rollouts (our decode speed in torch is unpaved:
+  the same compiled code measured 227 then 45 tok/s; a hand-written decode loop with fixed buffers is
+  the prerequisite, and that is the fused-kernel body of work). Gate: EM gain over SFT at equal samples,
+  measured on held-out symbolic questions, two seeds.
+
+## Order of spending
+
+1. T22.1 floor + harness (CPU, 3 h). Its number decides whether anything downstream is worth a GPU-hour.
+2. T22.2 tool + T22.3 verifier (CPU, 2-3 h). Cheapest route to non-zero EM.
+3. T22.4 SFT on Kaggle (1.5 h wall) -- only if 1 and 2 show a non-zero floor.
+4. T22.5 fast-first curve (local GPU, 1 h).
+5. T22.9 halt gate (1 day build, short GPU arms).
+6. T22.6, then T22.7 behind its gate, then T22.8 (weeks), then T22.10 once decode is hand-written.
+
+Every gate above is pre-declared, every result goes to `docs/MEASURED.md` with its protocol, and a term
+that fails its gate is retired in writing in `docs/GRAVEYARD.md` rather than retried.
