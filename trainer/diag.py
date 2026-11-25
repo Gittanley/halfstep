@@ -122,16 +122,13 @@ def _tok_stats(tok_loss):
     return row
 
 
-def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None):
-    (
-        """One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None, resid=None):
+    """One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
 
     `vp` is the held-out probe, which the caller measures separately; when it did not run the key
     is still present as NaN, so a row's keys always match feature_names() and a missing
     measurement cannot look like a measured zero.
     """
-        ""
-    )
     codes, st = codes_stats(model, band=band)
     # np.array(copy=True): .numpy() on a float32 CPU tensor is a VIEW of the live weight, so holding
     # it would make every later difference exactly zero.
@@ -150,6 +147,11 @@ def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None):
         row.update(_opt_stats(model, opt))
     if tok_loss is not None:
         row.update(_tok_stats(tok_loss))
+    if resid is not None:
+        row.update(resid)
+    else:  # same rule as vp: an unmeasured channel is NaN, never a zero that looks measured
+        depth = model.cfg.depth or model.cfg.layers
+        row.update({f"{p}{i}": float("nan") for i in range(depth) for p in ("h_std", "h_spike")})
     if prev is None:
         row["flip"] = 0.0
         row["upd"] = 0.0
@@ -168,6 +170,36 @@ def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None):
         row["upd"] = float(np.sqrt(num / max(den, 1e-30)))
     row["vp"] = float(vp) if vp is not None else float("nan")
     return row, (codes, flat_now)
+
+
+def resid_stats(model, idx):
+    """Residual-stream health: per-block std of h and its spike ratio max|h|/std.
+
+    Weight and gradient telemetry cannot see an activation shrinking or a single channel spiking -- the
+    Pythia ternary collapse damped the stream 0.559x and only post-hoc `hidden_stds` showed it. Hooks on
+    the blocks cost one extra forward, which the diag step already pays.
+    """
+    got = []
+    def _keep(*args):  # hook args are (_module, _inputs, output); only the output is wanted
+        got.append(args[2].detach())
+
+    hooks = [b.register_forward_hook(_keep) for b in model.blocks]
+    was = model.training
+    model.eval()
+    try:
+        with torch.no_grad():
+            model(idx)
+    finally:
+        for h in hooks:
+            h.remove()
+        model.train(was)
+    out = {}
+    for i, o in enumerate(got):
+        f = o.float()
+        sd = float(f.std())
+        out[f"h_std{i}"] = sd
+        out[f"h_spike{i}"] = float(f.abs().max()) / sd if sd > 0 else 0.0
+    return out
 
 
 def grad_norm(model):
@@ -190,4 +222,6 @@ def feature_names(model=None):
     names += [f"{p}{g}" for g in groups for p in "gmvc"]
     names += [f"flip{i}" for i in range(n_layers)]
     names += ["t_p90", "t_top10", "t_frac2", "t_posq1", "t_posq4", "vp"]
+    depth = model.cfg.depth or model.cfg.layers
+    names += [f"{p}{i}" for i in range(depth) for p in ("h_std", "h_spike")]
     return names

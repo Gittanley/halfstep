@@ -169,6 +169,7 @@ def fit(path=OUT, ks=(50, 100, 200), lam=1.0):
             sk = [sketch_feats(r, k) for r in runs]
             feats["curve+sketch"] = [a + s[1:] for a, s in zip(feats["curve"], sk, strict=True)]
             feats["sketch"] = sk
+            feats["all"] = [c + d[1:] + s[1:] for c, d, s in zip(feats["curve"], feats["diag"], sk, strict=True)]
         for name, rows_x in feats.items():
             X = np.array(rows_x, dtype=float)
             for how, groups in (("leave-run-out", None), ("leave-arm-out", labels)):

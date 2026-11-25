@@ -3578,3 +3578,70 @@ Two consequences, both consistent with measurements already in this file:
 2. There is no cheap 100-step forecast of where a curve is going, which is the mathematical reason the
    screening protocol settled on a 200-step read (`bench/windows.py`): at 200 steps the curve is not yet
    in its asymptotic shape, and that is exactly why the delta read there is still honest.
+
+### A3: the assumption-free reference -- the model is not a good compressor (measured)
+
+`bench/score.py` gives the artifact 0.5159 BPB on its own held-out protocol (512 batches, 2,097,152
+tokens). The same bytes, with no model at all:
+
+| codec | bytes | BPB |
+|---|---:|---:|
+| zlib -9 | 2,635,371 | 0.2986 |
+| bz2 -9 | 1,818,254 | 0.2060 |
+| **lzma -9 (xz)** | **1,808,072** | **0.2049** |
+| 29.6M ternary artifact | 569,141 | 0.5159 |
+
+(prefix = the 8,825,617 bytes of `data/tinystories/TinyStories-valid-clean.txt` that the 2,097,152-token
+score covers; the whole 13,054,131-byte file gives zlib 0.2987 / bz2 0.2061 / lzma 0.2009, so the prefix
+is representative.)
+
+`xz` beats the model by **2.52x per byte** on this corpus. That is not a defect of the model: TinyStories
+is template-dense, an LZ matcher exploits exact repeats at unlimited distance and pays nothing for
+parameters, while a 512-token-window model has neither the context nor the capacity. It is, however, the
+number that keeps the BPB claim honest: 0.5159 BPB is a good number *for a model of this size on this
+budget*, not a good number *for a compressor*. Any future claim that the artifact compresses English needs
+a corpus where LZ does not already win, which is why the benchmark axis (P19.1) is the gate and why the
+same comparison on WikiText is the interesting one to run next.
+
+### M10.1 result: the sketch is capability, not signal (measured, 18-run re-collect)
+
+`python -m bench.diag_gym collect --sketch 32 --out logs/diag_gym_sketch.json` re-ran the same 18 arms
+(6 rules x 3 seeds x 700 steps, micro/wt2) with a k=32 sketch on every diag step: 26 min, 8.9 MB,
+504 sketch rows. Leave-one-out on the 700-step val, K=200:
+
+| features | leave-run-out | leave-arm-out |
+|---|---:|---:|
+| curve only | 0.0339 | 0.0361 |
+| diag only | 0.0296 | 0.0303 |
+| curve + diag | 0.0255 | 0.0285 |
+| curve + sketch | 0.0296 | 0.0311 |
+| sketch only | 0.2978 | 0.2924 |
+| **curve + diag + sketch** | **0.0228** | **0.0253** |
+
+The sketch carries real trajectory information (curve+sketch beats curve alone by 0.0050) and adds 0.0032
+(~11% relative) on top of curve+diag, and the gain survives leaving a whole ARM out, so it is not
+row-level overfitting. It still misses the gate declared before the run (LOO <= 0.0125 in the advisor's
+summarised harness), so by the falsifier-first rule it closes as **capability only**: keep the channel
+(it is 0.66 MB/run and read-only), do not spend the plumbing to move it into `bench/advisor.py` unless
+the summarised model is refit for another reason.
+
+Also measured this round, same file: `sketch_feats` gives 8 aggregates and `fit` now reports models
+`curve+sketch`, `sketch`, `all`; `bench/decay_law.py` shows the loss curve is a POWER law (`a + b*t**-p`,
+rmse/curve-sd 0.1892) not an exponential (`fit_decay` 0.3354), and that a prefix never predicts the full
+run's tau (0.0% agreement at 50/100/200 steps) -- which is why the 200-step read works and a 100-step
+forecast does not. `bench/kill_gate.py` over 25 banked arms: `keep if delta_hat < -1.5*se` loses zero true
+wins at the 0.05 gate and drops kept-but-bad arms 3 -> 0 for -9.4% spend.
+
+### Activation telemetry: the one channel that was genuinely missing (built)
+
+Reviewing an external telemetry list, 5 of its 8 channels were already built here (threshold histogram is
+exact per linear, cos(u,g) is measured, cos(m,g) is `c{i}`, GNS is `bench/gns.py`, the flip law is fitted)
+and its cost estimate was 26x optimistic (0.66 MB/run measured vs "+25 KB" claimed). The real gap was
+ACTIVATION space: everything in `trainer/diag.py` looked at weights and gradients, which is why the
+Pythia residual damping (4.13 -> 2.31) could only be found post-hoc with `hidden_stds`.
+
+`trainer/diag.py::resid_stats(model, idx)` adds `h_std{i}` and `h_spike{i}` (max|h|/std) per depth step
+from forward hooks, restoring the model's train/eval mode; `sample(..., resid=)` fills them with NaN when
+not measured, the same rule as `vp`. Cost is one extra forward, which the diag step already pays for the
+token-loss channel. Wired behind `--acts` in `bench/rule_screen.py`; **not yet measured** (needs a re-collect
+like M10.1's, ~22 min).

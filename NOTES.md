@@ -767,3 +767,7 @@ bench/rule_screen.py -- cache: 4 seed-runs 28 s -> 6 s, identical vals; --fresh 
 trainer/sketch.py -- +-1 fold sketch, k floats/tensor/step; cos error 0.044 at k=32; 22.06 ms per diag step at reference; raw per-step g would be 83 GB/run -- next: M10.1 re-collect diag_gym with --sketch (22 min GPU), gate LOO <= 0.0125
 docs/MEASURED.md: bounded telemetry section; PLAN M10 -- sketch built, payoff parked behind a gate
 bench/decay_law.py -- 138 curves: power law rmse/sd 0.1892 vs exponential 0.3354; tau from a 100-step prefix matches the full run 0% of the time -- next: ship the power form in the streaming fit, stop quoting tau as an early summary
+bench/kill_gate.py -- keep if d < -1.5*se loses 0 true wins and drops 3 bad keeps, -9.4% spend; banked sample is win-heavy -- next: put m=1.5 into the proposer's gate
+A3: lzma -9 on the model's own scored prefix = 0.2049 BPB vs model 0.5159 -- xz wins 2.52x on TinyStories; quote beside every BPB claim -- next: same comparison on WikiText text
+M10.1 CLOSED (capability only): sketch adds 0.0032 LOO on curve+diag (0.0228 vs 0.0255 run-out; arm-out 0.0253 vs 0.0285), gate was 0.0125 -- next: leave it, do not plumb into advisor
+trainer/diag.py resid_stats -> h_std{i}/h_spike{i} behind --acts; NaN when unmeasured (vp rule) -- next: one 22-min re-collect to test it, unasked

@@ -562,3 +562,27 @@ M10.2 RESULT (measured, CPU): the exponential is the wrong form. Over 138 banked
 predict the full-run tau (0% match at 50/100/200 steps, mean |log2 ratio| 3.49/2.93/1.85). So the streaming
 fit to ship is the power law, and there is no 100-step forecast -- the reason the 200-step read works is
 that the curve is not yet asymptotic there. `bench/decay_law.py`, `logs/decay_law.json`.
+
+A1 RESULT (measured, CPU): the kill gate has a frontier, not an optimum. Over 25 banked arms (19-20 of
+them true wins at 0.02-0.05) the three-window read at K=200 keeps every true win at every multiplier
+m in 0..3 of the seed standard error, while the arms kept that will NOT win fall 3 -> 0 between m=0 and
+m=1.5 at the 0.05 gate, and spend falls 22.86 -> 20.71 arm-equivalents (-9.4%). So `keep if
+delta_hat < -1.5*se` is free, and the proposer's fixed KEEP_GATE 0.02 was paying for 3 bad arms.
+Caveat: the banked sample is win-heavy, so the "lost wins" column is measured well and "kept bad" poorly.
+`bench/kill_gate.py`, `logs/kill_gate.json`, tests `tests/test_kill_gate.py`.
+
+A3 RESULT (measured, CPU): the artifact is not a good compressor. On the exact 8,825,617 bytes it scores,
+lzma -9 reaches 0.2049 BPB against the model's 0.5159 -- xz beats it by 2.52x. TinyStories is
+template-dense and LZ has unlimited context, so this is a corpus result, not a model defect; it is the
+assumption-free floor any future BPB claim must be quoted beside.
+
+M10.1 RESULT (measured, 18-run re-collect, 26 min GPU): the sketch FAILS its gate and closes as
+capability only. K=200 leave-run-out / leave-arm-out: curve+diag 0.0255/0.0285 | curve+sketch
+0.0296/0.0311 | sketch alone 0.2978/0.2924 | curve+diag+sketch 0.0228/0.0253. Real but small (+0.0032,
+~11% relative) and it survives arm-out, so it is not row-level overfitting; the pre-declared gate was
+LOO <= 0.0125. Keep the channel (0.66 MB/run, read-only), do not move it into the advisor.
+
+M10.3 (new, priced): activation telemetry. `trainer/diag.py::resid_stats` adds h_std{i}/h_spike{i} per
+depth step, wired behind `bench/rule_screen.py --acts`. One extra forward (already paid on diag steps),
+plus 2 numbers per block. Needs one 22-min re-collect to be judged by the M10.1 protocol; until then it
+is built, not measured.

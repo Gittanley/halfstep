@@ -21,6 +21,7 @@ from trainer import determinism, sketch
 from trainer.configs import LADDER
 from trainer.data import Shards
 from trainer.diag import grad_norm as diag_grad
+from trainer.diag import resid_stats as diag_resid
 from trainer.diag import sample as diag_sample
 from trainer.eval import eval_loss, heldout_batches
 from trainer.loop import TrainCfg, lr_at, train_step
@@ -47,6 +48,7 @@ def run(
     grad_b=None,
     boundary=None,
     diag_every=None,
+    acts=False,
     band=0.25,
     sketch_k=0,
 ):
@@ -78,8 +80,10 @@ def run(
         curve.append(out["loss"])
         if diag_every and step % diag_every == 0:
             # per-token loss on diag steps only: one extra forward, amortised over diag_every steps
+            idx = torch.from_numpy(x).to(device)
+            resid = diag_resid(model, idx) if acts else None
             with torch.no_grad():
-                lg = model(torch.from_numpy(x).to(device))
+                lg = model(idx)
                 tl = torch.nn.functional.cross_entropy(
                     lg.reshape(-1, lg.shape[-1]),
                     torch.from_numpy(y).to(device).reshape(-1),
@@ -98,7 +102,7 @@ def run(
                         ]
                     )
                 )
-            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl, vp=vp)
+            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl, vp=vp, resid=resid)
             row.update(step=step, loss=out["loss"], gn=diag_grad(model))
             if sketch_k:
                 book = sketch.Book(k=sketch_k)
@@ -141,6 +145,7 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
             band=0.25,
             deterministic=args.deterministic,
             sketch_k=args.sketch,
+            acts=args.acts,
         )
         if sig in cache:
             rows.append(cache[sig])
@@ -161,6 +166,7 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
             grad_b=args.grad_b,
             diag_every=args.diag_every,
             sketch_k=args.sketch,
+            acts=args.acts,
         )
         if args.cache:
             control_cache.put(cache, sig, row, args.cache)
@@ -243,6 +249,11 @@ def main():
         type=int,
         default=None,
         help="record per-tensor diagnostics every N steps into the run row (the sketch needs this)",
+    )
+    ap.add_argument(
+        "--acts",
+        action="store_true",
+        help="also record residual-stream std and spike ratio per block (one extra forward per diag step)",
     )
     ap.add_argument(
         "--sketch",

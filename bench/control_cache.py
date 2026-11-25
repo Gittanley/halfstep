@@ -41,6 +41,7 @@ KEY_FIELDS = (
     "band",
     "deterministic",
     "sketch_k",
+    "acts",
 )
 
 

@@ -22,6 +22,7 @@ BASE = {
     "band": 0.25,
     "deterministic": True,
     "sketch_k": 0,
+    "acts": False,
 }
 
 

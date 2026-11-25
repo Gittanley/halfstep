@@ -88,3 +88,22 @@ def test_advisor_diag_feats_adapts_to_the_row():
     assert diag_names(rich) == ["near", "g0", "m0", "t_p90"]
     f = diag_feats(rich, 200)
     assert f[:4] == [0.3, 1.0, 0.5, 2.0] and f[4:] == [0.0, 0.0, 0.0, 0.0]
+
+
+def test_resid_stats_reports_one_pair_per_depth_step_and_restores_mode():
+    import torch
+
+    from trainer.configs import TINY
+    from trainer.diag import resid_stats
+    from trainer.model import TinyLM
+
+    cfg = TINY.model
+    model = TinyLM(cfg)
+    model.train()
+    idx = torch.randint(0, cfg.vocab, (2, 8))
+    row = resid_stats(model, idx)
+    depth = cfg.depth or cfg.layers
+    assert len(row) == 2 * depth
+    assert all(row[f"h_std{i}"] > 0 for i in range(depth))
+    assert all(row[f"h_spike{i}"] >= 1.0 for i in range(depth))
+    assert model.training, "resid_stats must leave the model in the mode it found"

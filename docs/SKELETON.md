@@ -193,14 +193,15 @@ that needs the body.
     def close(self)  #:122  
     def __del__(self)  #:137  
 
-# trainer/diag.py (193 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
+# trainer/diag.py (227 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
   def codes_stats(model, band=0.25)  #:22  (code array per layer, aggregate + per-layer stats) for the current master weights.
   def _groups(model)  #:65  named_parameters split by block index; everything outside blocks is one 'core' group.
   def _opt_stats(model, opt)  #:78  Per group: grad norm, Adam m/v norms, cos(grad, m) -- how much signal rides in the gradient.
   def _tok_stats(tok_loss)  #:107  Distribution of the per-token loss: where the loss lives is information about what is left to learn.
-  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
-  def grad_norm(model)  #:173  
-  def feature_names(model=None)  #:181  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
+  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None, resid=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+  def resid_stats(model, idx)  #:175  Residual-stream health: per-block std of h and its spike ratio max|h|/std.
+  def grad_norm(model)  #:205  
+  def feature_names(model=None)  #:213  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
 
 # trainer/eval.py (49 lines) -- trainer/eval.py -- held-out loss over a fixed set of batches.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
@@ -705,15 +706,15 @@ that needs the body.
   def measure(model, enc, params)  #:36  
   def main(ckpt="ck2.pt")  #:79  
 
-# bench/control_cache.py (153 lines)
+# bench/control_cache.py (154 lines)
   KEY_FIELDS = ...  #:28
-  def signature(**kw)  #:47  
-  def load(path="logs/controls.json")  #:55  
-  def put(cache, sig, row, path="logs/controls.json")  #:62  
-  SAME_CONFIG = ...  #:74
-  def report(paths=("logs/rule_*.json",))  #:86  
-  def probe(steps=60, det=True, seed=0, out=None)  #:116  
-  def main(argv=None)  #:137  
+  def signature(**kw)  #:48  
+  def load(path="logs/controls.json")  #:56  
+  def put(cache, sig, row, path="logs/controls.json")  #:63  
+  SAME_CONFIG = ...  #:75
+  def report(paths=("logs/rule_*.json",))  #:87  
+  def probe(steps=60, det=True, seed=0, out=None)  #:117  
+  def main(argv=None)  #:138  
 
 # bench/controller.py (213 lines)
   BOX = ...  #:31
@@ -735,6 +736,15 @@ that needs the body.
   def loader(shards, tag="")  #:37  
   def attention_backends(model, x)  #:56  
   def main()  #:80  
+
+# bench/decay_law.py (95 lines)
+  SKIP = ...  #:18
+  POWERS = ...  #:19
+  def power_fit(ts, ys)  #:22  
+  def rows(paths=None)  #:40  
+  def law_table(rs, ks=(50, 100, 200, 400))  #:52  
+  def summary(rows_, ks=(50, 100, 200, 400))  #:75  
+  def main()  #:86  
 
 # bench/decode_speed.py (119 lines)
   @torch.no_grad() def eager_plain(model, ids, steps)  #:21  
@@ -778,19 +788,21 @@ that needs the body.
   def loo_by_run(rows)  #:111  
   def main()  #:125  
 
-# bench/diag_gym.py (184 lines)
+# bench/diag_gym.py (228 lines)
   OUT = ...  #:30
   ARMS = ...  #:31
   TAIL = ...  #:39
-  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, )  #:42  
-  def load(path=OUT)  #:81  
-  def target(r)  #:85  
-  def curve_feats(curve, k)  #:89  
-  def diag_feats(r, k)  #:96  
-  def ridge_loo(X, y, lam=1.0, groups=None)  #:109  
-  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:122  
-  def mechanism(path=OUT, k=100)  #:149  
-  def main()  #:163  
+  def collect( arms=None, seeds=3, steps=700, diag_every=25, band=0.25, rung="micro", train="data/shards_wt2", val="data/shards_wt2_valid", device=None, sketch_k=0, out=OUT, )  #:42  
+  def load(path=OUT)  #:84  
+  def target(r)  #:88  
+  def curve_feats(curve, k)  #:92  
+  def diag_feats(r, k)  #:99  
+  def _cos(a, b)  #:112  
+  def sketch_feats(r, k)  #:120  
+  def ridge_loo(X, y, lam=1.0, groups=None)  #:146  
+  def fit(path=OUT, ks=(50, 100, 200), lam=1.0)  #:159  
+  def mechanism(path=OUT, k=100)  #:191  
+  def main()  #:205  
 
 # bench/distill.py (112 lines)
   def fresh(seed, rung)  #:29  
@@ -941,6 +953,15 @@ that needs the body.
 # bench/int_train.py (91 lines)
   def batches(shard_dir, n, batch, seq, seed=0)  #:26  
   def main(argv=None)  #:36  
+
+# bench/kill_gate.py (93 lines)
+  GATES = ...  #:20
+  MS = ...  #:21
+  FULL = ...  #:22
+  def arm_groups(rs=None, k=200)  #:25  
+  def frontier(gs, gates=GATES, ms=MS, k=200)  #:38  
+  def summary(gs, rows)  #:68  
+  def main()  #:82  
 
 # bench/kv_cache.py (86 lines)
   @torch.no_grad() def greedy_plain(model, idx, steps)  #:21  
@@ -1272,14 +1293,14 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (333 lines)
-  RUNGS = ...  #:31
-  RULES = ...  #:32
-  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, band=0.25, sketch_k=0, )  #:35  
-  def steps_to(curve, target)  #:117  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:124  
-  def _summary(res, args)  #:171  
-  def main()  #:193  
+# bench/rule_screen.py (344 lines)
+  RUNGS = ...  #:32
+  RULES = ...  #:33
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, )  #:36  
+  def steps_to(curve, target)  #:121  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:128  
+  def _summary(res, args)  #:177  
+  def main()  #:199  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1577,12 +1598,12 @@ that needs the body.
   def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
   def test_every_rung_carries_its_trust_statement()  #:50  
 
-# tests/test_control_cache.py (71 lines)
+# tests/test_control_cache.py (72 lines)
   BASE = ...  #:9
-  def test_a_missing_knob_is_an_error_not_a_silent_extra_cache_hit()  #:28  
-  def test_every_knob_changes_the_key()  #:35  
-  def test_put_then_load_returns_the_row(tmp_path)  #:54  
-  def test_report_separates_the_default_config_from_lr_and_fp32_files(tmp_path, capsys)  #:64  
+  def test_a_missing_knob_is_an_error_not_a_silent_extra_cache_hit()  #:29  
+  def test_every_knob_changes_the_key()  #:36  
+  def test_put_then_load_returns_the_row(tmp_path)  #:55  
+  def test_report_separates_the_default_config_from_lr_and_fp32_files(tmp_path, capsys)  #:65  
 
 # tests/test_controller.py (45 lines)
   def _rig()  #:10  
@@ -1626,6 +1647,11 @@ that needs the body.
   @pytest.mark.skipif(torch.cuda.device_count() > 1, reason="gloo on CPU here; a real box has nccl") def test_two_ranks_share_weights_and_split_the_batch()  #:49  
   def test_relaunch_carries_the_caller_argv(monkeypatch)  #:61  
 
+# tests/test_decay_law.py (32 lines)
+  def test_power_fit_recovers_a_known_power_law()  #:7  
+  def test_power_fit_floor_never_exceeds_the_observed_minimum()  #:17  
+  def test_rows_skip_the_unpooled_corpus(tmp_path, monkeypatch)  #:24  
+
 # tests/test_dedup.py (90 lines)
   A = ...  #:6
   B = ...  #:8
@@ -1659,7 +1685,7 @@ that needs the body.
   def test_device_mlp_trains_a_fixed_batch_down()  #:85  
   def test_reported_loss_is_the_cross_entropy_of_the_logits_the_model_produced()  #:103  
 
-# tests/test_diag.py (90 lines)
+# tests/test_diag.py (109 lines)
   def _model()  #:9  
   def test_stats_are_fractions_and_positive()  #:17  
   def test_first_sample_has_no_history_then_a_step_shows_movement()  #:25  
@@ -1668,6 +1694,7 @@ that needs the body.
   def test_enriched_row_carries_optimizer_and_loss_features()  #:56  
   def test_feature_names_legacy_form_is_the_six_scalars()  #:77  
   def test_advisor_diag_feats_adapts_to_the_row()  #:81  
+  def test_resid_stats_reports_one_pair_per_depth_step_and_restores_mode()  #:93  
 
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6
@@ -1850,6 +1877,12 @@ that needs the body.
   def test_an_explicit_step_count_is_forwarded()  #:16  
   def test_the_estimate_counts_every_arm_in_one_invocation()  #:22  
   def test_doctor_runs_the_bench_lint_and_fails_on_a_finding(monkeypatch): # a stale runner is cheaper to catch here than after it burns GPU time  #:30  
+
+# tests/test_kill_gate.py (37 lines)
+  def test_a_clear_win_is_kept_at_every_gate()  #:6  
+  def test_a_noisy_arm_flips_from_kept_to_killed_as_the_gate_tightens(): # delta spread 0.02 over 3 seeds => se ~0.012; a mean of -0.01 needs m >= 0.85 to be killed  #:14  
+  def test_frontier_is_monotone_in_m()  #:23  
+  def test_arm_groups_needs_two_seeds_to_report_a_spread()  #:33  
 
 # tests/test_kv_cache.py (91 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  
