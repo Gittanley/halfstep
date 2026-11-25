@@ -21,6 +21,7 @@ from trainer import determinism, sketch
 from trainer.configs import LADDER
 from trainer.data import Shards
 from trainer.diag import grad_norm as diag_grad
+from trainer.diag import pred_stats as diag_pred
 from trainer.diag import resid_stats as diag_resid
 from trainer.diag import sample as diag_sample
 from trainer.eval import eval_loss, heldout_batches
@@ -102,7 +103,10 @@ def run(
                         ]
                     )
                 )
-            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl, vp=vp, resid=resid)
+            pred = diag_pred(lg)
+            row, prev = diag_sample(
+                model, prev, band=band, opt=opt, tok_loss=tl, vp=vp, resid=resid, pred=pred
+            )
             row.update(step=step, loss=out["loss"], gn=diag_grad(model))
             if sketch_k:
                 book = sketch.Book(k=sketch_k)

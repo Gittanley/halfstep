@@ -771,3 +771,7 @@ bench/kill_gate.py -- keep if d < -1.5*se loses 0 true wins and drops 3 bad keep
 A3: lzma -9 on the model's own scored prefix = 0.2049 BPB vs model 0.5159 -- xz wins 2.52x on TinyStories; quote beside every BPB claim -- next: same comparison on WikiText text
 M10.1 CLOSED (capability only): sketch adds 0.0032 LOO on curve+diag (0.0228 vs 0.0255 run-out; arm-out 0.0253 vs 0.0285), gate was 0.0125 -- next: leave it, do not plumb into advisor
 trainer/diag.py resid_stats -> h_std{i}/h_spike{i} behind --acts; NaN when unmeasured (vp rule) -- next: one 22-min re-collect to test it, unasked
+diag.py: v{g} stored ||exp_avg_sq||, so trust ratio computed NOWHERE -> s{g}=||sqrt(v)|| added; x_mean/x_hi/x_lo census vs the 5.07 crossover; sr = ||m||/||sqrt(v)||.
+diag.py: p_max/p_ent from the diag step's existing logits; head is near one-hot (E[p(1-p)] 3.09e-08) = why closed forms priced damage at 1e-11.
+diag.py: fb = sum(dcode)/count(dcode!=0) separates churn from commitment; tested by zeroing half of each row (codes 1 -> 0, fb = -1).
+diag.py: per-group dw_mean/dw_max/dw_spread (upd was global only) and t{g}/gtail gradient heavy tail. Gate for the shared 22-min re-collect: all LOO <= 0.0200 (now 0.0228), leave-one-arm <= 0.0225 (now 0.0253).

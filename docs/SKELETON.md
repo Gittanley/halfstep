@@ -193,15 +193,18 @@ that needs the body.
     def close(self)  #:122  
     def __del__(self)  #:137  
 
-# trainer/diag.py (227 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
+# trainer/diag.py (292 lines) -- Run diagnostics: how undecided are the ternary weights, and how fast are they moving?
   def codes_stats(model, band=0.25)  #:22  (code array per layer, aggregate + per-layer stats) for the current master weights.
   def _groups(model)  #:65  named_parameters split by block index; everything outside blocks is one 'core' group.
-  def _opt_stats(model, opt)  #:78  Per group: grad norm, Adam m/v norms, cos(grad, m) -- how much signal rides in the gradient.
-  def _tok_stats(tok_loss)  #:107  Distribution of the per-token loss: where the loss lives is information about what is left to learn.
-  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None, resid=None)  #:125  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
-  def resid_stats(model, idx)  #:175  Residual-stream health: per-block std of h and its spike ratio max|h|/std.
-  def grad_norm(model)  #:205  
-  def feature_names(model=None)  #:213  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
+  X_HI = ...  #:78
+  X_LO = ...  #:79
+  def _opt_stats(model, opt)  #:82  Per group: grad norm, Adam m/v norms, cos(grad, m) -- how much signal rides in the gradient.
+  def _tok_stats(tok_loss)  #:139  Distribution of the per-token loss: where the loss lives is information about what is left to learn.
+  def pred_stats(logits, max_rows=256)  #:157  Mean top probability and entropy (nats) of the prediction on at most max_rows tokens.
+  def sample(model, prev=None, band=0.25, opt=None, tok_loss=None, vp=None, resid=None, pred=None)  #:169  One diagnostic row. `prev` is the previous sample's (codes, weights) or None.
+  def resid_stats(model, idx)  #:236  Residual-stream health: per-block std of h and its spike ratio max|h|/std.
+  def grad_norm(model)  #:267  
+  def feature_names(model=None)  #:275  Ordered row keys, matching sample()'s output; pass a model to include per-layer/group names.
 
 # trainer/eval.py (49 lines) -- trainer/eval.py -- held-out loss over a fixed set of batches.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
@@ -1293,14 +1296,14 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (344 lines)
-  RUNGS = ...  #:32
-  RULES = ...  #:33
-  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, )  #:36  
-  def steps_to(curve, target)  #:121  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:128  
-  def _summary(res, args)  #:177  
-  def main()  #:199  
+# bench/rule_screen.py (348 lines)
+  RUNGS = ...  #:33
+  RULES = ...  #:34
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, )  #:37  
+  def steps_to(curve, target)  #:125  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:132  
+  def _summary(res, args)  #:181  
+  def main()  #:203  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -1685,7 +1688,7 @@ that needs the body.
   def test_device_mlp_trains_a_fixed_batch_down()  #:85  
   def test_reported_loss_is_the_cross_entropy_of_the_logits_the_model_produced()  #:103  
 
-# tests/test_diag.py (109 lines)
+# tests/test_diag.py (151 lines)
   def _model()  #:9  
   def test_stats_are_fractions_and_positive()  #:17  
   def test_first_sample_has_no_history_then_a_step_shows_movement()  #:25  
@@ -1695,6 +1698,9 @@ that needs the body.
   def test_feature_names_legacy_form_is_the_six_scalars()  #:77  
   def test_advisor_diag_feats_adapts_to_the_row()  #:81  
   def test_resid_stats_reports_one_pair_per_depth_step_and_restores_mode()  #:93  
+  def test_pred_stats_separate_a_one_hot_head_from_a_flat_one()  #:112  
+  def test_trust_census_is_a_fraction_and_the_heavy_tail_is_wide()  #:122  
+  def test_directed_step_shows_up_as_a_signed_flip_balance_and_per_group_dw()  #:138  
 
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6

@@ -1,7 +1,7 @@
 import torch
 
 from trainer.configs import LADDER
-from trainer.diag import codes_stats, feature_names, sample
+from trainer.diag import codes_stats, feature_names, pred_stats, sample
 from trainer.model import TinyLM
 from trainer.qat import apply_qat, code_snapshot
 
@@ -107,3 +107,45 @@ def test_resid_stats_reports_one_pair_per_depth_step_and_restores_mode():
     assert all(row[f"h_std{i}"] > 0 for i in range(depth))
     assert all(row[f"h_spike{i}"] >= 1.0 for i in range(depth))
     assert model.training, "resid_stats must leave the model in the mode it found"
+
+
+def test_pred_stats_separate_a_one_hot_head_from_a_flat_one():
+    peak = torch.zeros(4, 256)
+    peak[:, 7] = 30.0
+    flat = torch.zeros(4, 256)
+    hi, lo = pred_stats(peak), pred_stats(flat)
+    assert hi["p_max"] > 0.99 and hi["p_ent"] < 0.01
+    assert abs(lo["p_max"] - 1 / 256) < 1e-4
+    assert abs(lo["p_ent"] - float(torch.log(torch.tensor(256.0)))) < 1e-3
+
+
+def test_trust_census_is_a_fraction_and_the_heavy_tail_is_wide():
+    m = _model()
+    opt = torch.optim.AdamW([p for p in m.parameters() if p.requires_grad], lr=1e-3)
+    x = torch.randint(0, 256, (2, 16))
+    out = m(x)
+    torch.nn.functional.cross_entropy(out.reshape(-1, out.shape[-1]), x.reshape(-1)).backward()
+    opt.step()
+    row, _ = sample(m, opt=opt)
+    assert 0.0 <= row["x_hi"] <= 1.0 and 0.0 <= row["x_lo"] <= 1.0
+    assert row["x_mean"] > 0 and row["sr"] > 0
+    # a Gaussian gradient has a max about 4-5 rms wide; the tail ratio must exceed 1 and be finite
+    assert 1.0 < row["gtail"] < 100.0
+    for key in ("s0", "t0", "score", "tcore"):
+        assert key in row
+
+
+def test_directed_step_shows_up_as_a_signed_flip_balance_and_per_group_dw():
+    m = _model()
+    with torch.no_grad():  # all codes +1: every row is at its own gamma, so w/gamma is exactly 1
+        for p in m.parameters():
+            if p.requires_grad:
+                p.fill_(1.0)
+    _, prev = sample(m)
+    with torch.no_grad():  # zeroing half of each row leaves w/gamma = 2 (code stays 1) on the rest,
+        for p in m.parameters():  # so the only moves are the zeroed entries going 1 -> 0
+            if p.requires_grad and p.dim() == 2:
+                p[:, ::2] = 0.0
+    row, _ = sample(m, prev)
+    assert row["fb"] < -0.99
+    assert row["dw_mean"] > 0 and row["dw_max"] >= row["dw_mean"] >= 0.0

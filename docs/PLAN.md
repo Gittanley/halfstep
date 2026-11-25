@@ -586,3 +586,11 @@ M10.3 (new, priced): activation telemetry. `trainer/diag.py::resid_stats` adds h
 depth step, wired behind `bench/rule_screen.py --acts`. One extra forward (already paid on diag steps),
 plus 2 numbers per block. Needs one 22-min re-collect to be judged by the M10.1 protocol; until then it
 is built, not measured.
+
+### M10.4 -- the telemetry block (built, one re-collect to judge)
+
+`trainer/diag.py` now carries a trust-ratio census (`x_mean`, `x_hi` at the 5.07 crossover, `x_lo`, `sr`), prediction confidence (`p_max`, `p_ent`), per-group relative update (`dw_mean`, `dw_max`, `dw_spread`), signed flip balance (`fb`), per-group gradient heavy tail (`t{g}`, `gtail`) and `s{g} = ||sqrt(v)||` (without which the trust ratio was not computable).
+
+Cost: one 18-run re-collect with `--acts --sketch 32`, ~22 min GPU, shares the activation channel's run. Gate, declared before the run: diag_gym `all` model LOO <= 0.0200 (currently 0.0228) AND leave-one-arm-out <= 0.0225 (currently 0.0253); if it misses, the block stays capability-only and is not plumbed into `bench/advisor.py`.
+
+Deprioritised in the same review: weight kurtosis (no mechanism attached) and attention entropy (SDPA hides the weights, so it costs an 8 MB/step recompute).

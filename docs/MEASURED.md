@@ -3645,3 +3645,22 @@ from forward hooks, restoring the model's train/eval mode; `sample(..., resid=)`
 not measured, the same rule as `vp`. Cost is one extra forward, which the diag step already pays for the
 token-loss channel. Wired behind `--acts` in `bench/rule_screen.py`; **not yet measured** (needs a re-collect
 like M10.1's, ~22 min).
+
+### The telemetry block: trust census, confidence, update size, flip balance (built, not yet judged)
+
+Six aggregates added to `trainer/diag.py`, each chosen because a measured failure in this repo needed it:
+
+| key | definition | the failure that motivated it |
+|---|---|---|
+| `x_mean`, `x_hi`, `x_lo` | census of `x = |g|/sqrt(v)` per coordinate: mean, fraction above the searched rule's crossover (5.07), fraction below 0.25 | the rule is Adam plus a bounded gradient term above ~5 sigma; before this, nothing showed how much of the model sat in each regime |
+| `sr` | global trust ratio `||m||/||sqrt(v)||` | `v{g}` stored `||exp_avg_sq||`, so the ratio was not computable from a row at all; `s{g} = ||sqrt(v)||` had to be added |
+| `p_max`, `p_ent` | mean top probability and entropy (nats) of the prediction, at most 256 tokens | the head is near one-hot (`E[p(1-p)]` measured 3.09e-08), which is why second-order closed forms priced embedding damage at 1e-11 against a measured 9e-4 |
+| `dw_mean`, `dw_max`, `dw_spread` | per-group relative update `||dw||/||w||`, mean / max / spread over groups | `upd` is one global number; it cannot show a single tensor moving 10x faster than the rest |
+| `fb` | signed flip balance `sum(dcode) / count(dcode != 0)` in [-1, 1] | `flip` counts churn only; -1 means every move is toward zero, +1 every move away |
+| `t{g}`, `gtail` | per-group and worst-group gradient heavy tail `max|g| / rms(g)` | a max-norm clip reacts to this ratio, and nothing recorded it |
+
+Cost: one elementwise sqrt over the parameter tensors per diag step. `p_max/p_ent` reuse the logits the diag step already computes.
+
+Rule applied to the design: these go in as aggregates, not raw vectors. Measured on the 18-run harness, 192 raw diag features scored own-curve LOO 0.0246 against 0.0144 for 15 aggregates; a wider channel is not a better one.
+
+Status: built and unit tested (`tests/test_diag.py`, 10 tests). Not judged yet -- the activation channel and this block share one 18-run re-collect (`bench.diag_gym collect --acts --sketch 32`) and are read together with the leave-one-ARM-out protocol. Gate declared before the run: the `all` model must reach LOO <= 0.0200 (now 0.0228) and leave-one-arm-out <= 0.0225 (now 0.0253).
