@@ -5,9 +5,11 @@ and a pushed session. This stages a fake /kaggle/input (a code dir in the flatte
 shard set), substitutes the config, and calls the kernel's own main().
 
 usage: python tools/kaggle_dry.py [--steps 3]
+       python tools/kaggle_dry.py --from-cfg     (proves a hand-launched "Run All" finds cfg.json)
 """
 
 import argparse
+import json
 import pathlib
 import shutil
 import sys
@@ -16,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TMP = ROOT / "_tmp" / "kdry"
 
 
-def stage(shards: str) -> pathlib.Path:
+def stage(shards: str, cfg_path: pathlib.Path | None = None) -> pathlib.Path:
     inp = TMP / "input"
     if inp.exists():
         shutil.rmtree(inp)
@@ -27,6 +29,8 @@ def stage(shards: str) -> pathlib.Path:
     for f in (ROOT / "trainer" / "csrc").glob("*.cu"):
         (code / "csrc").mkdir(exist_ok=True)
         shutil.copy2(f, code / "csrc" / f.name)
+    if cfg_path is not None:
+        shutil.copy2(cfg_path, code / "cfg.json")
     shutil.copytree(ROOT / shards, inp / "shards")
     return inp
 
@@ -39,9 +43,19 @@ def main():
     ap.add_argument("--depth", type=int, default=0)
     ap.add_argument("--share-attn", action="store_true")
     ap.add_argument("--qat-emb4", action="store_true")
+    ap.add_argument("--from-cfg", action="store_true", help="load kaggle/kernel/cfg.json the way a hand launch does")
     args = ap.parse_args()
 
-    inp = stage(args.shards)
+    staged_cfg = None
+    if args.from_cfg:
+        # the real config, shrunk only in cost: what is under test is the loading path and the levers
+        cfg_json = json.loads((ROOT / "kaggle" / "kernel" / "cfg.json").read_text(encoding="utf-8"))
+        cfg_json.update(rung="tiny", steps=args.steps, batch=4, int=False, act_ckpt=False, gpus=1,
+                        log_every=1, save_every=0)
+        TMP.mkdir(parents=True, exist_ok=True)
+        staged_cfg = TMP / "cfg_small.json"
+        staged_cfg.write_text(json.dumps(cfg_json), encoding="utf-8")
+    inp = stage(args.shards, staged_cfg)
     (TMP / "work").mkdir(parents=True, exist_ok=True)
     src = (ROOT / "kaggle" / "kernel" / "train.py").read_text(encoding="utf-8")
     cfg = {
@@ -63,7 +77,7 @@ def main():
         "share_attn": args.share_attn,
         "qat_emb4": args.qat_emb4,
     }
-    src = src.replace("CFG = __CONFIG__", "CFG = %r" % (cfg,), 1)
+    src = src.replace("CFG = __CONFIG__", "CFG = None" if args.from_cfg else "CFG = %r" % (cfg,), 1)
     mod_path = TMP / "kernel_under_test.py"
     mod_path.write_text(src, encoding="utf-8")
 

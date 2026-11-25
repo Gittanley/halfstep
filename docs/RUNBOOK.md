@@ -169,3 +169,16 @@ push-time literal is injected, so a UI launch is enough:
 
 `export` is `none` in cfg.json on purpose: fp16 masters of a ternary-QAT model are not deployable,
 and the table has to be written by the fisher_quant path above, from the checkpoint.
+
+### Proving the hand launch before spending quota
+
+`python -u tools/kaggle_dry.py --from-cfg --steps 6` stages a fake `/kaggle/input` with
+`kaggle/kernel/cfg.json` attached as the code dataset and shrinks only the cost (tiny rung, 4-step
+batch, 1 GPU), so it exercises the exact path a "Run All" takes. Verified output: the kernel found the
+config through `find_cfg()`, trained 6 steps and wrote `ck.pt`. The argv the real launch builds is
+
+  --rung reference --shards <data> --steps 47000 --qat acts --log-every 50
+  --save-every 2000 --gpus 2 --batch 8 --int --act-ckpt --no-deterministic
+  --opt rule_grad --boundary 0.5 0.05
+
+checked by calling `train_argv(cfg, ...)` directly, so the levers cannot be silently dropped.
