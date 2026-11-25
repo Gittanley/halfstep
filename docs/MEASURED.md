@@ -3873,3 +3873,29 @@ about 0.010, so the effect is flat to slightly smaller over three times the hori
 from 100% to 69% of the sum of parts (-0.2026), the same direction as at the reference rung (78%).
 What this does not establish: the 385M-token behaviour. Local cost for that is 12 h, which is a
 sleep-window run, so the projection stays a projection.
+
+## Capability baseline: the shipped artifact on lm-eval (P19.1)
+
+`bench/lmeval_suite.py` wraps `load_compressed` in an `lm_eval.api.model.LM`, so the artifact is
+scored by the standard harness rather than by our own metric. Protocol: `--limit 200` per task,
+`batch_size=1`, CPU, `model_ref_codes.npz` (7.45 MiB, 1.5050 nats / 0.5159 BPB in domain), tokenizer
+`data/tokenizer/ts8k.model`, window `cfg.ctx = 512`. Scored by exact teacher forcing over the
+continuation; `logs/lmeval_cpu.json`.
+
+| task | metric | 29.6M TinyStories | chance |
+|---|---:|---:|---:|
+| piqa | acc | 0.545 | 0.500 |
+| arc_easy | acc | 0.185 | 0.250 |
+| winogrande | acc | 0.470 | 0.500 |
+| lambada_openai | acc | 0.175 | -- |
+| lambada_openai | perplexity | 2201 | -- |
+
+Reading: at or below chance everywhere, ARC below chance. This is the expected result for a 29.6M
+model that has read 385M tokens of a synthetic 3-year-old corpus, and it is the number any capability
+claim has to beat. It also fixes what the artifact is: a compression and throughput demonstration, not
+a task solver. The gap is not a training bug - the same artifact holds 0.5159 BPB in domain and loses
+to bz2 out of domain (6.1554 nats on wikitext-103), so the model has learned TinyStories and only
+TinyStories.
+
+Cost: 200 samples of four multiple-choice tasks is about 4 minutes on CPU, so this baseline is cheap
+enough to re-run after every artifact change.

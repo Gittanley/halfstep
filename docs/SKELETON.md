@@ -920,6 +920,14 @@ that needs the body.
   def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:201  
   def main()  #:262  
 
+# bench/fit_scales.py (131 lines)
+  TABLES = ...  #:36
+  GATE = ...  #:37
+  def scalable(model)  #:40  
+  def rows(model)  #:51  
+  def fit(model, train, steps, lr, dev, log_every=20, batch=BATCH, seq=SEQ)  #:55  
+  def main(argv=None)  #:89  
+
 # bench/fwd_shape.cu (83 lines)
   static double median_ms(...  #:20
   static void run_shape(...  #:39
@@ -1000,6 +1008,13 @@ that needs the body.
   @torch.no_grad() def greedy_cached(model, idx, steps)  #:29  
   def timed(fn, model, idx, steps, repeats=3)  #:40  
   def main(argv=None)  #:53  
+
+# bench/lmeval_suite.py (157 lines)
+  ARTIFACT = ...  #:28
+  TOKENIZER = ...  #:29
+  TASKS = ...  #:30
+  def _lm_class()  #:33  
+  def main(argv=None)  #:122  
 
 # bench/long_prose.py (81 lines)
   def repeat_stats(text)  #:23  
@@ -1812,6 +1827,11 @@ that needs the body.
   def test_shared_block_weights_are_stored_once(tmp_path)  #:217  
   def test_exporting_a_loaded_artifact_is_exact(tmp_path)  #:240  
 
+# tests/test_fit_scales.py (36 lines)
+  PROBE = ...  #:10
+  def test_the_fit_moves_scales_and_keeps_the_codes_fixed()  #:13  
+  def test_scalable_skips_the_norms()  #:32  
+
 # tests/test_gemm_dp4a.py (55 lines)
   ROOT = ...  #:8
   CU = ...  #:9
@@ -1972,6 +1992,15 @@ that needs the body.
   def test_cached_generation_reproduces_greedy_text()  #:26  
   def test_static_cache_matches_the_uncached_forward()  #:46  
   def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path()  #:63  
+
+# tests/test_lmeval_suite.py (56 lines)
+  TOKENIZER = ...  #:15
+  @pytest.fixture(scope="module") def adapter(tmp_path_factory)  #:19  
+  def test_a_continuation_scores_as_the_sum_of_its_tokens(adapter)  #:26  
+  def test_an_empty_continuation_scores_zero(adapter)  #:36  
+  def test_rolling_loglikelihood_is_negative_and_finite(adapter)  #:40  
+  def test_generate_until_returns_a_string_without_the_prompt(adapter)  #:45  
+  def _req(args)  #:50  
 
 # tests/test_loop.py (228 lines)
   CFG = ...  #:18

@@ -73,7 +73,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
   Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:788
 
-## docs/MEASURED.md (3875 lines, 227.7 KB)
+## docs/MEASURED.md (3901 lines, 229.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -232,6 +232,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The levers reach the real trainer and the Kaggle kernel  #:3829
   The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3840
   The stack does not fade with horizon at a fixed rung  #:3858
+  Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3877
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
