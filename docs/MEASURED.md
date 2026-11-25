@@ -3899,3 +3899,46 @@ TinyStories.
 
 Cost: 200 samples of four multiple-choice tasks is about 4 minutes on CPU, so this baseline is cheap
 enough to re-run after every artifact change.
+
+## T11.5: the deployed scales can be refit, and it is free (measured)
+
+Every previous post-hoc attempt moved the CODES and lost nats. This one holds all 25,165,824 ternary
+codes and every int8/4-bit table row fixed and moves only the 54,272 numbers that are one scale per
+row: 45,568 block gammas plus 8,192 embedding rows plus 512 position rows. `W = s[:, None] * base` is
+linear in `s`, so `dL/ds_r = sum_j (dL/dW_rj) * base_rj` is one dot product per row and no second
+optimiser state is needed (`bench/fit_scales.py`).
+
+The scale is written back by `patch_npz`, which copies the shipped file and rewrites only the
+`|gamma` / `|scale` arrays in place (a table's row scale is split across `emb.weight|scale` and
+`emb.weight.hi|scale` by `meta_emb_hi`). The file therefore keeps its layout, dtypes and compression:
+7,813,473 bytes against 7,812,863, +0.008% from zlib's own byte shuffle, no new parameters.
+
+Fitting runs on `data/shards_full` (train) and is scored on `data/shards_valid`, 512 batches.
+
+| arm | nats | BPB | top-1 | greedy distinct-3 | 3-gram KL vs human |
+|---|---:|---:|---:|---:|---:|
+| shipped `model_ref_codes.npz` | 1.5050 | 0.5159 | 60.93% | 0.980 | 2.767 |
+| scales refit, 200 steps, unclamped | 1.4942 | 0.5122 | - | 0.901 | 2.903 |
+| scales refit, 200 steps, clamp +-5% | 1.4928 | 0.5117 | - | 0.900 | 2.946 |
+| **scales refit, 1500 steps, clamp +-5%** | **1.4893** | **0.5105** | **61.28%** | 0.865 | 2.946 |
+| control: scales jittered +-1.2%, no training | 1.5065 | 0.5164 | - | 0.924 | 2.705 |
+
+Reading, in order of what is trustworthy:
+
+1. The gain is real and it is free: -0.0158 nats and +0.35 points of held-out top-1 at identical
+   bytes. The clamp matters - unclamped, |scale| drifts to 1.31 and the gain is smaller (-0.0109),
+   because a handful of rows inflate confidence instead of rebalancing. The curve is flat past ~600
+   steps (-0.0152), so 600 steps buys 96% of it in 40% of the time.
+2. Greedy decoding gets loopier: distinct-3 0.980 -> 0.865, worst 5-gram repeat 1.0 -> 1.8, 3-gram
+   KL against human text 2.767 -> 2.946, and held-out top-1 rises.
+3. That degradation signal is NOT specific to the fit. A random +-1.2% jitter of the same scales, which
+   cannot improve the model (it scores 0.0015 nats WORSE), moves greedy distinct-3 to 0.924 and its
+   KL to 2.705. Greedy decoding is chaotic at this size, so a single greedy number is not evidence.
+   Under top-k 50 / T 0.9 both arms are neutral: distinct-3 0.9734 vs 0.9690, KL 1.814 vs 1.829.
+4. Verdict: the refit is a genuine calibration gain (proper scoring rule on held out data, top-1 up)
+   with a greedy-mode cost that the control shows is mostly chaos. It is kept as
+   `model_ref_scales_d0.05_1500.npz` and is the same size as the shipped file; whether greedy loopiness
+   matters is a deployment question, so the shipped name is unchanged until that is answered.
+
+The metric rule that this measurement added: a decoder-quality metric must be shown to react to a
+perturbation that cannot improve the model before its reaction to a fitted one is believed.

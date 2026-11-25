@@ -920,13 +920,15 @@ that needs the body.
   def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:201  
   def main()  #:262  
 
-# bench/fit_scales.py (131 lines)
+# bench/fit_scales.py (202 lines)
   TABLES = ...  #:36
   GATE = ...  #:37
   def scalable(model)  #:40  
   def rows(model)  #:51  
-  def fit(model, train, steps, lr, dev, log_every=20, batch=BATCH, seq=SEQ)  #:55  
-  def main(argv=None)  #:89  
+  def jitter(model, amp, seed=0)  #:55  
+  def patch_npz(src, dst, scales_by_name)  #:69  
+  def fit(model, train, steps, lr, dev, log_every=20, batch=BATCH, seq=SEQ, max_drift=0.0)  #:103  
+  def main(argv=None)  #:146  
 
 # bench/fwd_shape.cu (83 lines)
   static double median_ms(...  #:20
@@ -1833,10 +1835,12 @@ that needs the body.
   def test_shared_block_weights_are_stored_once(tmp_path)  #:217  
   def test_exporting_a_loaded_artifact_is_exact(tmp_path)  #:240  
 
-# tests/test_fit_scales.py (36 lines)
+# tests/test_fit_scales.py (90 lines)
   PROBE = ...  #:10
   def test_the_fit_moves_scales_and_keeps_the_codes_fixed()  #:13  
   def test_scalable_skips_the_norms()  #:32  
+  def test_patching_with_unity_scales_reproduces_the_shipped_numbers(tmp_path)  #:39  
+  def test_a_table_scale_is_split_across_the_two_precision_tables(tmp_path)  #:67  
 
 # tests/test_gemm_dp4a.py (47 lines)
   ROOT = ...  #:9

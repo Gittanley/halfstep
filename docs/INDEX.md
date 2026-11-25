@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (792 lines, 97.0 KB)
+## NOTES.md (803 lines, 97.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -72,8 +72,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
   Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:788
+  T11.5 post-hoc scale refit (measured 2026-11-25)  #:794
 
-## docs/MEASURED.md (3901 lines, 229.2 KB)
+## docs/MEASURED.md (3944 lines, 232.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -233,6 +234,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3840
   The stack does not fade with horizon at a fixed rung  #:3858
   Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3877
+  T11.5: the deployed scales can be refit, and it is free (measured)  #:3903
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -263,7 +265,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (646 lines, 49.4 KB)
+## docs/PLAN.md (651 lines, 49.9 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -274,65 +276,65 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T0.4 Flip-rate bit allocation vs Fisher (P21.3)  #:68
   T0.5 Derive before you run (standing)  #:74
   T1 -- under 20 min of GPU  #:81
-  T1.1 Fit the deployed scales (T11.5, the cheap half)  #:83
-  T1.2 Ternary vs fp16 gradient noise scale (P21.7)  #:89
-  T1.3 147M probe (T13.7a)  #:95
-  T1.4 One-step curvature check on the current artifact  #:100
-  T2 -- 30-90 min of GPU  #:107
-  T2.1 GQA at the reference rung (t12.6-gqa), 49 min  #:109
-  T2.2 Variance term F1 (T8.1), 53.5 min  #:113
-  T2.3 Memorisation A/B (T8.5), 61 min  #:118
-  T2.4 Vocabulary 4096 (T10.3), 1 h build + 1 arm  #:122
-  T2.5 RoPE, one arm (T10.4)  #:136
-  T2.6 Depth-sharing placement (P21.6), 30 min  #:140
-  T2.7 Doc-length filtering, ~1 h  #:144
-  T3 -- 2-3 h of GPU or quota, when it changes what ships  #:150
-  T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact  #:154
-  T3.2 Embedding trained at 4 bits (T10.1) -- 3.1 h  #:162
-  T3.3 `aug` at TinyStories reference (P19.2) -- 3.1 h  #:169
-  T3.4 SwiGLU reference confirmation -- 3.25 h  #:176
-  T3.5 Alpha-transfer F3 (T8.3), 105 min per seed  #:181
-  T4 -- 6 h+ local, or weeks of quota, needs a written gate first  #:187
-  T4.1 Fused CUDA transformer step, decode included  #:189
-  T4.2 Ternary QAT of a real fp16 checkpoint  #:195
-  T4.3 Long native context  #:200
-  T4.4 The dense 147M endpoint (T13.7)  #:204
-  T4.5 Pipelined tensor-core int8 GEMM (T13.6)  #:209
-  T5 -- speculative, blocked, or low value. Do not start these.  #:215
-  Interactions, kept explicit  #:232
-  Standing gates (copy verbatim into any new arm)  #:249
-  Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:258
-  Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:294
-  A. Settled here, with the measurement that settles it  #:299
-  B. Derivable, needs work, and the work is priced  #:315
-  C. Speculative: may not exist, do not promise  #:328
-  Part IV -- the KV and efficiency axis (wish 3)  #:343
-  What is already measured  #:345
-  Items  #:360
-  The efficiency ledger: every axis, its number, and its bound  #:375
-  Part V -- added on review: new items, placed by tier  #:399
-  Tier 0 (no GPU)  #:407
-  Tier 1 (under 20 min of GPU)  #:416
-  Tier 2 (30-90 min of GPU)  #:425
-  Tier 4 (price first, do not start)  #:433
-  Why these and not more  #:439
-  Part VI -- methodology: making the harness cheaper and more trustworthy  #:446
-  The three-window read, adopted  #:452
-  Seeds: two is enough, three only near the gate  #:476
-  New methodology items  #:494
-  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:507
-  What the harness still cannot do  #:533
-  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:542
-  M10.4 -- the telemetry block (built, one re-collect to judge)  #:600
-  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:608
-  A2 RESULT -- calibration passes only on the summary features (measured)  #:612
-  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:616
-  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:620
-  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:624
-  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:628
-  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:638
+  T1.1 Fit the deployed scales (T11.5) -- DONE, PASSES  #:83
+  T1.2 Ternary vs fp16 gradient noise scale (P21.7)  #:94
+  T1.3 147M probe (T13.7a)  #:100
+  T1.4 One-step curvature check on the current artifact  #:105
+  T2 -- 30-90 min of GPU  #:112
+  T2.1 GQA at the reference rung (t12.6-gqa), 49 min  #:114
+  T2.2 Variance term F1 (T8.1), 53.5 min  #:118
+  T2.3 Memorisation A/B (T8.5), 61 min  #:123
+  T2.4 Vocabulary 4096 (T10.3), 1 h build + 1 arm  #:127
+  T2.5 RoPE, one arm (T10.4)  #:141
+  T2.6 Depth-sharing placement (P21.6), 30 min  #:145
+  T2.7 Doc-length filtering, ~1 h  #:149
+  T3 -- 2-3 h of GPU or quota, when it changes what ships  #:155
+  T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact  #:159
+  T3.2 Embedding trained at 4 bits (T10.1) -- 3.1 h  #:167
+  T3.3 `aug` at TinyStories reference (P19.2) -- 3.1 h  #:174
+  T3.4 SwiGLU reference confirmation -- 3.25 h  #:181
+  T3.5 Alpha-transfer F3 (T8.3), 105 min per seed  #:186
+  T4 -- 6 h+ local, or weeks of quota, needs a written gate first  #:192
+  T4.1 Fused CUDA transformer step, decode included  #:194
+  T4.2 Ternary QAT of a real fp16 checkpoint  #:200
+  T4.3 Long native context  #:205
+  T4.4 The dense 147M endpoint (T13.7)  #:209
+  T4.5 Pipelined tensor-core int8 GEMM (T13.6)  #:214
+  T5 -- speculative, blocked, or low value. Do not start these.  #:220
+  Interactions, kept explicit  #:237
+  Standing gates (copy verbatim into any new arm)  #:254
+  Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:263
+  Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:299
+  A. Settled here, with the measurement that settles it  #:304
+  B. Derivable, needs work, and the work is priced  #:320
+  C. Speculative: may not exist, do not promise  #:333
+  Part IV -- the KV and efficiency axis (wish 3)  #:348
+  What is already measured  #:350
+  Items  #:365
+  The efficiency ledger: every axis, its number, and its bound  #:380
+  Part V -- added on review: new items, placed by tier  #:404
+  Tier 0 (no GPU)  #:412
+  Tier 1 (under 20 min of GPU)  #:421
+  Tier 2 (30-90 min of GPU)  #:430
+  Tier 4 (price first, do not start)  #:438
+  Why these and not more  #:444
+  Part VI -- methodology: making the harness cheaper and more trustworthy  #:451
+  The three-window read, adopted  #:457
+  Seeds: two is enough, three only near the gate  #:481
+  New methodology items  #:499
+  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:512
+  What the harness still cannot do  #:538
+  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:547
+  M10.4 -- the telemetry block (built, one re-collect to judge)  #:605
+  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:613
+  A2 RESULT -- calibration passes only on the summary features (measured)  #:617
+  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:621
+  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:625
+  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:629
+  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:633
+  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:643
 
-## docs/GRAVEYARD.md (153 lines, 15.0 KB)
+## docs/GRAVEYARD.md (154 lines, 15.1 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
   1. Arithmetic and kernels  #:10
   2. Compression, quantisation, artifact bytes  #:28

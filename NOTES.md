@@ -790,3 +790,14 @@ Reference-rung arm on wt2, int path, 1335 steps = 978 s per seed-run, against th
 tools/jobs.py assumed -> every registered local estimate is 2x low (fixed cost per run ~45 s is
 on top for the micro arms). Kaggle: 3.1 h wall and 6.2 quota-h per push, 25.5 quota-h left.
 Local registered queue ~12 h corrected; build-only backlog ~2-4 days CPU; artifact levers = 3 pushes.
+
+## T11.5 post-hoc scale refit (measured 2026-11-25)
+bench/fit_scales.py: codes fixed, 54,272 row scales fitted on data/shards_full, scored on data/shards_valid.
+200 steps -0.0109 | 200 clamped +-5% -0.0123 | 600 clamped -0.0152 | 1500 clamped -0.0158 (1.4893 nats,
+0.5105 BPB, top-1 61.28%) at IDENTICAL bytes: patch_npz rewrites only the |gamma / |scale arrays
+(7,813,473 vs 7,812,863). Greedy distinct-3 0.980 -> 0.865, but a +-1.2% random jitter that scores
+WORSE (1.5065) also drops it to 0.924, and top-k sampling is neutral for both -> greedy is chaos, not
+evidence. Kept as model_ref_scales_d0.05_1500.npz; shipped name untouched until asked.
+Metric rule added: a decoder-quality metric must react to a perturbation that cannot improve the model
+before its reaction to a fitted one is believed.
+

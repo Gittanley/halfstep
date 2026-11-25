@@ -80,11 +80,16 @@ killed on CPU in under an hour. Cost: minutes. Every time.
 
 ## T1 -- under 20 min of GPU
 
-### T1.1 Fit the deployed scales (T11.5, the cheap half)
-Build the script (1 h CPU): hold codes fixed, fit the 45,568 block gammas and the 8,192 embedding row
-steps with 200 Adam steps on `data/shards_full`, score valid only. Then 15 min of GPU.
-Gate: paired delta `<= -0.0010` nats on the 512-batch protocol. Expected slack is `<= 0.005` nats total,
-so this is the last cheap artifact win that exists.
+### T1.1 Fit the deployed scales (T11.5) -- DONE, PASSES
+`bench/fit_scales.py` holds every code fixed and fits 54,272 row scales (45,568 block gammas + 8,192
+embedding + 512 position) on `data/shards_full`, scored on `data/shards_valid` at 512 batches.
+Measured: 200 steps -0.0109 nats, 200 steps clamped +-5% -0.0123, 600 steps +-5% -0.0152, **1500 steps
++-5% -0.0158 nats and 0.5105 BPB against 0.5159, top-1 60.93% -> 61.28%, at identical bytes**
+(`patch_npz` rewrites only the scale arrays: +610 bytes of zlib shuffle). Gate was -0.0010. Greedy
+coherence drops (distinct-3 0.980 -> 0.865) but a random +-1.2% jitter that scores 0.0015 nats WORSE
+drops it to 0.924 too, and under top-k sampling both arms are neutral, so the greedy number is chaos.
+Kept as `model_ref_scales_d0.05_1500.npz`; the shipped name is unchanged until the deployment answer
+is given. Section in `docs/MEASURED.md`.
 
 ### T1.2 Ternary vs fp16 gradient noise scale (P21.7)
 20 min: run `bench/gns.py` on the int path and the fp32 path at the same rung. Answers whether the

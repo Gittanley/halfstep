@@ -147,7 +147,8 @@ Kept deliberately short: these are the only re-tries the graveyard justifies.
    never been measured on TinyStories at reference scale with a control.
 4. **Benchmark axis (P19.1), ~1 day, no GPU training.** Every capability statement in this repo
    is unmeasured by any public benchmark; the harness must reproduce 1.5050 nats first.
-5. **Ternary QAT of a real checkpoint, ~4 h here.** The only route left after the OBS bound; the
-   post-hoc direction is permanently closed.
+5. **Ternary QAT of a real checkpoint, ~4 h here.** The only route left after the OBS bound; post-hoc
+   *codes* are closed, post-hoc *row scales* are not - refitting them is measured at -0.0158 nats for
+   zero bytes (PLAN T1.1, `bench/fit_scales.py`).
 6. **Vocab 4096 (T10.3), ~1 h build + 1 arm.** The only untested tokenizer direction.
 7. **RoPE, one arm.** Only if a longer context is wanted; it buys context, not quality.
