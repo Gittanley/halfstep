@@ -3550,3 +3550,31 @@ Status: mechanism built, wired behind `bench/rule_screen.py --sketch K` (and `--
 flag needs), tested by `tests/test_sketch.py` (4 tests). Payoff untested: whether sketch features improve
 the trajectory model's leave-one-out error below the current 0.0144 (`bench/advisor.py::diag_summary`)
 needs the 18 `diag_gym` arms re-collected with sketches, ~22 min GPU.
+
+### The curve law is a power law, not an exponential (M10.2, measured, CPU only)
+
+`python -m bench.decay_law` over the 138 banked 700-step curves (`logs/rule_*.json`, `rule_ts_small`
+excluded):
+
+| form | rmse / curve sd |
+|---|---|
+| `L(t) = Linf + (L0-Linf)*exp(-t/tau)` (`trainer/sketch.py::fit_decay`) | 0.3354 |
+| `L(t) = a + b*t**-p` (`bench/decay_law.py::power_fit`) | **0.1892** |
+
+And the same tau estimated from a prefix of the run does not match the full-run tau:
+
+| prefix | tau matches full run | mean abs log2(tau_prefix / tau_full) |
+|---|---|---|
+| 50 steps | 0.0% | 3.492 |
+| 100 steps | 0.0% | 2.928 |
+| 200 steps | 0.0% | 1.850 |
+| 400 steps | 0.7% | 0.911 |
+
+Two consequences, both consistent with measurements already in this file:
+
+1. The streaming fit to ship is the power law, not the exponential. A run can keep `(a, b, p)` from a
+   d x d normal-equation accumulate (`trainer/sketch.py::Normal`) where it currently keeps 700 floats --
+   and the form it fits is twice as accurate.
+2. There is no cheap 100-step forecast of where a curve is going, which is the mathematical reason the
+   screening protocol settled on a 200-step read (`bench/windows.py`): at 200 steps the curve is not yet
+   in its asymptotic shape, and that is exactly why the delta read there is still honest.

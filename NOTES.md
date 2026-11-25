@@ -766,3 +766,4 @@ bench/control_cache.py -- determinism shifts the level (+0.0115 at 200 steps mic
 bench/rule_screen.py -- cache: 4 seed-runs 28 s -> 6 s, identical vals; --fresh / --cache "" / --no-deterministic.
 trainer/sketch.py -- +-1 fold sketch, k floats/tensor/step; cos error 0.044 at k=32; 22.06 ms per diag step at reference; raw per-step g would be 83 GB/run -- next: M10.1 re-collect diag_gym with --sketch (22 min GPU), gate LOO <= 0.0125
 docs/MEASURED.md: bounded telemetry section; PLAN M10 -- sketch built, payoff parked behind a gate
+bench/decay_law.py -- 138 curves: power law rmse/sd 0.1892 vs exponential 0.3354; tau from a 100-step prefix matches the full run 0% of the time -- next: ship the power form in the streaming fit, stop quoting tau as an early summary

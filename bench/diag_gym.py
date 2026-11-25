@@ -49,6 +49,8 @@ def collect(
     train="data/shards_wt2",
     val="data/shards_wt2_valid",
     device=None,
+    sketch_k=0,
+    out=OUT,
 ):
     import torch  # noqa: PLC0415
 
@@ -70,11 +72,12 @@ def collect(
                 boundary=spec.get("boundary"),
                 diag_every=diag_every,
                 band=band,
+                sketch_k=sketch_k,
             )
             res["label"] = label
             runs.append(res)
             print(f"  {label:14s} seed {seed} val {res['val']:.4f} {res['sec']:.0f}s", flush=True)
-    pathlib.Path(OUT).write_text(json.dumps({"rung": rung, "runs": runs}), encoding="utf-8")
+    pathlib.Path(out).write_text(json.dumps({"rung": rung, "runs": runs}), encoding="utf-8")
     return runs
 
 
@@ -106,6 +109,40 @@ def diag_feats(r, k):
     return [1.0, *f]
 
 
+def _cos(a, b):
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    na = float(np.linalg.norm(a))
+    nb = float(np.linalg.norm(b))
+    return float(a @ b) / (na * nb) if na and nb else 0.0
+
+
+def sketch_feats(r, k):
+    """Aggregate cross-step geometry from the stored sketches: how fast the gradient direction turns.
+
+    Eight numbers, not 18 tensors x 2 vectors, because the gymnasium already measured that raw diagnostic
+    width overfits (own-curve LOO 0.0246 raw vs 0.0144 summarised).
+    """
+    rows = [d for d in r["diag"] if d["step"] < k and "sketch" in d]
+    if len(rows) < 3:
+        return [0.0] * 8
+    last, prev, older = rows[-1]["sketch"], rows[-2]["sketch"], rows[-3]["sketch"]
+    names = [n for n in last if n in prev and n in older]
+    c1 = [_cos(last[n]["sg"], prev[n]["sg"]) for n in names]
+    c2 = [_cos(last[n]["sg"], older[n]["sg"]) for n in names]
+    ratio = [last[n]["norm"] / prev[n]["norm"] for n in names if prev[n]["norm"] > 0]
+    return [
+        1.0,
+        float(np.mean(c1)),
+        float(np.min(c1)),
+        float(np.max(c1)),
+        float(np.std(c1)),
+        float(np.mean(ratio)),
+        float(np.std(ratio)),
+        float(np.mean(c2)),
+    ]
+
+
 def ridge_loo(X, y, lam=1.0, groups=None):
     X = np.asarray(X, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -128,6 +165,10 @@ def fit(path=OUT, ks=(50, 100, 200), lam=1.0):
     for k in ks:
         feats = {"curve": [curve_feats(r["curve"], k) for r in runs], "diag": [diag_feats(r, k) for r in runs]}
         feats["both"] = [a + b[1:] for a, b in zip(feats["curve"], feats["diag"], strict=True)]
+        if any("sketch" in d for r in runs for d in r["diag"]):
+            sk = [sketch_feats(r, k) for r in runs]
+            feats["curve+sketch"] = [a + s[1:] for a, s in zip(feats["curve"], sk, strict=True)]
+            feats["sketch"] = sk
         for name, rows_x in feats.items():
             X = np.array(rows_x, dtype=float)
             for how, groups in (("leave-run-out", None), ("leave-arm-out", labels)):
@@ -171,9 +212,11 @@ def main():
     ap.add_argument("--rung", default="micro")
     ap.add_argument("--path", default=OUT)
     ap.add_argument("--k", type=int, default=100)
+    ap.add_argument("--sketch", type=int, default=0, help="k floats per tensor per diag step (0 disables)")
+    ap.add_argument("--out", default=OUT)
     a = ap.parse_args()
     if a.cmd == "collect":
-        collect(a.arms, a.seeds, a.steps, a.diag_every, a.band, a.rung)
+        collect(a.arms, a.seeds, a.steps, a.diag_every, a.band, a.rung, sketch_k=a.sketch, out=a.out)
     elif a.cmd == "fit":
         fit(a.path)
     else:

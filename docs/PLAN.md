@@ -556,3 +556,9 @@ CANDIDATE feature source, not a result.
   decay `L(t) = Linf + (L0-Linf)exp(-t/tau)` from three numbers per step instead of storing the curve.
   Gate on the already-banked curves: tau recovered within 1.2x of the full-series fit, on >= 20 runs,
   which is free (CPU over `logs/*.json`).
+
+M10.2 RESULT (measured, CPU): the exponential is the wrong form. Over 138 banked curves the power law
+`a + b*t**-p` fits at 0.1892 of curve sd against the exponential's 0.3354, and tau from a prefix does not
+predict the full-run tau (0% match at 50/100/200 steps, mean |log2 ratio| 3.49/2.93/1.85). So the streaming
+fit to ship is the power law, and there is no 100-step forecast -- the reason the 200-step read works is
+that the curve is not yet asymptotic there. `bench/decay_law.py`, `logs/decay_law.json`.
