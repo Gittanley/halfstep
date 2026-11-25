@@ -76,7 +76,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Round 2026-11-25 pm (measured)  #:804
   The arithmetic arm (measured 2026-11-25)  #:814
 
-## docs/MEASURED.md (4067 lines, 239.8 KB)
+## docs/MEASURED.md (4087 lines, 241.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -242,6 +242,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:3980
   GSM8K floor of the shipped artifact (T22.1, measured)  #:3996
   The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4017
+  The fp32 control at the same size: ternary is not why the arithmetic fails  #:4069
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

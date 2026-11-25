@@ -4065,3 +4065,23 @@ more steps on these families.
 The shipped 29.6M TinyStories artifact, for contrast, on the GSM8K test set with 8 samples at temp 0.8:
 em 0.031, coverage 0.031, 160 tokens/question, 14.18 s/question p50 -- 2 of 64 questions, which is the
 level of chance number coincidence, not arithmetic.
+
+### The fp32 control at the same size: ternary is not why the arithmetic fails
+
+The 5,313,024-parameter arm was rerun with `--no-qat`, fp32 weights, no integer path, same data, same 2400
+steps, same optimizer levers (`--opt rule_grad`). Everything else identical.
+
+| arm | val | train | plain EM | tool EM | own EXPR = gold |
+|---|---:|---:|---:|---:|---:|
+| ternary QAT + int | 0.3651 | 28,776 tok/s / 342 s / 878 MiB | 0.010 | **0.990** | 80/80 |
+| fp32, no QAT | **0.3481** | 47,377 tok/s / 208 s / 901 MiB | 0.000 | 0.920 | 80/80 |
+
+Both arms emit an expression that evaluates to the gold number on all 80 decomposed questions and both get
+their own `ANSWER:` wrong on all 80. So the missing digit arithmetic is a property of a 5.3M model on a
+one-pass synthetic corpus, not of the ternary quantisation: the control reproduces the failure exactly.
+
+Ternary's measured cost in this arm is **+0.0170 nats** (0.3651 vs 0.3481) and **-39% training throughput**
+(28,776 against 47,377 tok/s), and it bought **+0.070 tool EM** (0.990 vs 0.920, 100 held-out questions,
+binomial s.e. 0.01). The nats gap agrees in sign with the 29.6M-rung measurement (+0.0096 for ternary
+against fp32 acts) and is the same order. Reading: ternary costs a little validation loss, trains slower
+because of the quantiser passes, and does not damage a rigid output grammar.
