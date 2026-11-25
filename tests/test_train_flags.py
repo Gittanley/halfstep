@@ -1,0 +1,50 @@
+"""The two measured levers (the searched gradient rule and the ternary code boundary) reach the real
+trainer, so a run whose log says `rule_grad` really used it. Cheap: no GPU, no corpus."""
+
+import pathlib
+
+import pytest
+import torch
+
+from trainer.loop import TrainCfg, make_optimizer
+from trainer.steopt import RuleAdamW
+from trainer.train import _opt_name, _parser
+
+
+def _parse(argv):
+    return _parser().parse_args(["--shards", "x", *argv])
+
+
+def test_the_searched_rule_is_an_accepted_optimizer_name():
+    assert _opt_name("rule_grad") == "rule_grad"
+    assert _parse(["--opt", "rule_grad"]).opt == "rule_grad"
+    with pytest.raises(SystemExit):
+        _parse(["--opt", "bogus"])
+
+
+def test_boundary_reaches_the_qat_wrapper():
+    a = _parse(["--boundary", "0.5", "0.05", "--thresh", "0.4"])
+    assert a.boundary == [0.5, 0.05]
+    assert a.thresh == 0.4
+    assert tuple(a.boundary) == (0.5, 0.05)
+    assert _parse([]).boundary is None
+
+
+def test_make_optimizer_builds_the_rule_optimizer():
+    m = torch.nn.Linear(4, 4)
+    cfg = TrainCfg(opt="rule_grad", lr=1e-3)
+    assert isinstance(make_optimizer(m, cfg), RuleAdamW)
+
+
+def test_the_kernel_forwards_the_levers():
+    """The kernel carries `CFG = __CONFIG__` as a placeholder, so exec a substituted copy."""
+    src = pathlib.Path("kaggle/kernel/train.py").read_text(encoding="utf-8")
+    src = src.replace("CFG = __CONFIG__", "CFG = {}", 1)
+    ns = {"__name__": "kernel_under_test"}
+    exec(compile(src, "kaggle/kernel/train.py", "exec"), ns)
+    cfg = {"rung": "reference", "steps": 10, "qat": "acts", "opt": "rule_grad",
+           "boundary": [0.5, 0.05], "thresh": 0.5, "log_every": 1, "save_every": 0}
+    argv = ns["train_argv"](cfg, pathlib.Path("s"), None)
+    assert argv[argv.index("--opt") + 1] == "rule_grad"
+    assert argv[argv.index("--boundary") + 1:argv.index("--boundary") + 3] == ["0.5", "0.05"]
+    assert argv[argv.index("--thresh") + 1] == "0.5"

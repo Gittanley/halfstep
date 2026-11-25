@@ -148,6 +148,13 @@ def train_argv(cfg, shards, valid):  # noqa: PLR0912
         argv += ["--qat-emb4"]
     if cfg.get("deterministic", True) is False:
         argv += ["--no-deterministic"]
+    if cfg.get("opt"):
+        argv += ["--opt", str(cfg["opt"])]
+    if cfg.get("boundary"):
+        a, s = cfg["boundary"]
+        argv += ["--boundary", str(a), str(s)]
+    if cfg.get("thresh"):
+        argv += ["--thresh", str(cfg["thresh"])]
     if cfg.get("until"):
         argv += ["--until", str(cfg["until"])]
     if cfg.get("resume"):

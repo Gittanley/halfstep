@@ -532,21 +532,22 @@ that needs the body.
     def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:81  
     @torch.no_grad() def step(self, closure=None)  #:102  
 
-# trainer/train.py (344 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (361 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:112  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1)  #:137  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:148  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:159  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _parser()  #:165  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:208
-  def _ddp_worker(rank, world, argv)  #:211  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:219  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:235  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:262  
-  def main(argv=None)  #:270  
+  def _build_model(args, rung, dev)  #:120  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1)  #:145  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:156  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:167  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _opt_name(name)  #:173  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
+  def _parser()  #:180  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:223
+  def _ddp_worker(rank, world, argv)  #:226  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:234  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:250  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:277  
+  def main(argv=None)  #:285  
 
 # bench/__init__.py (0 lines)
 
@@ -2206,6 +2207,13 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
+# tests/test_train_flags.py (50 lines)
+  def _parse(argv)  #:14  
+  def test_the_searched_rule_is_an_accepted_optimizer_name()  #:18  
+  def test_boundary_reaches_the_qat_wrapper()  #:25  
+  def test_make_optimizer_builds_the_rule_optimizer()  #:33  
+  def test_the_kernel_forwards_the_levers()  #:39  
+
 # tests/test_trajectory.py (37 lines)
   RS = ...  #:3
   def test_features_are_finite_and_windowed()  #:6  
@@ -2234,7 +2242,7 @@ that needs the body.
   def commits(limit=200)  #:16  
   def main()  #:32  
 
-# tools/jobs.py (820 lines)
+# tools/jobs.py (874 lines)
   LOG_DIR = ...  #:34
   RUNLOG = ...  #:35
   PAIRED = ...  #:37
@@ -2246,22 +2254,22 @@ that needs the body.
     def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:65  
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:95  
   def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:103  
-  def _cuda() -> bool  #:577  
-  def _cuda_name() -> str  #:583  
-  def _lock_state() -> str  #:589  
-  def _size(path: pathlib.Path) -> int  #:600  
-  def _mem() -> tuple[int, int]  #:606  
-  def _stamp() -> str  #:612  
-  def _parse(text: str) -> dict[str, Any]  #:616  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:626  
-  def cmd_list() -> int  #:638  
-  def cmd_doctor() -> int  #:646  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:680  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:749  
-  def cmd_next() -> int  #:782  
-  def main(argv: list[str] | None = None) -> int  #:797  
+  def _cuda() -> bool  #:631  
+  def _cuda_name() -> str  #:637  
+  def _lock_state() -> str  #:643  
+  def _size(path: pathlib.Path) -> int  #:654  
+  def _mem() -> tuple[int, int]  #:660  
+  def _stamp() -> str  #:666  
+  def _parse(text: str) -> dict[str, Any]  #:670  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:680  
+  def cmd_list() -> int  #:692  
+  def cmd_doctor() -> int  #:700  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int  #:734  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:803  
+  def cmd_next() -> int  #:836  
+  def main(argv: list[str] | None = None) -> int  #:851  
 
-# tools/kaggle_drive.py (243 lines)
+# tools/kaggle_drive.py (256 lines)
   ROOT = ...  #:23
   KAG = ...  #:24
   CODE_FILES = ...  #:25
@@ -2273,11 +2281,11 @@ that needs the body.
   def _bump(path, msg)  #:73  
   def upload(args)  #:91  
   def push(args)  #:122  
-  def push_probe(_args)  #:158  
-  def status(_args)  #:171  
-  def status_probe(_args)  #:176  
-  def fetch(args)  #:181  
-  def main()  #:190  
+  def push_probe(_args)  #:161  
+  def status(_args)  #:174  
+  def status_probe(_args)  #:179  
+  def fetch(args)  #:184  
+  def main()  #:193  
 
 # tools/kaggle_dry.py (79 lines)
   ROOT = ...  #:15

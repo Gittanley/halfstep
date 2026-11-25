@@ -104,9 +104,17 @@ def _add_model_flags(ap):
     ap.add_argument(
         "--opt",
         default="",
-        choices=["", "adamw", "adamw_fused", "lion", "sgd", "opt8"],
-        help="optimizer; opt8 is the 8-bit-moment screening arm (trainer/opt8.py)",
+        type=_opt_name,
+        help="optimizer: adamw | adamw_fused | lion | sgd | opt8 | rule_<name> (trainer/steopt.py)",
     )
+    ap.add_argument(
+        "--boundary",
+        nargs=2,
+        type=float,
+        metavar=("A", "S"),
+        help="ternary boundary surrogate: amplitude and width (trainer/qat.py); needs --qat, ternary only",
+    )
+    ap.add_argument("--thresh", type=float, default=0.5, help="ternary dead zone in units of gamma")
 
 
 def _build_model(args, rung, dev):
@@ -160,6 +168,13 @@ def _compile(model, on):
     """Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
     module, so a compiled run saves exactly the state_dict an uncompiled one would."""
     return torch.compile(model, mode="reduce-overhead") if on else model
+
+
+def _opt_name(name):
+    """Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py."""
+    if name in ("", "adamw", "adamw_fused", "lion", "sgd", "opt8") or name.startswith("rule_"):
+        return name
+    raise argparse.ArgumentTypeError("unknown optimizer %r" % (name,))
 
 
 def _parser():
@@ -285,8 +300,10 @@ def main(argv=None):
     model = _build_model(args, rung, dev)
     if args.qat != "none":
         n = apply_qat(model, None if args.qat == "weights" else "token",
-                      embed=args.qat_emb4, emb_bits=4 if args.qat_emb4 else None)
-        print("qat: %s (%d modules)%s" % (args.qat, n, ", embedding at 4 bits" if args.qat_emb4 else ""))
+                      embed=args.qat_emb4, emb_bits=4 if args.qat_emb4 else None,
+                      boundary=tuple(args.boundary) if args.boundary else None, thresh=args.thresh)
+        extra = ", boundary a=%g s=%g" % tuple(args.boundary) if args.boundary else ""
+        print("qat: %s (%d modules)%s%s" % (args.qat, n, ", embedding at 4 bits" if args.qat_emb4 else "", extra))
     shards = Shards(args.shards)
     source = ShardSource(shards, seed=rung.train.seed)
     if world > 1:

@@ -548,6 +548,60 @@ JOBS: dict[str, Job] = {
         next_fail="keep the mix30 mask and the 7.45 MiB file; record the null in the Tier 10 ledger",
         dry_steps=200,
     ),
+    "kaggle-retrain-levers": Job(
+        name="kaggle-retrain-levers",
+        what=(
+            "the one run that changes what ships: reference rung, one epoch (47,000 steps at global "
+            "batch 16 = 385M tokens), with both measured levers on - the searched gradient rule and "
+            "the ternary code boundary at a=0.5 s=0.05. 2x T4, about 3.1 h wall / 6.2 of the 30 W GPU-h. "
+            "A CLI push starts the kernel, so launch it yourself from the Kaggle UI or accept the queue."
+        ),
+        stages=[
+            ["python", "-u", "-m", "tools.kaggle_drive", "upload", "--code-only"],
+            [
+                "python",
+                "-u",
+                "-m",
+                "tools.kaggle_drive",
+                "push",
+                "--rung",
+                "reference",
+                "--int",
+                "--gpus",
+                "2",
+                "--batch",
+                "8",
+                "--act-ckpt",
+                "--qat",
+                "acts",
+                "--opt",
+                "rule_grad",
+                "--boundary",
+                "0.5",
+                "0.05",
+                "--steps",
+                "47000",
+            ],
+        ],
+        tokens_per_seed=385.25e6,
+        rate=120000.0,
+        gpu=False,
+        remote=True,
+        gate=(
+            "the fetched checkpoint scored on the 512-batch protocol must beat the shipped 1.5050 by "
+            "more than the 0.0053 se; the training log's own val is not the score"
+        ),
+        next_pass=(
+            "python -m bench.fisher_quant --ckpt <fetched ckpt> --write model_ref_codes.npz "
+            "--write-top 0.30 --rank fisher --batches 512  (mixed table + mask in one command), then "
+            "python -u -m bench.score model_ref_codes.npz --batches 512 and ship if it beats 1.5050"
+        ),
+        next_fail=(
+            "the levers attenuate below the gate at full horizon: record the attenuation, keep the "
+            "shipped artifact, and quote the measured screen gain as a 5-12M-token result only"
+        ),
+        dry_steps=200,
+    ),
     "verify": Job(
         name="verify",
         what="the whole check: ruff plus the fast test subset",

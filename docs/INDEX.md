@@ -72,7 +72,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
 
-## docs/MEASURED.md (3809 lines, 223.9 KB)
+## docs/MEASURED.md (3875 lines, 227.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -227,6 +227,10 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)  #:3767
   The rule and the code boundary are separately additive, and together they are the largest micro win banked  #:3784
   The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung  #:3788
+  The boundary width is a wikitext-2 result; on TinyStories the width does not matter  #:3811
+  The levers reach the real trainer and the Kaggle kernel  #:3829
+  The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3840
+  The stack does not fade with horizon at a fixed rung  #:3858
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -337,7 +341,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   7. Meta: supervisors, symbolic search, tooling  #:115
   8. Second angles worth an actual run (ranked, with cost)  #:132
 
-## docs/PAPER.md (377 lines, 18.4 KB)
+## docs/PAPER.md (382 lines, 19.1 KB)
   Distilling a ternary training rule  #:1
   Abstract  #:11
   1. Scope and what this is not  #:49
@@ -347,15 +351,15 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   3.2 The fit  #:100
   3.3 The law as an optimiser, with controls  #:116
   3.4 The boundary surrogate  #:144
-  3.5 Composition  #:199
-  3.6 The same four arms at the reference rung  #:213
-  3.6 Overhead, and what removes it  #:242
-  4. Second result: log-domain Adam on sparse gradients  #:267
-  5. Third result: depth sharing is asymmetric  #:291
-  6. What we did not establish, and why it matters  #:313
-  7. Related work  #:342
-  8. Reproduction  #:352
-  9. Artifact  #:367
+  3.5 Composition  #:204
+  3.6 The same four arms at the reference rung  #:218
+  3.6 Overhead, and what removes it  #:247
+  4. Second result: log-domain Adam on sparse gradients  #:272
+  5. Third result: depth sharing is asymmetric  #:296
+  6. What we did not establish, and why it matters  #:318
+  7. Related work  #:347
+  8. Reproduction  #:357
+  9. Artifact  #:372
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

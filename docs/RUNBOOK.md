@@ -95,14 +95,26 @@ One record in `JOBS` in `tools/jobs.py`:
 What a week, a month and two months of that quota actually buys is estimated in
 `docs/KAGGLE_PLAN.md` (params, tokens, VRAM wall, data mix for the general-purpose model).
 
-The two ship jobs are 20 h here and about 3.1 h on Kaggle's two T4s, so prefer Kaggle for anything
-over 3 h. `kaggle-ship-combo` and `kaggle-ship-emb4` upload the code dataset and push the kernel:
+The ship jobs are 20 h here and about 3.1 h on Kaggle's two T4s, so prefer Kaggle for anything
+over 3 h. `kaggle-ship-combo` and `kaggle-ship-emb4` upload the code dataset and push the kernel.
+`kaggle-retrain-levers` is the one that changes what ships: one epoch of the reference rung with the
+searched gradient rule and a tight ternary code boundary (`--opt rule_grad --boundary 0.5 0.05`),
+6.2 GPU-hours of the 30. A CLI push is queued rather than started, so its stage command is meant to
+be copied into a kernel launched by hand.
 
 ```
 python -m tools.jobs run kaggle-ship-combo --yes     # upload code, push the kernel, print the slug
 python -m tools.kaggle_drive status                  # queued | running | complete
 python -m tools.kaggle_drive logs                     # the kernel's own output, tail it
 python -m tools.kaggle_drive fetch                    # exports into kaggle/out/
+```
+
+Out-of-domain, so a TinyStories artifact cannot look good by memorising its own corpus. The 1.3 MB
+wikitext-103 test split is sharded with the shipped tokenizer into `data/shards_wt103`
+(448,547 tokens, 0.3476 tokens/byte), and `bench.score` reads the tokens-per-byte from its manifest:
+
+```
+python -u -m bench.score model_ref_codes.npz --shards data/shards_wt103 --batches 80
 ```
 
 Then score what you fetched, never the training loss:

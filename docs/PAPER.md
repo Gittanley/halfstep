@@ -196,6 +196,11 @@ So the amplitude is not monotone once the width is narrow: at s=0.05 an amplitud
 +0.17 nats worse than 0.5, while at s=0.25 it was only +0.028. s=0.02 is 0.020 behind 0.05,
 inside noise. The shipped pair (a=0.5, s=0.05) sits at the corner of the measured surface.
 
+The **width optimum is corpus-dependent**; the bonus is not. At the small rung on TinyStories
+(3000 steps, 2 paired seeds) s=0.05 gives -0.1118 (se 0.0030) and s=0.25 gives -0.1123
+(se 0.0030): a tie, where WikiText-2 separates the two by a factor of five. s=0.05 is never
+worse on the two corpora measured, so it is the safe setting rather than a tuned one.
+
 ### 3.5 Composition
 
 One invocation, four arms, same seeds, one control:

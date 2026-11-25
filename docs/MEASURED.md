@@ -3807,3 +3807,69 @@ Refreshed on the grown 700-step set (84 pairs, `bench/trajectory.py`): paired-de
 0.05 gate at K=200 rather than comfortably inside it, and a decision narrower than one gate width needs
 K=400. Curves of a different length are no longer pooled with these: features are windows, and 400 steps
 of a 3000-step run is the fast phase, not most of the run.
+
+### The boundary width is a wikitext-2 result; on TinyStories the width does not matter
+
+The small-rung TinyStories confirmation (13.0M params, 3000 steps, 2 seeds) was rerun with the tight
+width because the wikitext-2 read said width 0.05 beats 0.25 by a factor of five:
+
+| arm | val (mean of 2) | paired vs adam | se | steps-to-target |
+|---|---:|---:|---:|---:|
+| adam | 2.2191 | 0 | -- | 2554 |
+| grad | 2.1719 | -0.0472 | 0.0067 | 2324 |
+| adam + boundary (a 0.5, s 0.05) | 2.1330 | -0.0861 | 0.0071 | 2043 |
+| grad + boundary (a 0.5, s 0.05) | **2.1073** | **-0.1118** | 0.0030 | **1860** |
+
+Against width 0.25 on the same corpus and horizon (-0.1123, se 0.0030) the tight width is a tie. So on
+TinyStories the width is flat between 0.05 and 0.25, while on wikitext-2 it is not: the same lever, a
+corpus-dependent optimum. What travels is the stack (-0.11 to -0.19 nats at three rungs and two
+corpora) and the direction, not the width. Steps to the control's final loss fall 27% here and 32% on
+wikitext-2.
+
+### The levers reach the real trainer and the Kaggle kernel
+
+`trainer/train.py` already routed `--opt rule_<name>` through `make_optimizer`; what was missing was
+acceptance (`--opt` had a closed `choices` list), a boundary flag, and the kernel forwarding. Now:
+`--opt rule_grad --boundary 0.5 0.05 --thresh 0.5` reach `apply_qat(..., boundary=, thresh=)`, and
+`tools/kaggle_drive.py push` carries `--opt/--boundary/--thresh` into the kernel's CFG. Verified by a
+20-step TINY run (loss 9.0227 -> 7.2288, log line `boundary a=0.5 s=0.05`) and by executing the
+kernel's own `train_argv` with a substituted CFG:
+`--rung reference --shards s --steps 10 --qat acts --opt rule_grad --boundary 0.5 0.05 --thresh 0.5`.
+`tests/test_train_flags.py` pins all four facts (no GPU needed).
+
+### The artifact is a domain compressor, not a general one (out-of-domain, T13.13)
+
+The 1.3 MB wikitext-103 test split, sharded with the shipped 8,192 tokenizer into
+`data/shards_wt103` (448,547 tokens, 0.3476 tokens/byte), scored on 100 batches = 409,600 tokens:
+
+| model | nats | BPB |
+|---|---:|---:|
+| shipped `model_ref_codes.npz` | 6.1554 +-0.0109 | **3.0865** |
+
+Generic compressors on the whole file for the same unit: zlib9 2.7513, bz2 2.1986, lzma 2.2702 BPB.
+So **out of domain the model is worse than bz2 and worse than zlib**; in domain (TinyStories valid)
+it is 0.5159 BPB against lzma's 1.6389, i.e. 3.2x better. The 29.6M ternary artifact is a domain
+compressor: it learned TinyStories' grammar and its 8,192-token vocabulary, and wikitext-103 markup
+and encyclopedic phrasing sit outside both. Two consequences, recorded so neither is re-argued:
+every BPB claim in this repo is a TinyStories claim unless the shard directory says otherwise, and a
+general-purpose model needs a general corpus and a wider vocabulary rather than a bigger squeeze of
+this one.
+
+### The stack does not fade with horizon at a fixed rung
+
+The shipped artifact is trained on 385M tokens, and every screen above used 2.9-16M, so the open
+question was whether the gain is a short-run effect. Micro rung, wikitext-2, 2100 steps (three epochs,
+2 paired seeds, the same arms):
+
+| arm | val (mean of 2) | paired vs adam | se | steps-to-target |
+|---|---:|---:|---:|---:|
+| adam | 4.8783 | 0 | -- | 1887 |
+| grad | 4.7931 | -0.0851 | 0.0091 | 1586 |
+| adam + boundary | 4.7608 | -0.1175 | 0.0155 | 1450 |
+| grad + boundary | **4.7388** | **-0.1394** | 0.0083 | **1363 (-28%)** |
+
+At 700 steps the same stack measured -0.1535; at 2100 it is -0.1394, a 0.014 difference whose se is
+about 0.010, so the effect is flat to slightly smaller over three times the horizon. Additivity drops
+from 100% to 69% of the sum of parts (-0.2026), the same direction as at the reference rung (78%).
+What this does not establish: the 385M-token behaviour. Local cost for that is 12 h, which is a
+sleep-window run, so the projection stays a projection.
