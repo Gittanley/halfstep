@@ -343,7 +343,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   7. Meta: supervisors, symbolic search, tooling  #:118
   8. Second angles worth an actual run (ranked, with cost)  #:138
 
-## docs/PAPER.md (392 lines, 19.8 KB)
+## docs/PAPER.md (407 lines, 20.5 KB)
   Distilling a ternary training rule  #:1
   Abstract  #:11
   1. Scope and what this is not  #:49

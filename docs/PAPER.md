@@ -386,6 +386,21 @@ Out of domain, `model_ref_codes.npz` on wikitext-103 test (100 batches, 409,600 
 tokens/byte): 6.1554 +-0.0109 nats, 3.0865 +-0.0055 BPB. Same text, generic compressors: bz2
 2.1986, lzma 2.2702, zlib9 2.7513 BPB. See Section 6.
 
+Capability, standard harness (`bench/lmeval_suite.py`, `lm_eval` 0.4.13, 200 samples per task):
+
+| task | metric | this artifact | chance |
+|---|---:|---:|---:|
+| piqa | acc | 0.545 | 0.500 |
+| arc_easy | acc | 0.185 | 0.250 |
+| winogrande | acc | 0.470 | 0.500 |
+| lambada_openai | acc | 0.175 | -- |
+| lambada_openai | perplexity | 2201 | -- |
+
+At or below chance everywhere. A 29.6M model that read 385M tokens of a synthetic 3-year-old corpus
+is a compression and throughput demonstration, not a task solver; the out-of-domain number above says
+the same thing from the other side. Any capability claim about a larger model in this recipe has to be
+measured against this row, not inferred from nats.
+
 Ternary block weights, int8 activations, int8/4-bit embedding tables; 25,165,824 ternary
 parameters at 0.20 bytes/param against an entropy floor of 0.1981. The file is 4.2% of
 the fp32 size and scores 1.5050 nats where the bare fp32 masters score 7.05: the codes

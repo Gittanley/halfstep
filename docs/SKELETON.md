@@ -1614,6 +1614,12 @@ that needs the body.
 
 # tests/__init__.py (0 lines)
 
+# tests/_gpu.py (27 lines)
+  BUSY = ...  #:5
+  def utilization()  #:8  
+  def busy()  #:18  
+  def skip_if_busy()  #:23  
+
 # tests/_nvcc.py (84 lines)
   ROOT = ...  #:15
   BUILD = ...  #:16
@@ -1832,35 +1838,35 @@ that needs the body.
   def test_the_fit_moves_scales_and_keeps_the_codes_fixed()  #:13  
   def test_scalable_skips_the_norms()  #:32  
 
-# tests/test_gemm_dp4a.py (55 lines)
-  ROOT = ...  #:8
-  CU = ...  #:9
-  @pytest.fixture(scope="module") def output()  #:13  
-  def test_ternary_gemm_is_bit_exact_against_the_cpu_reference(output)  #:19  
-  def test_scaled_epilogue_is_exact_not_merely_close(output)  #:26  
-  def test_boundary_shape_is_covered(output)  #:30  
-  def test_throughput_is_reported_with_a_median_of_five(output)  #:36  
-  def test_no_register_spill_is_announced_at_build_time()  #:52  
+# tests/test_gemm_dp4a.py (47 lines)
+  ROOT = ...  #:9
+  CU = ...  #:10
+  @pytest.fixture(scope="module") def output()  #:14  
+  def test_ternary_gemm_is_bit_exact_against_the_cpu_reference(output)  #:20  
+  def test_scaled_epilogue_is_exact_not_merely_close(output)  #:27  
+  def test_boundary_shape_is_covered(output)  #:31  
+  def test_throughput_is_reported_with_a_median_of_five(output)  #:37  
+  def test_no_register_spill_is_announced_at_build_time()  #:44  
 
-# tests/test_gemm_dw.py (46 lines)
-  ROOT = ...  #:8
-  CU = ...  #:9
-  @pytest.fixture(scope="module") def output()  #:13  
-  def test_weight_gradient_is_bit_exact_against_the_cpu_reference(output)  #:19  
-  def test_scaled_epilogue_is_exact(output)  #:26  
-  def test_reduction_tail_is_covered(output)  #:30  
-  def test_integer_dw_runs_near_the_forward_rate(output)  #:36  
-  def test_no_register_spill()  #:44  
-
-# tests/test_gemm_dx.py (48 lines)
-  ROOT = ...  #:8
-  CU = ...  #:9
-  @pytest.fixture(scope="module") def output()  #:13  
-  def test_activation_gradient_is_bit_exact(output)  #:19  
-  def test_tail_shape_with_odd_k(output)  #:26  
-  def test_dx_runs_near_the_forward_rate(output)  #:31  
-  def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:37  
+# tests/test_gemm_dw.py (48 lines)
+  ROOT = ...  #:9
+  CU = ...  #:10
+  @pytest.fixture(scope="module") def output()  #:14  
+  def test_weight_gradient_is_bit_exact_against_the_cpu_reference(output)  #:20  
+  def test_scaled_epilogue_is_exact(output)  #:27  
+  def test_reduction_tail_is_covered(output)  #:31  
+  def test_integer_dw_runs_near_the_forward_rate(output)  #:37  
   def test_no_register_spill()  #:46  
+
+# tests/test_gemm_dx.py (50 lines)
+  ROOT = ...  #:9
+  CU = ...  #:10
+  @pytest.fixture(scope="module") def output()  #:14  
+  def test_activation_gradient_is_bit_exact(output)  #:20  
+  def test_tail_shape_with_odd_k(output)  #:27  
+  def test_dx_runs_near_the_forward_rate(output)  #:32  
+  def test_gamma_folding_error_is_small_in_l2_not_per_element(output)  #:39  
+  def test_no_register_spill()  #:48  
 
 # tests/test_gns.py (33 lines)
   def _norms(a, b, tr_sigma, g2)  #:12  
@@ -1868,10 +1874,10 @@ that needs the body.
   def test_the_estimate_scales_with_the_noise_it_is_given()  #:25  
   def test_a_bigger_batch_must_be_bigger()  #:31  
 
-# tests/test_gpulock.py (49 lines)
-  def _release()  #:11  
-  def test_second_hold_is_refused_and_released_on_close()  #:16  
-  def test_two_trainer_processes_cannot_share_the_gpu()  #:27  
+# tests/test_gpulock.py (52 lines)
+  def _release()  #:12  
+  def test_second_hold_is_refused_and_released_on_close()  #:17  
+  def test_two_trainer_processes_cannot_share_the_gpu()  #:29  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14
@@ -1892,15 +1898,15 @@ that needs the body.
   def test_fisher_carries_the_per_token_factor()  #:26  
   def test_predict_is_half_the_weighted_square()  #:33  
 
-# tests/test_hybrid.py (99 lines)
-  SAMPLE = ...  #:11
-  def _sample(replay="OK")  #:37  
-  def test_parse_reads_every_measured_line()  #:41  
-  def test_parse_refuses_a_run_whose_integer_stream_did_not_replay()  #:49  
-  def test_the_two_pipes_are_counted_in_different_units()  #:55  
-  def test_wall_time_overlap_alone_cannot_adopt_co_residency()  #:66  
-  def test_co_residency_is_adopted_only_when_it_also_raises_throughput()  #:76  
-  @pytest.mark.skipif(not EXE.exists(), reason="hybrid_sched.exe not built") def test_live_run_reproduces_the_recorded_pipe_ceilings()  #:86  
+# tests/test_hybrid.py (101 lines)
+  SAMPLE = ...  #:12
+  def _sample(replay="OK")  #:38  
+  def test_parse_reads_every_measured_line()  #:42  
+  def test_parse_refuses_a_run_whose_integer_stream_did_not_replay()  #:50  
+  def test_the_two_pipes_are_counted_in_different_units()  #:56  
+  def test_wall_time_overlap_alone_cannot_adopt_co_residency()  #:67  
+  def test_co_residency_is_adopted_only_when_it_also_raises_throughput()  #:77  
+  @pytest.mark.skipif(not EXE.exists(), reason="hybrid_sched.exe not built") def test_live_run_reproduces_the_recorded_pipe_ceilings()  #:87  
 
 # tests/test_intdev.py (73 lines)
   def make(N=N, K=K, M=M, seed=0)  #:17  
