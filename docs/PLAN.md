@@ -128,15 +128,16 @@ overlap with training text beat a 1-pass model beyond the binomial standard erro
 The only untested tokenizer direction: it hands back ~4M embedding params at some token cost. Gate:
 bytes `-1 MiB` and nats `<= +0.01`, otherwise 8192 stands.
 
-BUILT, protocol pre-declared before the arm runs. `data/tokenizer/wt2_4k.model` (BPE, 4096,
-byte_fallback, 0.2990 tokens/byte on the wt2 tail) and shards `data/shards_wt2_v4k`
-(3,234,216 tokens, 0.29567 tokens/byte) against 8192's 2,727,674 / 0.24936. `trainer/configs.py::
-with_vocab` plus `bench/rule_screen.py --vocab 4096` give the arm a 4096 head; without it the model
-carries 4,096 dead embedding rows and the comparison is void. Metric is **BPB at equal steps**
-(`nats * tokens_per_byte / ln2`), because at a fixed step budget the coarser tokenizer reads about
-19% more text: that is the deployment, so it must be the comparison. Nats alone across vocabularies
-is not comparable. Decision needs the artifact as well: reference rung minus 2,097,152 embedding
-params, and the tied table halves, which is the -1 MiB in the gate.
+DONE, FAILS. `data/tokenizer/wt2_4k.model` (BPE, 4096, byte_fallback) and shards
+`data/shards_wt2_v4k` (3,234,216 tokens, 0.29567 tokens/byte) against 8192's 2,727,674 / 0.24936.
+`trainer/configs.py::with_vocab` plus `bench/rule_screen.py --vocab 4096` gave the arm a real 4096 head
+(without it the model carries 4,096 dead rows and the comparison is void). Arm: micro/wt2_v4k, 700
+steps, 3 seeds -> val 4.9320. Metric is BPB at equal steps (`nats * tokens_per_byte / ln2`), since at a
+fixed step budget the smaller vocabulary fragments the same text into more tokens and so reads LESS
+text per step (3.38 bytes/token against 4.01): **2.1038 BPB against 8192's 1.9435**, i.e. 0.16 BPB
+worse, and the whole prize was ~1 MiB of tied embedding, worth about 0.008 nats on the byte ladder.
+CLOSED. An equal-bytes run would need 19% more steps and would have to win more than 0.008 nats to
+matter, which the equal-step gap makes implausible.
 
 ### T2.5 RoPE, one arm (T10.4)
 Buys context, not quality. Gate: `<= +0.02` nats at 512, and the 1024-window prose distinct-5 must

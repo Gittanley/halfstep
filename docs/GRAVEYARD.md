@@ -62,7 +62,7 @@ reference 0.05, TinyStories reference 0.01. A result inside those numbers is a n
 | Depth sharing (loop4) | MEASURED GOOD: reference +0.0191 nats, -42.5% params, -11% time. Not dead, listed for contrast | Retrain with combo (T10.2) |
 | Post-hoc block merging | base 1.4914 -> best merged 7.5228 (stride/rowmax); all rules lose 6+ nats | none: depth sharing must be trained in |
 | KV cache for decode speed | correct (9.5e-07) and 0 speedup: T=1 9.37 ms vs T=256 9.14 ms (launch-bound) | Keep for batching and future KV quantisation only |
-| GQA as a speed lever | n_kv=2 saves 12.5% params and 75 MiB, costs 1.5% time | A parameter lever; the 3-seed reference arm (t12.6-gqa) is unrun |
+| GQA as a speed lever | n_kv=2 saves 12.5% params and 75 MiB, costs 1.5% time | A parameter lever, measured free-to-better on two corpora (-0.1503 wt2 reference, -0.0114 TinyStories small); adopt it |
 | RoPE | never run | It is the only route past the 512-token wall; a bytes-for-context trade, not quality |
 | Vocab 16k | -0.6% tokens for -26% throughput on TinyStories | Vocabulary 4096 is the untested direction (T10.3) |
 | Byte-level tokenizer | never screened | hands back ~4M params at ~1.3x sequence length |
@@ -102,6 +102,7 @@ reference 0.05, TinyStories reference 0.01. A result inside those numbers is a n
 | Exact dedup as a quality lever | 15.11% removed; valid leakage 30.02% fixed by rebuilding valid | done once; no remaining lever |
 | Repetition penalty in a loss law | 2 passes -0.2964, 3 passes 2.0128, 24M fresh ties 12M twice: pure compute law | retired; all projections are single-pass |
 | 16k vocab | -0.6% tokens, -26% throughput | 4096 |
+| 4096 vocab | 2.1038 BPB against 8192's 1.9435 at equal steps (`data/shards_wt2_v4k`, micro, 3 seeds); the prize was ~0.008 nats of bytes | An equal-bytes run needs +19% steps and must win >0.008 nats to matter |
 | Doc-boundary masking | never run | needs a shard rebuild; ~1 h |
 
 ## 6. Decoding, generation, long context

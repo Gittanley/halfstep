@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (803 lines, 97.8 KB)
+## NOTES.md (813 lines, 98.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -73,8 +73,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
   Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:788
   T11.5 post-hoc scale refit (measured 2026-11-25)  #:794
+  Round 2026-11-25 pm (measured)  #:804
 
-## docs/MEASURED.md (3944 lines, 232.2 KB)
+## docs/MEASURED.md (3995 lines, 235.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -235,6 +236,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The stack does not fade with horizon at a fixed rung  #:3858
   Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3877
   T11.5: the deployed scales can be refit, and it is free (measured)  #:3903
+  Tokenizer vocabulary 4096 at equal steps (T2.4, measured)  #:3946
+  T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong  #:3966
+  GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:3980
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -265,7 +269,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (651 lines, 49.9 KB)
+## docs/PLAN.md (652 lines, 50.0 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -285,65 +289,65 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T2.2 Variance term F1 (T8.1), 53.5 min  #:118
   T2.3 Memorisation A/B (T8.5), 61 min  #:123
   T2.4 Vocabulary 4096 (T10.3), 1 h build + 1 arm  #:127
-  T2.5 RoPE, one arm (T10.4)  #:141
-  T2.6 Depth-sharing placement (P21.6), 30 min  #:145
-  T2.7 Doc-length filtering, ~1 h  #:149
-  T3 -- 2-3 h of GPU or quota, when it changes what ships  #:155
-  T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact  #:159
-  T3.2 Embedding trained at 4 bits (T10.1) -- 3.1 h  #:167
-  T3.3 `aug` at TinyStories reference (P19.2) -- 3.1 h  #:174
-  T3.4 SwiGLU reference confirmation -- 3.25 h  #:181
-  T3.5 Alpha-transfer F3 (T8.3), 105 min per seed  #:186
-  T4 -- 6 h+ local, or weeks of quota, needs a written gate first  #:192
-  T4.1 Fused CUDA transformer step, decode included  #:194
-  T4.2 Ternary QAT of a real fp16 checkpoint  #:200
-  T4.3 Long native context  #:205
-  T4.4 The dense 147M endpoint (T13.7)  #:209
-  T4.5 Pipelined tensor-core int8 GEMM (T13.6)  #:214
-  T5 -- speculative, blocked, or low value. Do not start these.  #:220
-  Interactions, kept explicit  #:237
-  Standing gates (copy verbatim into any new arm)  #:254
-  Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:263
-  Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:299
-  A. Settled here, with the measurement that settles it  #:304
-  B. Derivable, needs work, and the work is priced  #:320
-  C. Speculative: may not exist, do not promise  #:333
-  Part IV -- the KV and efficiency axis (wish 3)  #:348
-  What is already measured  #:350
-  Items  #:365
-  The efficiency ledger: every axis, its number, and its bound  #:380
-  Part V -- added on review: new items, placed by tier  #:404
-  Tier 0 (no GPU)  #:412
-  Tier 1 (under 20 min of GPU)  #:421
-  Tier 2 (30-90 min of GPU)  #:430
-  Tier 4 (price first, do not start)  #:438
-  Why these and not more  #:444
-  Part VI -- methodology: making the harness cheaper and more trustworthy  #:451
-  The three-window read, adopted  #:457
-  Seeds: two is enough, three only near the gate  #:481
-  New methodology items  #:499
-  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:512
-  What the harness still cannot do  #:538
-  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:547
-  M10.4 -- the telemetry block (built, one re-collect to judge)  #:605
-  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:613
-  A2 RESULT -- calibration passes only on the summary features (measured)  #:617
-  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:621
-  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:625
-  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:629
-  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:633
-  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:643
+  T2.5 RoPE, one arm (T10.4)  #:142
+  T2.6 Depth-sharing placement (P21.6), 30 min  #:146
+  T2.7 Doc-length filtering, ~1 h  #:150
+  T3 -- 2-3 h of GPU or quota, when it changes what ships  #:156
+  T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact  #:160
+  T3.2 Embedding trained at 4 bits (T10.1) -- 3.1 h  #:168
+  T3.3 `aug` at TinyStories reference (P19.2) -- 3.1 h  #:175
+  T3.4 SwiGLU reference confirmation -- 3.25 h  #:182
+  T3.5 Alpha-transfer F3 (T8.3), 105 min per seed  #:187
+  T4 -- 6 h+ local, or weeks of quota, needs a written gate first  #:193
+  T4.1 Fused CUDA transformer step, decode included  #:195
+  T4.2 Ternary QAT of a real fp16 checkpoint  #:201
+  T4.3 Long native context  #:206
+  T4.4 The dense 147M endpoint (T13.7)  #:210
+  T4.5 Pipelined tensor-core int8 GEMM (T13.6)  #:215
+  T5 -- speculative, blocked, or low value. Do not start these.  #:221
+  Interactions, kept explicit  #:238
+  Standing gates (copy verbatim into any new arm)  #:255
+  Part II -- the NN axis (wish 1: small networks that supercharge every axis)  #:264
+  Part III -- the math axis (wish 2: settled, needs work, may not exist)  #:300
+  A. Settled here, with the measurement that settles it  #:305
+  B. Derivable, needs work, and the work is priced  #:321
+  C. Speculative: may not exist, do not promise  #:334
+  Part IV -- the KV and efficiency axis (wish 3)  #:349
+  What is already measured  #:351
+  Items  #:366
+  The efficiency ledger: every axis, its number, and its bound  #:381
+  Part V -- added on review: new items, placed by tier  #:405
+  Tier 0 (no GPU)  #:413
+  Tier 1 (under 20 min of GPU)  #:422
+  Tier 2 (30-90 min of GPU)  #:431
+  Tier 4 (price first, do not start)  #:439
+  Why these and not more  #:445
+  Part VI -- methodology: making the harness cheaper and more trustworthy  #:452
+  The three-window read, adopted  #:458
+  Seeds: two is enough, three only near the gate  #:482
+  New methodology items  #:500
+  M9 -- control reuse, adopted (`bench/control_cache.py`)  #:513
+  What the harness still cannot do  #:539
+  M10 -- bounded telemetry: a sketch instead of a stream (`trainer/sketch.py`, built)  #:548
+  M10.4 -- the telemetry block (built, one re-collect to judge)  #:606
+  A1 RESULT -- the kill gate scales with the paired se (adopted)  #:614
+  A2 RESULT -- calibration passes only on the summary features (measured)  #:618
+  A3 RESULT -- the model is 3.2x better per byte than xz on held-out text (measured)  #:622
+  M1 RESULT -- curvature vs magnitude is closed negative (measured)  #:626
+  A4 RESULT -- the shape law loses to the ridge (measured, closed)  #:630
+  A6 / A7 RESULT -- both closed, the schedule decay is a null and the square root stands  #:634
+  A8 RESULT -- rule + tight boundary stack, confirmed at two rungs (small rung measured)  #:644
 
-## docs/GRAVEYARD.md (154 lines, 15.1 KB)
+## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
   1. Arithmetic and kernels  #:10
   2. Compression, quantisation, artifact bytes  #:28
   3. Architecture and capacity  #:52
   4. Optimiser, update rule, schedule  #:73
   5. Data, corpus, tokenizer  #:97
-  6. Decoding, generation, long context  #:107
-  7. Meta: supervisors, symbolic search, tooling  #:118
-  8. Second angles worth an actual run (ranked, with cost)  #:138
+  6. Decoding, generation, long context  #:108
+  7. Meta: supervisors, symbolic search, tooling  #:119
+  8. Second angles worth an actual run (ranked, with cost)  #:139
 
 ## docs/PAPER.md (407 lines, 20.5 KB)
   Distilling a ternary training rule  #:1

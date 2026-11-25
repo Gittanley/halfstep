@@ -3942,3 +3942,54 @@ Reading, in order of what is trustworthy:
 
 The metric rule that this measurement added: a decoder-quality metric must be shown to react to a
 perturbation that cannot improve the model before its reaction to a fitted one is believed.
+
+## Tokenizer vocabulary 4096 at equal steps (T2.4, measured)
+
+`data/tokenizer/wt2_4k.model` (BPE 4096, byte_fallback, 0.2990 tokens/byte on the training tail) and
+shards `data/shards_wt2_v4k`: 3,234,216 train tokens at 0.29567 tokens/byte, valid 384,583 at 0.298,
+against the 8192 tokenizer's 2,727,674 at 0.24936. Arm `bench.rule_screen --rung micro --vocab 4096
+--rules adam --steps 700 --seeds 3` on those shards: val 4.9320 (4.9190 / 4.9290 / 4.9479), 58 s/arm.
+
+Across vocabularies the comparable number is **BPB at equal steps**, `nats * tokens_per_byte / ln2`,
+because at a fixed step budget the smaller vocabulary fragments the same text into more tokens (3.38
+bytes per token against 4.01) and therefore reads less text per step:
+
+| arm | nats | tokens/byte | BPB at 700 steps |
+|---|---:|---:|---:|
+| 8192 (control, `data/shards_wt2`) | 5.4023 | 0.24936 | **1.9435** |
+| 4096 (`data/shards_wt2_v4k`) | 4.9320 | 0.29567 | 2.1038 |
+
+0.16 BPB worse, against a prize of roughly 1 MiB of tied embedding, which the byte ladder prices at
+about 0.008 nats. REJECTED; 8192 stands. An equal-bytes run would need 19% more steps and would have
+to win more than 0.008 nats, which the equal-step gap rules out.
+
+## T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong
+
+Three cheap checks on the fitted artifact (`model_ref_scales_d0.05_1500.npz`, 1500 steps, clamp +-5%):
+
+| check | result |
+|---|---|
+| out of domain, `data/shards_wt103`, 80 batches, 327,680 tokens | shipped 6.1578 -> fitted 6.1532 nats (-0.0046), same sign, so the gain is not a TinyStories template effect |
+| optimal temperature, 12 batches of `data/shards_valid` | shipped T=1.00 (1.4817) vs T=0.96 1.4840 / T=1.04 1.4838; fitted T=1.00 (1.4661) vs 0.96 1.4679 / 1.04 1.4686. Both are already calibrated, so the gain is NOT global sharpening |
+| diagonal Fisher bound, 24 batches, `0.5 * sum H_ii dw^2` | predicted **+0.001397**, measured on the same batches **-0.015393** at `|dw|/|w| = 0.0322`: the bound gets the sign wrong |
+
+The third row is the sixth independent measurement in which the diagonal curvature model prices a
+perturbation backwards or orders it wrongly, and the sharpest one yet: a refit that strictly RAISES the
+diagonal bound by 0.0014 nats lowers held-out loss by 0.0154. Every nat of the gain is off-diagonal.
+
+## GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)
+
+`bench.method_screen --rung small --arms int_15m gqa2_15m --seeds 2 --train data/shards_full
+--val data/shards_valid` (3662 steps, batch 12 x 512 = 22.5M tokens, log `_tmp/gqa_ts.log`):
+
+| arm | mean val | min | max | tok/s |
+|---|---:|---:|---:|---:|
+| int_15m | 2.3427 | 2.3333 | 2.3520 | 21,250 / 21,638 |
+| gqa2_15m | 2.3312 | 2.3285 | 2.3339 | 22,213 |
+
+Paired **-0.0114 nats, sd 0.0094, se 0.0067** at **-12.5% parameters**. Against the wikitext-2
+reference-rung arm (-0.1503, se 0.0956, 3 seeds) the sign agrees in both corpora and never reverses on a
+seed. Reading: `n_kv=2` is free-to-better as a parameter lever, worth ~0.7 MiB at 2 bits, with no
+measured speed cost or gain. Adopt into the next shippable run; the arm is a candidate, not a verdict,
+because both corpora are one rung and one horizon each.
+

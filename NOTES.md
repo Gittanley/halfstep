@@ -801,3 +801,13 @@ evidence. Kept as model_ref_scales_d0.05_1500.npz; shipped name untouched until 
 Metric rule added: a decoder-quality metric must react to a perturbation that cannot improve the model
 before its reaction to a fitted one is believed.
 
+## Round 2026-11-25 pm (measured)
+- vocab 4096 CLOSED: micro/wt2_v4k 700 steps 3 seeds val 4.9320 -> 2.1038 BPB vs 8192's 1.9435 at equal
+  steps. The 4096 tokenizer fragments text (3.38 bytes/token vs 4.01) so it reads less text per step.
+  Prize was ~0.008 nats of bytes. Do not re-run; no equal-bytes arm.
+- T11.5 checks: OOD wt103 -0.0046 nats (same sign); optimal temperature T=1.00 for BOTH artifacts
+  (so not a sharpening artifact); diagonal Fisher bound predicts +0.0014 against measured -0.0154 at
+  |dw|/|w| = 0.0322 -> sixth instance, sign wrong. All gain is off-diagonal.
+- GQA TinyStories small (3662 steps, 22.5M tokens, 2 seeds): int_15m 2.3427 vs gqa2_15m 2.3312,
+  paired -0.0114 se 0.0067, -12.5% params, no speed cost. Two corpora agree; adopt n_kv=2.
+
