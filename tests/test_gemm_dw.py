@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from tests._gpu import skip_if_busy
 from tests._nvcc import compile_info, verifier
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ def test_reduction_tail_is_covered(output):
 
 
 def test_integer_dw_runs_near_the_forward_rate(output):
+    skip_if_busy()
     m = re.search(r"throughput \(median of 5\): ([0-9.]+) T-MAC/s", output)
     assert m, output
     rate = float(m.group(1))

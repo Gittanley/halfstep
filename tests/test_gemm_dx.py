@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from tests._gpu import skip_if_busy
 from tests._nvcc import compile_info, verifier
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -29,6 +30,7 @@ def test_tail_shape_with_odd_k(output):
 
 
 def test_dx_runs_near_the_forward_rate(output):
+    skip_if_busy()
     m = re.search(r"throughput \(median of 5\): ([0-9.]+) T-MAC/s", output)
     assert m, output
     assert float(m.group(1)) > 2.5, "integer dX must stay near the forward rate to be worth it"

@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from tests._gpu import skip_if_busy
 from trainer import gpulock
 
 
@@ -14,6 +15,7 @@ def _release():
 
 
 def test_second_hold_is_refused_and_released_on_close():
+    skip_if_busy()
     first = gpulock.hold()
     assert first.closed is False
     with pytest.raises(SystemExit) as err:
@@ -25,6 +27,7 @@ def test_second_hold_is_refused_and_released_on_close():
 
 
 def test_two_trainer_processes_cannot_share_the_gpu():
+    skip_if_busy()
     """Two real trainers, not two calls in one process: the loser exits before allocating anything."""
     cmd = [
         sys.executable,

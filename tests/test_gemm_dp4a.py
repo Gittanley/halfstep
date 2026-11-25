@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from tests._gpu import skip_if_busy
 from tests._nvcc import compile_info, verifier
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -34,16 +35,7 @@ def test_boundary_shape_is_covered(output):
 
 
 def test_throughput_is_reported_with_a_median_of_five(output):
-    import subprocess
-
-    busy = subprocess.run(
-        ["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if busy.returncode == 0 and busy.stdout.strip().isdigit() and int(busy.stdout.strip()) > 20:
-        pytest.skip("shared card is busy; contention reads 1.4 T-MAC/s where an idle card reads 4.1")
+    skip_if_busy()
     m = re.search(r"throughput \(median of 5\): ([0-9.]+) T-MAC/s = ([0-9.]+)%", output)
     assert m, output
     assert float(m.group(1)) > 2.0, "below the noise-tolerant floor"

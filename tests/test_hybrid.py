@@ -7,6 +7,7 @@ strength of wall time alone.
 import pytest
 
 from bench.hybrid import EXE, accounting, decide, parse, pipe_ratio, run_median
+from tests._gpu import skip_if_busy
 
 SAMPLE = """
 verification (exact CPU replay of the int32 stream)
@@ -87,6 +88,7 @@ def test_live_run_reproduces_the_recorded_pipe_ceilings():
     """The bands come from the recorded ceiling measurements, not from this run's numbers: a build
     that lost the unroll or the arch flag reported 3.7 T-MAC/s for hfma2 and 7.6 for dp4a, and that
     must fail rather than be recorded as hardware."""
+    skip_if_busy()
     got = run_median((512, 2))
     # Absolute floors are loose on purpose: measured clocks on this host ranged 458-1854 MHz, so an
     # absolute band tight enough to be meaningful would be flaky. The tight check is the RATIO.
