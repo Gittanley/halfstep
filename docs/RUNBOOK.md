@@ -185,9 +185,11 @@ checked by calling `train_argv(cfg, ...)` directly, so the levers cannot be sile
 
 ### The two hand-launchable configs
 
-- `kaggle/kernel/cfg.json` - the shipped recipe plus the two measured levers (reference rung,
-  47,000 steps, `--opt rule_grad --boundary 0.5 0.05`) and `n_kv 2` (measured free at -12.5% params on
-  two corpora). This is the run whose projection changes what ships.
+- `kaggle/kernel/cfg.json` - the levers (`--opt rule_grad --boundary 0.5 0.05`) plus `n_kv 2` plus the
+  combo body (`layers 4, depth 8, share_attn`): 13,509,632 params, artifact ~5.6 MiB at emb8. The
+  depth-sharing penalty was +0.0191 at 12.0M tokens and is unmeasured over a full epoch, which is what
+  this run settles. A plain-GQA variant without depth sharing is kept as `kaggle/kernel/cfg_gqa.json`
+  for attribution; `find_cfg()` looks for `cfg.json` only.
 - `kaggle/kernel/cfg_combo.json` - the same levers plus `n_kv 2` on the combo body (`layers 4,
   depth 8, share_attn`), 13,509,632 params against 29,639,680, artifact 5.6 MiB at emb8 instead of 7.45. The
   penalty at 12.0M tokens was +0.0191; over a full epoch at reference scale it is unmeasured.
