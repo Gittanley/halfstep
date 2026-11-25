@@ -690,11 +690,19 @@ accuracy/latency curve, never accuracy alone.
   Gate: the harness must reproduce a known-positive before its floor is believed -- self-test on a
   hand-written correct solution set (EM 1.0) and on a shuffled-label copy (EM ~0.0). Trap 78 in a new
   place: a broken extractor reads as a model at chance.
+  DONE. Self-test 1.00/0.00. Shipped artifact, 64 questions greedy: EM 0.000, 160 tokens/q, 1.44 s/q.
+  Same artifact, 8 samples at temp 0.8: coverage 0.031 (2/64) = chance number coincidence.
+  The harness's own first cut read `#### 1,280` as 1.0 -- thousands separators, found by its test.
 - **T22.2 tool-assisted decoding**: constrain the output grammar to `EXPR: <python-safe arithmetic>`
   then `ANSWER: <number>`. The tool evaluates EXPR with a whitelist AST (numbers, + - * / **, parens,
   unary minus -- no names, no calls), and the model copies the result. The model never does arithmetic.
   Gate: EM on GSM8K-symbolic must rise by at least 5 points over plain greedy at an equal token budget,
   else the tool route is priced out.
+  DONE on synthetic data: `bench/gsm8k.py --tool` turns EM 0.010 into **0.990** on 100 held-out
+  questions at the same 48 tokens. Mechanism measured, not assumed: the micro arm's own `EXPR:`
+  evaluates to the gold 80/80 while its `ANSWER:` is wrong 80/80. Re-gated on real GSM8K after T22.4:
+  the same model scores 0.000 there with the tool on, because six templates do not transfer.
+  Remaining work is data shape, not arithmetic: `bench/symbolic_math.py` families are symbolic only.
 - **T22.3 verifier-guided selection**: enumerate k candidate expressions (k = 8/32/128) and accept the
   one whose value satisfies the question's own constraints (magnitude/unit/last-line agreement, and
   when available the checker from T13.8). Gate: EM at k=32 must beat greedy EM by 3x, and the cost per

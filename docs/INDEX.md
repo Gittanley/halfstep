@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (813 lines, 98.5 KB)
+## NOTES.md (825 lines, 99.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -74,8 +74,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:788
   T11.5 post-hoc scale refit (measured 2026-11-25)  #:794
   Round 2026-11-25 pm (measured)  #:804
+  The arithmetic arm (measured 2026-11-25)  #:814
 
-## docs/MEASURED.md (4015 lines, 236.7 KB)
+## docs/MEASURED.md (4067 lines, 239.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -240,6 +241,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong  #:3966
   GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:3980
   GSM8K floor of the shipped artifact (T22.1, measured)  #:3996
+  The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4017
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -270,7 +272,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (759 lines, 58.0 KB)
+## docs/PLAN.md (767 lines, 58.8 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -341,9 +343,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Part VII -- the thinking axis (wish 4: answer fast, think when it pays, tools when it must)  #:654
   The honest floor first (measured, not assumed)  #:661
   Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)  #:682
-  Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:703
-  Tier 2 -- the four compressions, priced by what they can move  #:717
-  Order of spending  #:749
+  Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:711
+  Tier 2 -- the four compressions, priced by what they can move  #:725
+  Order of spending  #:757
 
 ## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

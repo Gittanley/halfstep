@@ -811,3 +811,15 @@ before its reaction to a fitted one is believed.
 - GQA TinyStories small (3662 steps, 22.5M tokens, 2 seeds): int_15m 2.3427 vs gqa2_15m 2.3312,
   paired -0.0114 se 0.0067, -12.5% params, no speed cost. Two corpora agree; adopt n_kv=2.
 
+## The arithmetic arm (measured 2026-11-25)
+
+- micro rung 5,313,024 params on `data/math/shards_train` (9.83M tokens, one pass), `--qat acts --opt
+  rule_grad --boundary 0.5 0.05 --int`: val 0.5275 -> 0.3651, 341.6 s, 878 MiB.
+- SCORING TRAP (4th): fp32 masters of a `--qat` run AND a ternary `save_compressed` export both read as
+  garbage (EM 0.010). The trained function is the QAT forward: `apply_qat(model, "token",
+  boundary=(0.5, 0.05))` after `load_ckpt`. `bench/gsm8k.py --ckpt --rung micro --int --qat acts
+  --boundary 0.5 0.05` is the only honest scoring path.
+- RESULT: EM 0.010, but the model's own `EXPR:` evaluates to the gold number 80/80 and its `ANSWER:` is
+  wrong 80/80 (1d/2d/3d all 0.0). The parse and the operator are learned; the digit arithmetic is not.
+- T22.2 tool: EM 0.010 -> **0.990** on 100 held-out questions, same 48 tokens. Real GSM8K: 0.000 both
+  ways. Next lever is data shape (GSM8K-like prose), not more steps on six templates.

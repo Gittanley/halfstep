@@ -946,21 +946,24 @@ that needs the body.
   def main(argv=None)  #:50  
   def report(rows, small, big, steps)  #:109  
 
-# bench/gsm8k.py (180 lines)
-  URL = ...  #:30
-  RAW = ...  #:31
-  NUM = ...  #:32
-  STRIP = ...  #:33
-  FEW = ...  #:34
-  def load(path=RAW, limit=64)  #:42  
-  def gold(text)  #:50  
-  def extract(text)  #:57  
-  def correct(pred, want)  #:67  
-  def build(path, dev, cfg=None)  #:73  
-  @torch.no_grad() def sample(model, idx, new_tokens, temp=0.0, top_p=1.0)  #:81  
-  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8)  #:101  
-  def self_test()  #:134  
-  def main(argv=None)  #:145  
+# bench/gsm8k.py (229 lines)
+  URL = ...  #:34
+  RAW = ...  #:35
+  NUM = ...  #:36
+  EXPR = ...  #:37
+  STRIP = ...  #:38
+  FEW = ...  #:39
+  def load(path=RAW, limit=64)  #:47  
+  def gold(text)  #:55  
+  def extract(text)  #:62  
+  def tool_value(text)  #:72  
+  def correct(pred, want)  #:89  
+  def from_ckpt(path, dev, rung="micro", int_path=False, qat=None, boundary=None)  #:95  
+  def build(path, dev, cfg=None)  #:110  
+  @torch.no_grad() def sample(model, idx, new_tokens, temp=0.0, top_p=1.0)  #:118  
+  def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False)  #:138  
+  def self_test()  #:172  
+  def main(argv=None)  #:183  
 
 # bench/hess_bound.py (150 lines)
   def fisher_diag(model, batches, dev, n_tok)  #:26  
@@ -1928,12 +1931,14 @@ that needs the body.
   def test_second_hold_is_refused_and_released_on_close()  #:17  
   def test_two_trainer_processes_cannot_share_the_gpu()  #:29  
 
-# tests/test_gsm8k.py (43 lines)
+# tests/test_gsm8k.py (57 lines)
   def test_gold_reads_the_number_after_the_hash_marks()  #:10  
   def test_extract_prefers_after_the_hash_marks_then_the_last_number()  #:16  
   def test_correct_is_numeric_not_string_equal()  #:22  
   def test_the_self_test_sees_a_correct_answer_and_rejects_a_wrong_one()  #:29  
   def test_sampling_is_exact_at_zero_temperature_and_the_cache_matches_plain()  #:33  
+  def test_the_tool_reads_the_models_own_expression_and_not_its_arithmetic(): # the micro arithmetic arm emits the right EXPR and the wrong ANSWER 80/80; the calculator must fix # exactly that number and nothing else  #:46  
+  def test_the_tool_declines_rather_than_guessing()  #:54  
 
 # tests/test_head_factor.py (85 lines)
   CFG = ...  #:14

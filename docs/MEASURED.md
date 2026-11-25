@@ -4013,3 +4013,55 @@ Read: 160 tokens per question at 1.44 s is 111 tok/s, which matches the generati
 floor every thinking-axis item must beat, and a zero floor means exact match alone cannot rank arms:
 pass@k coverage, tokens spent and latency are the carrying metrics until a fine-tune produces a
 non-zero floor.
+
+## The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)
+
+The question this settles is the cheap one behind the thinking axis: can a small rung learn arithmetic at
+all? The data is synthetic and exact -- `bench/symbolic_math.py` generates six families (add, sub, mul,
+div, two-step, mul3) and re-derives every label with its own whitelisted evaluator, raising if the
+generator and the evaluator disagree. 200,000 records (21,314,278 B) shard to 9,834,452 tokens (0.4614
+tok/byte); 4,000 valid records shard to 196,783 tokens; 200 held-out questions sit in gsm8k shape at
+`data/math/math_eval.jsonl`.
+
+The arm: micro rung (vocab 8192, ctx 256, d 256, 4 layers, 4 heads, ffn 1024, tied) = 5,313,024
+parameters, batch 16 x seq 256, 2400 steps = 9.83M tokens = one pass, `--qat acts --opt rule_grad
+--boundary 0.5 0.05 --int`.
+
+| quantity | measured |
+|---|---|
+| train | 341.6 s = 28,776 tok/s, peak VRAM 878 MiB |
+| loss | 9.0651 -> 0.3421 |
+| held-out val | 0.5275 at step 800 -> 0.3651 at step 1600 |
+
+Scoring is the trap, fourth instance of trap 59. The fp32 masters are not the trained function: they emit
+`6 + 0337777755444 taken out out out ...` and score EM 0.010, and so does a ternary `save_compressed`
+export of the same checkpoint. Rebuilding the quantised forward (`apply_qat(model, "token",
+boundary=(0.5, 0.05))`, int path on or off, same output either way) restores the trained grammar. The
+scored path is `python -u -m bench.gsm8k --ckpt data/math/micro_math.pt --rung micro --int --qat acts
+--boundary 0.5 0.05`.
+
+Result, 100 held-out synthetic questions, greedy, 48 new tokens: **EM 0.010, 0.31 s/question**. Decomposed
+on 80 of them: the emitted `EXPR:` evaluates to the gold number **80/80**, and of those the model's own
+`ANSWER:` is wrong **80/80**. By operand magnitude -- 1d n=1, 2d n=26, 3d n=53 -- EM is 0.0 in every
+bucket, so this is not a carry-only failure. A 5.3M-parameter model learns the word-problem parse and the
+operator with perfect reliability and none of the digit arithmetic.
+
+T22.2 closes exactly that gap. `bench/gsm8k.py --tool` evaluates the model's own expression with
+`bench/symbolic_math.py::evaluate` (whitelisted AST: numbers, + - * /, unary minus; names, `**` and calls
+rejected) and uses the result as its prediction:
+
+| arm | EM | tokens/question | sec/question p50 |
+|---|---:|---:|---:|
+| no tool | 0.010 | 48 | 0.31 |
+| **tool** | **0.990** | 48 | 0.31 |
+
+So 4.6 points of EM come from one AST evaluator and no learned parameter. Cost in tokens is zero because
+the model already emits the expression before the answer it cannot compute.
+
+Real GSM8K, same model, tool on and off: **EM 0.000 both ways**, 0.41 s/question, 64 new tokens. Six
+arithmetic templates do not transfer to GSM8K word problems -- T22.4 needs GSM8K-shaped generation, not
+more steps on these families.
+
+The shipped 29.6M TinyStories artifact, for contrast, on the GSM8K test set with 8 samples at temp 0.8:
+em 0.031, coverage 0.031, 160 tokens/question, 14.18 s/question p50 -- 2 of 64 questions, which is the
+level of chance number coincidence, not arithmetic.

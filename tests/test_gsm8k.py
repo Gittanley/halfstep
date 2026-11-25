@@ -41,3 +41,17 @@ def test_sampling_is_exact_at_zero_temperature_and_the_cache_matches_plain():
             plain = torch.cat([plain, model(plain)[:, -1].argmax(-1, keepdim=True)], dim=1)
     assert torch.equal(a, b)
     assert torch.equal(a, plain)
+
+
+def test_the_tool_reads_the_models_own_expression_and_not_its_arithmetic():
+    # the micro arithmetic arm emits the right EXPR and the wrong ANSWER 80/80; the calculator must fix
+    # exactly that number and nothing else
+    assert gsm8k.tool_value("EXPR: 569 + 208 ANSWER: 788") == 777.0
+    assert gsm8k.tool_value("EXPR: 48 * 2 ANSWER: 86") == 96.0
+    assert gsm8k.tool_value("EXPR: 725 - 35") == 690.0
+
+
+def test_the_tool_declines_rather_than_guessing():
+    assert gsm8k.tool_value("no expression here") is None
+    assert gsm8k.tool_value("EXPR: __import__('os')") is None      # the evaluator is whitelisted
+    assert gsm8k.tool_value("EXPR: 7 / 0") is None

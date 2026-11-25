@@ -14,6 +14,7 @@ Run: python -u -m bench.gsm8k --questions 64
 """
 
 import argparse
+import dataclasses
 import json
 import re
 import time
@@ -23,13 +24,17 @@ from pathlib import Path
 import sentencepiece as spm
 import torch
 
+from bench.symbolic_math import evaluate
 from trainer.configs import get
 from trainer.export import load_compressed, read_cfg
+from trainer.loop import load_ckpt
 from trainer.model import TinyLM
+from trainer.qat import apply_qat
 
 URL = "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl"
 RAW = Path("data/gsm8k/test.jsonl")
 NUM = re.compile(r"-?\d+(?:\.\d+)?")
+EXPR = re.compile(r"EXPR:\s*([0-9+\-*/(). ]+)")
 STRIP = str.maketrans("", "", ",$")   # gsm8k writes 1,280 and $18
 FEW = (
     "Q: Tom has 3 apples. He buys 5 more. How many apples does he have?\n"
@@ -64,10 +69,42 @@ def extract(text):
     return float(found[-1]) if found else None
 
 
+def tool_value(text):
+    """The model's own arithmetic expression, evaluated by a calculator instead of by the model.
+
+    The 5.3M arithmetic arm emits an EXPR that is right 80/80 and an ANSWER that is wrong 80/80, so this
+    turns a wrong number into the right one without changing a learned parameter.
+    """
+    if "EXPR:" not in text:
+        return None
+    expr = EXPR.findall(text)[-1].strip() if EXPR.findall(text) else None
+    if not expr:
+        return None
+    try:
+        return float(evaluate(expr))
+    except (ValueError, SyntaxError, ZeroDivisionError):
+        return None
+
+
 def correct(pred, want):
     if pred is None or want is None:
         return False
     return abs(pred - want) <= 1e-3 * max(1.0, abs(want))
+
+
+def from_ckpt(path, dev, rung="micro", int_path=False, qat=None, boundary=None):
+    """Score a trainer checkpoint in the form it trained in: plain masters are not the trained function.
+
+    A `--qat` run's forward is the quantised one, so scoring the fp32 masters reads as a broken model.
+    """
+    cfg = get(rung).model
+    if int_path:
+        cfg = dataclasses.replace(cfg, int_gemm=True, int_dw=True, int_head=True)
+    model = TinyLM(cfg)
+    load_ckpt(path, model)
+    if qat:
+        apply_qat(model, None if qat == "weights" else "token", boundary=boundary)
+    return model.to(dev).eval(), cfg
 
 
 def build(path, dev, cfg=None):
@@ -98,7 +135,7 @@ def sample(model, idx, new_tokens, temp=0.0, top_p=1.0):
     return idx
 
 
-def run(model, sp, rows, max_new, shots, temp, samples, log_every=8):
+def run(model, sp, rows, max_new, shots, temp, samples, log_every=8, tool=False):
     hits, spent, times, covered = 0, 0, [], 0
     for i, row in enumerate(rows):
         prompt = (FEW if shots else "") + "Q: " + row["question"] + "\nA:"
@@ -113,7 +150,8 @@ def run(model, sp, rows, max_new, shots, temp, samples, log_every=8):
             out = sample(model, idx, budget, temp)
             text = sp.decode(out[0, len(ids) :].tolist())
             spent += out.shape[1] - len(ids)
-            any_hit |= correct(extract(text), gold(row["answer"]))
+            pred = tool_value(text) if tool else None
+            any_hit |= correct(pred if pred is not None else extract(text), gold(row["answer"]))
         times.append(time.perf_counter() - t0)
         hits += int(any_hit)
         covered += int(any_hit)
@@ -152,24 +190,35 @@ def main(argv=None):
     ap.add_argument("--temp", type=float, default=0.0)
     ap.add_argument("--samples", type=int, default=1)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--ckpt", default=None, help="trainer checkpoint instead of a compressed artifact")
+    ap.add_argument("--rung", default="micro", help="rung a --ckpt was trained at")
+    ap.add_argument("--int", action="store_true", help="score through the integer path the run trained on")
+    ap.add_argument("--qat", default=None, choices=["acts", "weights"], help="rebuild the quantised forward")
+    ap.add_argument("--boundary", nargs=2, type=float, metavar=("A", "S"), help="ternary boundary surrogate")
     ap.add_argument("--data", default=None, help="jsonl of {question, answer} instead of gsm8k test")
+    ap.add_argument("--tool", action="store_true", help="evaluate the model's own EXPR with a calculator")
     ap.add_argument("--out", default="logs/gsm8k.json")
     a = ap.parse_args(argv)
     dev = torch.device(a.device)
-    model, cfg = build(a.artifact, dev)
+    src = a.ckpt or a.artifact
+    bnd = tuple(a.boundary) if a.boundary else None
+    if a.ckpt:
+        model, _cfg = from_ckpt(a.ckpt, dev, a.rung, a.int, a.qat, bnd)
+    else:
+        model, _cfg = build(a.artifact, dev)
     sp = spm.SentencePieceProcessor(model_file=a.tokenizer)
     pos, neg = self_test()
     rows = load(Path(a.data), limit=a.questions) if a.data else load(limit=a.questions)
     print(
         "%s: %d params, %d questions, greedy=%s, self-test correct %.2f / wrong-label %.2f"
-        % (a.artifact, sum(p.numel() for p in model.parameters()), len(rows), a.temp <= 0, pos, neg)
+        % (src, sum(p.numel() for p in model.parameters()), len(rows), a.temp <= 0, pos, neg)
     )
     if pos < 1.0 or neg > 0.0:
         raise SystemExit("harness self-test failed: a broken extractor would read as a model at chance")
-    res = run(model, sp, rows, a.max_new, a.shots, a.temp, a.samples)
+    res = run(model, sp, rows, a.max_new, a.shots, a.temp, a.samples, tool=a.tool)
     print(
-        "em %.3f  coverage %.3f  tokens/question %.0f  sec/question p50 %.2f"
-        % (res["em"], res["coverage"], res["tokens_per_question"], res["sec_per_question_p50"])
+        "tool=%s  em %.3f  coverage %.3f  tokens/question %.0f  sec/question p50 %.2f"
+        % (a.tool, res["em"], res["coverage"], res["tokens_per_question"], res["sec_per_question_p50"])
     )
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=2, sort_keys=True), encoding="utf-8")
