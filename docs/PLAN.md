@@ -754,14 +754,59 @@ popularity:
   the prerequisite, and that is the fused-kernel body of work). Gate: EM gain over SFT at equal samples,
   measured on held-out symbolic questions, two seeds.
 
+## Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)
+
+Measured context (`bench/knn_math.py`, `docs/MEASURED.md`): the 4,171 distilled real GSM8K rows hold
+3,302 distinct expressions, so parameter-free nearest-neighbour template transfer scores EM 0.015
+(top-1) and 0.044 (top-5 oracle) against a 0.012 majority baseline. The 13M symbolic fine-tune scores
+0.02 held out, i.e. it is AT the retrieval floor of this data, not under its capacity. A 5.3M model
+reaches tool EM 1.000 on the synthetic corpus because that corpus has eight families, i.e. repeated
+structure. Therefore the wall is data structure or output-space size, not parameters. These three are
+listed in cost order and none of them needs a bigger model.
+
+- **T22.11 candidate enumeration + checker (smallest output space).** Do not generate free-form
+  expressions: enumerate a finite set of candidate expression trees over the question's own numbers
+  (depth <= 3, the four operators, the k question numbers in order) and let the model RANK or SCORE
+  them, then take the argmax. This is T13.8's checker used at decode time. What is needed: the
+  enumerator (CPU only, no GPU), the scoring path (one forward pass per candidate, or one pass with
+  candidates packed as extra rows), and a held-out protocol on `data/math/gsm8k_eval.jsonl`. Measure
+  the parameter-free baseline first: what fraction of held-out questions have their gold expression in
+  the candidate set at k = 32/128/512. If coverage is below ~0.2 the route dies before any model work.
+  Gate: EM at k=128 must beat greedy generation by 3x at <= 3x tokens (same gate as T22.3, which this
+  supersedes for the structured case). Cost: 1 day CPU, then one short GPU arm.
+- **T22.12 repeat the structure in the data (largest data change).** The existing pipeline already
+  resamples numbers (`bench/gsm8k_aug.py`, measured: number resampling alone does NOT help, 0.00 held
+  out, because the structure is what does not repeat). The untested change is structural paraphrase:
+  each annotated real question yields many sentences with the same skeleton and different entities,
+  items, containers and units. Sources to price in order: our own generator extended to real-English
+  skeletons, then TinyGSM and OpenMathInstruct-2 (50k-2M rows). Gate: held-out EM on
+  `data/math/gsm8k_eval.jsonl` above the 0.02 retrieval floor by >= 5 points, at the same 13M rung and
+  the same tool. Cost: 1 day to extend the generator or 2 h to fetch and shard an external set, then
+  one Kaggle session.
+- **T22.13 two-stage parse (structure first, then numbers).** Split the task the way the failure splits
+  it: emit the expression over symbols only (already measured to be grammar-perfect, valid 1.00), and
+  fill the numbers by a separate, trivially checkable step (the tool already does this). The open
+  question this isolates is whether the model can pick the STRUCTURE when it is not also asked to
+  reproduce long digit strings. Cheap diagnostic, not a new model: score the same checkpoints with
+  digit reproduction removed from the target and see whether held-out structure accuracy moves. Gate:
+  structure accuracy on held-out questions above the 0.005 parameter-free level by >= 10 points, else
+  the structure itself is not being learned and T22.11/T22.12 are the only routes left. Cost: 2 h, no
+  training.
+
+Ordering among the three: T22.13 first (2 h, pure diagnostic, decides whether structure is learnable
+here at all), then T22.11 (coverage is a CPU measurement that can kill it in an hour), then T22.12
+(the most expensive and the only one that changes the corpus).
+
 ## Order of spending
 
 1. T22.1 floor + harness (CPU, 3 h). Its number decides whether anything downstream is worth a GPU-hour.
 2. T22.2 tool + T22.3 verifier (CPU, 2-3 h). Cheapest route to non-zero EM.
 3. T22.4 SFT on Kaggle (1.5 h wall) -- only if 1 and 2 show a non-zero floor.
 4. T22.5 fast-first curve (local GPU, 1 h).
-5. T22.9 halt gate (1 day build, short GPU arms).
-6. T22.6, then T22.7 behind its gate, then T22.8 (weeks), then T22.10 once decode is hand-written.
+5. T22.13 structure diagnostic (2 h, no training), then T22.11 candidate coverage (1 h CPU) and
+   T22.12 data repetition (1 day + one Kaggle session) as coverage and diagnostics allow.
+6. T22.9 halt gate (1 day build, short GPU arms).
+7. T22.6, then T22.7 behind its gate, then T22.8 (weeks), then T22.10 once decode is hand-written.
 
 Every gate above is pre-declared, every result goes to `docs/MEASURED.md` with its protocol, and a term
 that fails its gate is retired in writing in `docs/GRAVEYARD.md` rather than retried.

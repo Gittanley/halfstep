@@ -278,7 +278,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (767 lines, 58.8 KB)
+## docs/PLAN.md (812 lines, 62.5 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -351,7 +351,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Tier 0 -- no GPU, build and measure the floor (this comes first, ~3 h)  #:682
   Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:711
   Tier 2 -- the four compressions, priced by what they can move  #:725
-  Order of spending  #:757
+  Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:757
+  Order of spending  #:800
 
 ## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
