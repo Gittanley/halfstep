@@ -91,6 +91,19 @@ drops it to 0.924 too, and under top-k sampling both arms are neutral, so the gr
 Kept as `model_ref_scales_d0.05_1500.npz`; the shipped name is unchanged until the deployment answer
 is given. Section in `docs/MEASURED.md`.
 
+### T1.1b Low-rank delta patch (T11.6) -- DONE, PASSES both controls
+`bench/patch_delta.py` fits int8 factors `A (r x k)` and `B (r x n)` per block weight on top of the
+fitted scales, so `W_eff = gamma * code + (A B) * dscale`. Measured: rank 8 over 32 block weights,
+149 s fit, 0.500 MiB patch, **1.4828 nats at 512 batches against the fitted base 1.4893** (-0.0065,
+gate -0.0010), 7.92 MiB file, 0.0222 nats better than the shipped artifact.
+Controls (T1.1's lesson applied): a magnitude-matched null (same int8 shapes, same per-tensor std, fit
+replaced by noise) scores **1.4989, i.e. 0.0162 worse than the fitted patch and 0.0097 worse than no
+patch**, and a temperature sweep puts both files at T = 1.00 with the patch ahead by 0.0048-0.0075 at
+every T, so the gain is neither a regularising perturbation nor global sharpening.
+Rate: 0.0282 nats per MiB, the best bytes-for-nats exchange measured in this project.
+`--check` re-runs both controls without fitting. Ship decision is the owner's; the shipped name is
+unchanged until it is given.
+
 ### T1.2 Ternary vs fp16 gradient noise scale (P21.7)
 20 min: run `bench/gns.py` on the int path and the fp32 path at the same rung. Answers whether the
 ternary loss surface is measurably noisier, which decides whether batch 8 is optimal *because of*

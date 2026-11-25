@@ -108,6 +108,40 @@ def write(src, dst, packed):
     return dst
 
 
+def control_file(src, dst, seed=0):
+    """Magnitude-matched null: the same int8 factors with the fit replaced by noise of the same std.
+
+    Same bytes, same shapes, same value scale. Without this, a gain could be the int8 patch acting as a
+    random perturbation that happens to help, which the fit then gets credit for.
+    """
+    with np.load(src, allow_pickle=False) as z:
+        arrays = {k: z[k] for k in z.files}
+    rng = np.random.default_rng(seed)
+    for k, w in list(arrays.items()):
+        if k.endswith("|a") or k.endswith("|b"):
+            arrays[k] = np.clip(np.round(rng.normal(0.0, w.std() or 1.0, w.shape)), -127, 127).astype(np.int8)
+    np.savez_compressed(dst, **arrays)
+    return dst
+
+
+def nll_at_temps(model, valid, dev, temps, batches=64):
+    """Mean NLL with the logits scaled by 1/T, so a gain from global sharpening is separated from a gain."""
+    out = []
+    with torch.no_grad():
+        for t in temps:
+            tot, n = 0.0, 0
+            for xb, yb in valid[:batches]:
+                xi = torch.as_tensor(xb, device=dev)
+                yi = torch.as_tensor(yb, device=dev)
+                lo = model(xi) / t
+                tot += float(
+                    torch.nn.functional.cross_entropy(lo.reshape(-1, lo.shape[-1]), yi.reshape(-1), reduction="sum")
+                )
+                n += yi.numel()
+            out.append(tot / n)
+    return out
+
+
 def model_for(path, args, dev):
     cfg = read_cfg(path) or get("reference").model
     if args.layers or args.depth or args.share_attn or args.n_kv:
@@ -121,6 +155,32 @@ def model_for(path, args, dev):
     model = TinyLM(cfg)
     load_compressed(path, model)
     return model.to(dev).eval()
+
+
+def run_check(args, dev, valid, base, model):
+    """The two controls T11.6 was missing: a magnitude-matched null, and a temperature sweep."""
+    patched = model_for(args.out, args, dev)
+    ctl = control_file(args.out, args.out.replace(".npz", ".ctl.npz"))
+    broke = model_for(ctl, args, dev)
+    ctl_score = eval_loss(broke, valid, dev)
+    del broke
+    temps = [float(v) for v in args.temps.split(",")]
+    a_t = nll_at_temps(model, valid, dev, temps)
+    b_t = nll_at_temps(patched, valid, dev, temps)
+    b_score = eval_loss(patched, valid, dev)
+    print("temps     " + "  ".join("T=%.2f" % t for t in temps))
+    print("base      " + "  ".join("%.4f" % v for v in a_t))
+    print("patched   " + "  ".join("%.4f" % v for v in b_t))
+    print("base %.4f  patched %.4f  control %.4f nats" % (base, b_score, ctl_score))
+    print(
+        "VERDICT fitted %+.4f  control %+.4f  %s"
+        % (
+            b_score - base,
+            ctl_score - base,
+            "PASS" if ctl_score > base else "FAIL - noise moves it too",
+        )
+    )
+    return 0
 
 
 def main(argv=None):
@@ -138,6 +198,8 @@ def main(argv=None):
     ap.add_argument("--depth", type=int, default=0)
     ap.add_argument("--share-attn", action="store_true")
     ap.add_argument("--n-kv", type=int, default=0)
+    ap.add_argument("--check", action="store_true", help="controls only: no fitting, score banked files")
+    ap.add_argument("--temps", default="0.95,1.0,1.05,1.1")
     args = ap.parse_args(argv)
 
     dev = torch.device(args.device)
@@ -157,6 +219,9 @@ def main(argv=None):
             mib,
         )
     )
+
+    if args.check:
+        return run_check(args, dev, valid, base, model)
 
     t0 = time.perf_counter()
     model.train()

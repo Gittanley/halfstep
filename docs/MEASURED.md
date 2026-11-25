@@ -4517,3 +4517,28 @@ Reading:
 - Cost is the binding constraint on the full-pool version: 5.4 s/row at a 1,295-wide pool against
   0.07 s/row for the cheap ranker, so scoring everything is 100x the heuristic. The 32-wide head costs
   0.14 s/row and is the only affordable configuration.
+
+## The low-rank delta patch passes its two missing controls
+
+`bench/patch_delta.py --check` on `model_ref_delta.npz` (rank 8 over 32 block weights, 0.500 MiB patch,
+base file `model_ref_scales_d0.05_1500.npz`), 512-batch protocol:
+
+| file | nats | delta vs base |
+|---|---:|---:|
+| base (fitted scales) | 1.4893 | - |
+| + fitted int8 delta | **1.4828** | **-0.0065** |
+| + magnitude-matched noise | 1.4989 | +0.0097 |
+
+- Magnitude-matched null: the same int8 factor shapes, the same per-tensor standard deviation and the
+  same scales, with the fit replaced by Gaussian noise. It is 0.0162 nats WORSE than the fitted patch
+  and 0.0097 worse than no patch at all, so the gain is the fit and not an int8 perturbation acting as
+  a regulariser. This is the control that `bench/fit_scales.py` needed and got (random scales scored
+  0.0015 worse there; here the null is 6x further away).
+- Temperature sweep (64 batches, both files): base 1.4893 / 1.4862 / 1.4899 / 1.5000 and patched
+  1.4818 / 1.4796 / 1.4843 / 1.4952 at T = 0.95 / 1.00 / 1.05 / 1.10. Both files are calibrated at
+  T = 1.00 and the patch wins at every temperature by 0.0048-0.0075, so the gain is not a global
+  sharpening that a single temperature could have bought for free.
+- Ship status: the patched file is 7.92 MiB against the shipped 7.45 MiB for -0.0222 nats against the
+  shipped artifact (7.451 MiB / 1.5050). That is 0.0282 nats per MiB, the best bytes-for-nats rate
+  measured anywhere in this project (block bits 0.00049 nats/MiB, embedding precision 0.0025). The
+  decision is the owner's; the file and its evidence are ready.

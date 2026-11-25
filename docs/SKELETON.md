@@ -1350,14 +1350,17 @@ that needs the body.
   def base243(q)  #:28  
   def main()  #:38  
 
-# bench/patch_delta.py (185 lines)
+# bench/patch_delta.py (250 lines)
   GATE = ...  #:34
   def targets(model)  #:37  
   def fit(model, train, steps, lr, rank, dev, log_every=20, batch=BATCH, seq=SEQ)  #:42  
   def quantise(factors)  #:85  
   def write(src, dst, packed)  #:99  
-  def model_for(path, args, dev)  #:111  
-  def main(argv=None)  #:126  
+  def control_file(src, dst, seed=0)  #:111  
+  def nll_at_temps(model, valid, dev, temps, batches=64)  #:127  
+  def model_for(path, args, dev)  #:145  
+  def run_check(args, dev, valid, base, model)  #:160  
+  def main(argv=None)  #:186  
 
 # bench/proposer_loop.py (340 lines)
   K = ...  #:38
@@ -2382,6 +2385,12 @@ that needs the body.
   def test_pack_codes_pads_with_zero_value()  #:95  
   def test_bitcos_round_trip_is_exact()  #:103  
   def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
+
+# tests/test_patch_delta.py (57 lines)
+  def test_quantise_keeps_the_low_rank_product_and_uses_int8()  #:8  
+  def test_the_control_keeps_the_byte_budget_and_the_scale_but_not_the_product(tmp_path)  #:20  
+  def test_write_adds_only_the_patch_keys(tmp_path)  #:35  
+  def write_dict(path, packed)  #:51  
 
 # tests/test_proposer.py (70 lines)
   def test_label_of_names_every_measured_level(): # a=0 is the plain rule; c only appears when it leaves the 0.1119 default  #:13  

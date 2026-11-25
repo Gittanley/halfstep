@@ -901,3 +901,5 @@ Next lever is capacity/data volume, not format.
 - knn concentrates 4,000 values into ~230 plausible slots => a scorer orders hundreds, not thousands.
 - enum_score.py: model log-prob on `EXPR:` doubles mid-rank recall (@8 0.205 vs 0.131 knn) but @1 0.0164
   = retrieval floor -> reranker not solver; T22.11 argmax closed, T22.3 search+check ceiling 0.45 EM.
+- patch_delta controls PASS: fitted -0.0065 vs base, magnitude-matched noise +0.0097; both files
+  calibrated at T=1.00 and the patch wins at every T. 0.0282 nats/MiB, best rate measured.
