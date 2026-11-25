@@ -533,22 +533,22 @@ that needs the body.
     def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:81  
     @torch.no_grad() def step(self, closure=None)  #:102  
 
-# trainer/train.py (361 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (366 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:120  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1)  #:145  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:156  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:167  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _opt_name(name)  #:173  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
-  def _parser()  #:180  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:223
-  def _ddp_worker(rank, world, argv)  #:226  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:234  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:250  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:277  
-  def main(argv=None)  #:285  
+  def _build_model(args, rung, dev)  #:123  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1)  #:150  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:161  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:172  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _opt_name(name)  #:178  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
+  def _parser()  #:185  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:228
+  def _ddp_worker(rank, world, argv)  #:231  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:239  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:255  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:282  
+  def main(argv=None)  #:290  
 
 # bench/__init__.py (0 lines)
 
@@ -2249,13 +2249,14 @@ that needs the body.
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
 
-# tests/test_train_flags.py (66 lines)
+# tests/test_train_flags.py (76 lines)
   def _parse(argv)  #:14  
   def test_the_searched_rule_is_an_accepted_optimizer_name()  #:18  
   def test_boundary_reaches_the_qat_wrapper()  #:25  
   def test_make_optimizer_builds_the_rule_optimizer()  #:33  
   def test_the_kernel_forwards_the_levers()  #:39  
-  def test_a_hand_launched_kernel_takes_its_config_from_the_dataset(tmp_path)  #:53  
+  def test_grouped_query_attention_reaches_the_model_config()  #:57  
+  def test_a_hand_launched_kernel_takes_its_config_from_the_dataset(tmp_path)  #:63  
 
 # tests/test_trajectory.py (37 lines)
   RS = ...  #:3
@@ -2312,7 +2313,7 @@ that needs the body.
   def cmd_next() -> int  #:836  
   def main(argv: list[str] | None = None) -> int  #:851  
 
-# tools/kaggle_drive.py (258 lines)
+# tools/kaggle_drive.py (260 lines)
   ROOT = ...  #:23
   KAG = ...  #:24
   CODE_FILES = ...  #:27
@@ -2324,11 +2325,11 @@ that needs the body.
   def _bump(path, msg)  #:75  
   def upload(args)  #:93  
   def push(args)  #:124  
-  def push_probe(_args)  #:163  
-  def status(_args)  #:176  
-  def status_probe(_args)  #:181  
-  def fetch(args)  #:186  
-  def main()  #:195  
+  def push_probe(_args)  #:164  
+  def status(_args)  #:177  
+  def status_probe(_args)  #:182  
+  def fetch(args)  #:187  
+  def main()  #:196  
 
 # tools/kaggle_dry.py (94 lines)
   ROOT = ...  #:17

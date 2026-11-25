@@ -157,6 +157,8 @@ def train_argv(cfg, shards, valid):  # noqa: PLR0912
         argv += ["--layers", str(cfg["layers"]), "--depth", str(cfg["depth"])]
     if cfg.get("share_attn"):
         argv += ["--share-attn"]
+    if cfg.get("n_kv"):
+        argv += ["--n-kv", str(cfg["n_kv"])]
     if cfg.get("qat_emb4"):
         argv += ["--qat-emb4"]
     if cfg.get("deterministic", True) is False:

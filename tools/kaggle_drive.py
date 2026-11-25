@@ -148,6 +148,7 @@ def push(args):
             "layers": args.layers,
             "depth": args.depth,
             "share_attn": args.share_attn,
+            "n_kv": args.n_kv,
             "qat_emb4": args.qat_emb4,
             "opt": args.opt,
             "boundary": args.boundary,
@@ -227,6 +228,7 @@ def main():
     pu.add_argument("--layers", type=int, default=0, help="unique blocks (0 = rung default)")
     pu.add_argument("--depth", type=int, default=0, help="block applications (0 = layers)")
     pu.add_argument("--share-attn", action="store_true", help="one qkv+proj shared by every depth")
+    pu.add_argument("--n-kv", type=int, default=0, help="KV heads; 2 is measured free at -12.5%% params")
     pu.add_argument("--qat-emb4", action="store_true", help="train the tied embedding on its 4-bit grid")
     pu.add_argument("--opt", default="", help="optimizer, e.g. rule_grad (trainer/steopt.py)")
     pu.add_argument(

@@ -43,11 +43,21 @@ def test_the_kernel_forwards_the_levers():
     ns = {"__name__": "kernel_under_test"}
     exec(compile(src, "kaggle/kernel/train.py", "exec"), ns)
     cfg = {"rung": "reference", "steps": 10, "qat": "acts", "opt": "rule_grad",
-           "boundary": [0.5, 0.05], "thresh": 0.5, "log_every": 1, "save_every": 0}
+           "boundary": [0.5, 0.05], "thresh": 0.5, "log_every": 1, "save_every": 0, "n_kv": 2}
     argv = ns["train_argv"](cfg, pathlib.Path("s"), None)
     assert argv[argv.index("--opt") + 1] == "rule_grad"
     assert argv[argv.index("--boundary") + 1:argv.index("--boundary") + 3] == ["0.5", "0.05"]
     assert argv[argv.index("--thresh") + 1] == "0.5"
+    assert argv[argv.index("--n-kv") + 1] == "2"
+    plain = {"rung": "tiny", "steps": 1, "log_every": 1, "save_every": 0, "qat": ""}
+    bare = ns["train_argv"](plain, pathlib.Path("s"), None)
+    assert "--n-kv" not in bare
+
+
+def test_grouped_query_attention_reaches_the_model_config():
+    """n_kv=2 is measured free at -12.5% params, so the flag must actually build 2 KV heads."""
+    assert _parse([]).n_kv == 0
+    assert _parse(["--n-kv", "2"]).n_kv == 2
 
 
 def test_a_hand_launched_kernel_takes_its_config_from_the_dataset(tmp_path):

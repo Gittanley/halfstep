@@ -91,6 +91,9 @@ def _add_model_flags(ap):
         "--rot", action="store_true", help="Hadamard rotation of the residual stream; forces norm=rms, which it needs"
     )
     ap.add_argument(
+        "--n-kv", type=int, default=0, help="KV heads (0 = one per query head); 2 is measured free at -12.5%% params"
+    )
+    ap.add_argument(
         "--amp",
         default="none",
         choices=["none", "fp16"],
@@ -134,6 +137,8 @@ def _build_model(args, rung, dev):
         cfg = dataclasses.replace(cfg, share_attn=args.share_attn, share_mlp=args.share_mlp)
     if args.rot:
         cfg = dataclasses.replace(cfg, rot=True, norm="rms")
+    if args.n_kv:
+        cfg = dataclasses.replace(cfg, n_kv=args.n_kv)
     model = TinyLM(cfg).to(dev)
     if cfg.rot:
         from trainer.rotate import rotate_model  # noqa: PLC0415  (only when asked for)
