@@ -4394,3 +4394,38 @@ Reading, in order of how much it matters:
 
 Consequence recorded in `docs/PLAN.md` T22.11: the gate is unchanged (3x greedy EM at <= 3x tokens),
 but the first step is now a ranker measurement, not an enumerator build.
+
+## The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)
+
+`bench/enum_rank.py`. Protocol: 800 rows of `data/math/gsm8k_sym.txt`, candidate set = every value
+reachable at 2 nodes over the question's numbers plus the 11 constants (capped at 4,000, the same set
+`bench/enum_math.py` prices), gold taken as reachable when it is in the set, three parameter-free sort
+keys over that one set, random = k / |set|.
+
+| ranker | recall@1 | recall@8 | recall@32 | vs random @8 |
+|---|---:|---:|---:|---:|
+| knn (nearest question's expression, this question's numbers) | 0.0123 | **0.1341** | **0.3995** | 58x |
+| trivial (values reachable with <= 1 operator first) | 0.0014 | 0.1395 | 0.3926 | 61x |
+| plausible (integral, non-negative, question magnitude) | 0.0178 | 0.0807 | 0.2298 | 35x |
+| both (knn, then trivial, then plausibility) | 0.0233 | 0.0903 | 0.3037 | 39x |
+| random | 0.0003 | 0.0023 | 0.0092 | 1x |
+
+Rows scored 731 of 800 (the gold must be in the set), median set 4,000. Without the constants the set
+collapses to a median of 102 and every ranker improves (knn 0.0229 / 0.1298 / 0.5267, plausible
+0.0331 / 0.2239 / 0.5980, random 0.0104 / 0.0829 / 0.2492), so the constants are what make the pool
+wide, not the arithmetic.
+
+Reading:
+
+- **The self-check passes.** knn recall@1 is 0.0123 at the full set and 0.0229 at the reduced one,
+  which brackets the independently measured 0.015 retrieval floor. The ordering machinery is right.
+- **Pool recall is not the obstacle.** 40% of golds sit inside a top-32 the cheapest possible ranker
+  produces, 43x the random rate. The plan's kill gate was coverage below 0.2; coverage inside k=32 is
+  0.40, so the route survives on recall and dies or lives on ordering.
+- **The ceiling if ordering were perfect is 0.40 EM against a 0.015 greedy floor**, which clears the
+  3x gate by a wide margin. But a top-32 is not an answer: selecting the right one of 32 values needs
+  a scorer that knows which expression the question describes. The cheapest possible ranker orders no
+  better than one expression deep (recall@1 = the retrieval floor), so the model has to beat a
+  one-neighbour heuristic, not random.
+- Nothing here is learned: all four rankers are 3 lines of sort key. The measured headroom between
+  "gold in the top 32" (0.40) and "gold first" (0.012) is the space a ranker has to fill.

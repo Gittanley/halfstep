@@ -813,6 +813,17 @@ listed in cost order and none of them needs a bigger model.
   written. The gate is therefore unchanged (3x greedy EM at <= 3x tokens) but the first step becomes
   a ranker measurement, not an enumerator: does any cheap scorer (candidate length, agreement with a
   kNN-retrieved template, model log-prob) put the gold answer in its top 8 of 4,064?
+  **RANKER MEASURED, ROUTE STILL ALIVE (`bench/enum_rank.py`, 57 s CPU).** Three parameter-free sort
+  keys over the same 4,000-wide set, 731 of 800 rows scored: recall@1 / @8 / @32 = knn 0.0123 /
+  **0.1341** / **0.3995**, trivial 0.0014 / 0.1395 / 0.3926, plausible 0.0178 / 0.0807 / 0.2298, both
+  0.0233 / 0.0903 / 0.3037, random 0.0003 / 0.0023 / 0.0092. So the cheapest possible ranker keeps the
+  gold inside 32 candidates for 40% of rows (43x random), and the kill gate (coverage < 0.2) is not
+  triggered. knn recall@1 = 0.0123 brackets the independent 0.015 retrieval floor, which is the
+  self-check that the ordering is wired right. A perfect ranker of that top 32 would score 0.40 EM
+  against the 0.015 greedy floor, so the remaining question is narrow and stated: can any scorer beat
+  a one-neighbour heuristic at ordering a 32-wide set (gate: EM at k=32 beats greedy 3x). Removing the
+  11 constants shrinks the set to a median of 102 and lifts every ranker (knn 0.0229 / 0.1298 /
+  0.5267), so the constants, not the arithmetic, are what make the pool wide.
 - **T22.12 repeat the structure in the data (largest data change).** The existing pipeline already
   resamples numbers (`bench/gsm8k_aug.py`, measured: number resampling alone does NOT help, 0.00 held
   out, because the structure is what does not repeat). The untested change is structural paraphrase:

@@ -33,14 +33,18 @@ def load(path):
     return rows
 
 
-def transfer(expr, question):
-    """Apply a symbolic expression to a new question's numbers; None if it cannot be evaluated."""
-    vals = question_numbers(question)
+def transfer_nums(expr, vals):
+    """Apply a symbolic expression to an explicit number list; None if it cannot be evaluated."""
     try:
         got = float(evaluate(fill(expr, vals)))
     except (ValueError, ZeroDivisionError, OverflowError):
         return None
     return got if np.isfinite(got) and abs(got) < 1e12 else None
+
+
+def transfer(expr, question):
+    """Apply a symbolic expression to a new question's numbers; None if it cannot be evaluated."""
+    return transfer_nums(expr, question_numbers(question))
 
 
 def sims_for(questions):

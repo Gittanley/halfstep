@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (879 lines, 103.6 KB)
+## NOTES.md (888 lines, 104.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -79,8 +79,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Part III class B (measured 2026-11-26)  #:841
   Symbolic regression engines: the control kills the whole class (measured 2026-11-26)  #:851
   Candidate enumeration priced (measured 2026-11-26)  #:870
+  Candidate ranker (measured 2026-11-26)  #:881
 
-## docs/MEASURED.md (4396 lines, 262.1 KB)
+## docs/MEASURED.md (4431 lines, 264.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -258,6 +259,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The exhaustive enumerator finds approximations and no laws  #:4314
   Reading  #:4347
   Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)  #:4360
+  The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4398
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -288,7 +290,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (851 lines, 71.2 KB)
+## docs/PLAN.md (862 lines, 72.3 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -363,7 +365,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Tier 1 -- GPU, proven on practice (short arms first, one job at a time)  #:738
   Tier 2 -- the four compressions, priced by what they can move  #:752
   Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:784
-  Order of spending  #:839
+  Order of spending  #:850
 
 ## docs/GRAVEYARD.md (155 lines, 15.4 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

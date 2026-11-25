@@ -877,3 +877,12 @@ Next lever is capacity/data volume, not format.
   are reachable); 22% of hits are trivial (gold equals a number already in the question).
 - `docs/MATH.md` written: tier 0 useful (16 rows), tier 1 trivia/insight (16 rows), and the six
   classes of unanswerable question with their closing numbers.
+
+## Candidate ranker (measured 2026-11-26)
+- bench/enum_rank.py, 800 rows, set = 2-node reachable values + 11 constants (median 4,000, cap 4,000).
+- recall@1 / @8 / @32: knn 0.0123 / 0.1341 / 0.3995 | trivial 0.0014 / 0.1395 / 0.3926 | plausible
+  0.0178 / 0.0807 / 0.2298 | both 0.0233 / 0.0903 / 0.3037 | random 0.0003 / 0.0023 / 0.0092.
+- Without constants the set is median 102 and everything rises (knn 0.0229 / 0.1298 / 0.5267).
+- Self-check: knn @1 brackets the 0.015 retrieval floor -> ordering machinery is right.
+- Consequence: pool recall is NOT the obstacle (0.40 inside k=32); ordering is. A perfect ranker of the
+  top 32 would score 0.40 EM vs the 0.015 greedy floor.

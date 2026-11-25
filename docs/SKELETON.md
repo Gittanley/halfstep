@@ -874,6 +874,14 @@ that needs the body.
   def run(path="data/math/gsm8k_sym.txt", nodes: int = 2, limit: int = 0, cap: int = MAX_VALUES) -> dict  #:113  
   def main() -> None  #:177  
 
+# bench/enum_rank.py (127 lines)
+  CAP = ...  #:30
+  KS = ...  #:31
+  def _plausibility(v: float, nums: list[float]) -> float  #:34  
+  def rank_rows(rows: list[dict], sims: np.ndarray, knots: int = 2, consts: bool = False) -> dict  #:46  
+  def _rows(path: str, limit: int) -> list[dict]  #:94  
+  def main() -> None  #:109  
+
 # bench/ep_scale.cu (110 lines)
   __global__ void ep_kernel(...  #:21
   static float bench(...  #:62
@@ -1093,17 +1101,18 @@ that needs the body.
   def summary(gs, rows)  #:68  
   def main()  #:82  
 
-# bench/knn_math.py (132 lines)
+# bench/knn_math.py (136 lines)
   ROW = ...  #:20
   EXPR = ...  #:21
   ANS = ...  #:22
   def load(path)  #:25  
-  def transfer(expr, question)  #:36  
-  def sims_for(questions)  #:46  
-  def predict(sims, i, k=1)  #:53  
-  def score(rows, sims, k=1)  #:59  
-  def main()  #:78  
-  def parse()  #:124  
+  def transfer_nums(expr, vals)  #:36  
+  def transfer(expr, question)  #:45  
+  def sims_for(questions)  #:50  
+  def predict(sims, i, k=1)  #:57  
+  def score(rows, sims, k=1)  #:63  
+  def main()  #:82  
+  def parse()  #:128  
 
 # bench/kv_cache.py (86 lines)
   @torch.no_grad() def greedy_plain(model, idx, steps)  #:21  
@@ -1997,6 +2006,13 @@ that needs the body.
   def test_an_over_cap_level_is_subsampled_rather_than_dropped()  #:32  
   def test_decoys_are_wrong_answers_and_skip_rows_where_bumping_changes_nothing()  #:40  
   def test_the_corpus_measurement_reports_coverage_and_ambiguity()  #:46  
+
+# tests/test_enum_rank.py (49 lines)
+  def test_the_plausibility_key_prefers_an_integer_in_the_questions_magnitude()  #:13  
+  def _rows()  #:20  
+  def test_the_retrieval_ranker_puts_a_transferable_neighbours_value_first()  #:29  
+  def test_an_unreachable_gold_answer_is_not_scored_rather_than_counted_as_a_miss()  #:37  
+  def test_the_random_baseline_scales_with_the_set_size()  #:46  
 
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6
