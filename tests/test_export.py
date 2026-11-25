@@ -257,3 +257,28 @@ def test_exporting_a_loaded_artifact_is_exact(tmp_path):
     idx = torch.randint(0, cfg.vocab, (2, 16))
     with torch.no_grad():
         assert (once(idx) - twice(idx)).abs().max() == 0
+
+
+def test_the_saved_file_carries_the_structure_depth_sharing_leaves_no_shapes_for(tmp_path):
+    """`layers=3, depth=6` applies one weight at six positions and stores it once, so the state dict of
+    such a model and of a 6-block model are indistinguishable by shape. A scored artifact must rebuild
+    the right body, and a file that predates the config record must fall back instead of crashing."""
+    from dataclasses import replace
+
+    from trainer.configs import get
+    from trainer.export import read_cfg, save_compressed
+    from trainer.model import TinyLM
+
+    cfg = replace(get("micro").model, layers=2, depth=3, share_attn=True, n_kv=2)
+    path = str(tmp_path / "loop.npz")
+    save_compressed(TinyLM(cfg), path)
+    got = read_cfg(path)
+    assert (got.layers, got.depth, got.share_attn, got.n_kv) == (2, 3, True, 2)
+
+
+def test_a_file_without_a_config_record_returns_none(tmp_path):
+    from trainer.export import read_cfg
+
+    path = str(tmp_path / "bare.npz")
+    np.savez_compressed(path, **{"meta_ternary": np.array([], dtype="U8")})
+    assert read_cfg(path) is None

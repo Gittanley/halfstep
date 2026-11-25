@@ -17,6 +17,7 @@ Run: python -m bench.score model_ref_codes.npz --batches 512
 """
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import math
@@ -28,7 +29,7 @@ import torch
 
 from trainer.configs import get
 from trainer.eval import heldout_batches
-from trainer.export import load_compressed
+from trainer.export import load_compressed, read_cfg
 from trainer.model import TinyLM, n_params
 
 BATCH, SEQ = 8, 512
@@ -79,8 +80,8 @@ def sha(path, n=16):
 
 
 @torch.no_grad()
-def score(path, batches, tok_per_byte_value, dev, shard_dir):
-    model = TinyLM(get("reference").model).to(dev)
+def score(path, batches, tok_per_byte_value, dev, shard_dir, cfg=None):
+    model = TinyLM(cfg or get("reference").model).to(dev)
     load_compressed(path, model)
     model.eval()
     losses = []
@@ -107,6 +108,20 @@ def score(path, batches, tok_per_byte_value, dev, shard_dir):
     }
 
 
+def model_cfg(path, a):
+    """The structure to rebuild for a file: its own recorded config, then any flag overrides."""
+    cfg = read_cfg(path)
+    if cfg is None:
+        cfg = get("reference").model
+    return dataclasses.replace(
+        cfg,
+        layers=a.layers or cfg.layers,
+        depth=a.depth or cfg.depth,
+        share_attn=a.share_attn or cfg.share_attn,
+        n_kv=a.n_kv or cfg.n_kv,
+    )
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="held-out loss of shipped artifacts, with its protocol")
     p.add_argument("files", nargs="+", help="artifact .npz files")
@@ -116,7 +131,12 @@ def main(argv=None):
     p.add_argument("--tok-per-byte", type=float, default=None, help="override when the corpus has no manifest")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--json", default=DEFAULT_JSON, help="JSONL file to append rows to, '' to skip")
+    p.add_argument("--layers", type=int, default=0, help="override unique blocks (0 = from the file)")
+    p.add_argument("--depth", type=int, default=0, help="override block applications (0 = from the file)")
+    p.add_argument("--share-attn", action="store_true", help="override: one qkv+proj shared by every depth")
+    p.add_argument("--n-kv", type=int, default=0, help="override KV heads (0 = from the file)")
     a = p.parse_args(argv)
+    cfg = model_cfg(a.files[0], a)
 
     tpb, ntok, nbytes = (a.tok_per_byte, 0, 0) if a.tok_per_byte else tokens_per_byte(a.shards, a.text)
     print(
@@ -124,7 +144,7 @@ def main(argv=None):
         % (a.shards, ntok, nbytes, tpb, 1.0 / (1.0 / tpb) / LN2)
     )
 
-    rows = [score(f, a.batches, tpb, a.device, a.shards) for f in a.files]
+    rows = [score(f, a.batches, tpb, a.device, a.shards, cfg) for f in a.files]
     for r in rows:
         print(
             "%-34s %6.2f MiB  %8.4f nats +-%.4f  ppl %7.3f  %.4f BPB  (%d batches, %d tokens)"

@@ -211,20 +211,21 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (280 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
-  FORMATS = ...  #:25
-  def _layer_state(layer)  #:28  
-  def _has_ternary(layer)  #:43  
-  def save(model, path, fmt="fp16")  #:47  Writes layers in order under a single npz. Returns the file size in bytes.
-  def _save_torch(model, path, fmt)  #:69  A torch model ships as a state dict. Ternary needs codes the integer model packs, not these.
-  def load(path)  #:84  Returns (fmt, list of (masters_fp32 or None, codes, gamma)) with the layout recorded in the file.
-  def decode(codes, gamma)  #:98  Ternary codes plus per-channel scales -> fp32 weights.
-  def verify(path, model, fmt=None)  #:107  Round-trip check against the live model. Returns per-layer max abs deviation from the masters.
-  def _verify_torch(path, model)  #:128  Max abs deviation per parameter against the live masters, in state-dict order.
-  def _size(path)  #:134  
-  def _int_table(name, w, bits, arrays, int8_names, scale=None)  #:138  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
-  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False)  #:163  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def load_compressed(path, into)  #:239  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+# trainer/export.py (296 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+  FORMATS = ...  #:28
+  def _layer_state(layer)  #:31  
+  def _has_ternary(layer)  #:46  
+  def save(model, path, fmt="fp16")  #:50  Writes layers in order under a single npz. Returns the file size in bytes.
+  def _save_torch(model, path, fmt)  #:72  A torch model ships as a state dict. Ternary needs codes the integer model packs, not these.
+  def load(path)  #:87  Returns (fmt, list of (masters_fp32 or None, codes, gamma)) with the layout recorded in the file.
+  def decode(codes, gamma)  #:101  Ternary codes plus per-channel scales -> fp32 weights.
+  def verify(path, model, fmt=None)  #:110  Round-trip check against the live model. Returns per-layer max abs deviation from the masters.
+  def _verify_torch(path, model)  #:131  Max abs deviation per parameter against the live masters, in state-dict order.
+  def _size(path)  #:137  
+  def _int_table(name, w, bits, arrays, int8_names, scale=None)  #:141  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
+  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False)  #:166  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
+  def read_cfg(path)  #:247  The ModelCfg a save_compressed file was written from, or None for a file that predates it.
+  def load_compressed(path, into)  #:255  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
@@ -1387,16 +1388,17 @@ that needs the body.
   def optimum(alpha, a_coef, s_coef, d_tok, dref=DREF)  #:106  
   def main()  #:114  
 
-# bench/score.py (145 lines)
-  LN2 = ...  #:35
-  DEFAULT_SHARDS = ...  #:36
-  DEFAULT_JSON = ...  #:37
-  def bpb(nats, tok_per_byte)  #:40  
-  def nats_from_bpb(bits, tok_per_byte)  #:47  
-  def tokens_per_byte(shards, text=None)  #:52  
-  def sha(path, n=16)  #:77  
-  @torch.no_grad() def score(path, batches, tok_per_byte_value, dev, shard_dir)  #:82  
-  def main(argv=None)  #:110  
+# bench/score.py (165 lines)
+  LN2 = ...  #:36
+  DEFAULT_SHARDS = ...  #:37
+  DEFAULT_JSON = ...  #:38
+  def bpb(nats, tok_per_byte)  #:41  
+  def nats_from_bpb(bits, tok_per_byte)  #:48  
+  def tokens_per_byte(shards, text=None)  #:53  
+  def sha(path, n=16)  #:78  
+  @torch.no_grad() def score(path, batches, tok_per_byte_value, dev, shard_dir, cfg=None)  #:83  
+  def model_cfg(path, a)  #:111  
+  def main(argv=None)  #:125  
 
 # bench/selection_check.py (113 lines)
   POLICIES = ...  #:21
@@ -1819,7 +1821,7 @@ that needs the body.
     def encode(self, text, out_type=int)  #:23  
   def test_retrieval_skips_a_distance_that_would_cut_the_fact_off()  #:32  
 
-# tests/test_export.py (259 lines)
+# tests/test_export.py (284 lines)
   def trained(tmp_path, fmt="fp16")  #:19  
   def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:31  
   @pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"]) def test_every_format_round_trips(tmp_path, fmt)  #:46  
@@ -1834,6 +1836,8 @@ that needs the body.
   def test_given_row_scales_are_used_instead_of_absmax(tmp_path)  #:198  
   def test_shared_block_weights_are_stored_once(tmp_path)  #:217  
   def test_exporting_a_loaded_artifact_is_exact(tmp_path)  #:240  
+  def test_the_saved_file_carries_the_structure_depth_sharing_leaves_no_shapes_for(tmp_path)  #:262  
+  def test_a_file_without_a_config_record_returns_none(tmp_path)  #:279  
 
 # tests/test_fit_scales.py (90 lines)
   PROBE = ...  #:10

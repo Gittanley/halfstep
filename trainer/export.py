@@ -14,12 +14,15 @@ gamma-scaled codes, which is the only place ternary exists. A torch model has no
 ships as a half-precision state dict and reloads with `TinyLM(cfg).half().load_state_dict(...)`.
 """
 
+import dataclasses
+import json
 import os
 
 import numpy as np
 import torch
 
 from trainer import intops
+from trainer.model import ModelCfg
 from trainer.q158 import DECODE, pack_bitcos, pack_ternary, unpack_bitcos
 
 FORMATS = ("fp16", "fp32", "ternary")
@@ -232,8 +235,21 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos
         arrays["meta_bitcos"] = np.array(bitcos_names, dtype="U120")
     arrays["meta_int8"] = np.array(int8_names, dtype="U120")
     arrays["meta_alias"] = np.array(aliases, dtype="U120")
+    # Shapes do not describe the structure: depth sharing applies one weight at several positions and
+    # leaves no trace in the state dict, so a scored artifact must carry its own config.
+    cfg = getattr(model, "cfg", None)
+    if cfg is not None:
+        arrays["meta_cfg"] = np.frombuffer(json.dumps(dataclasses.asdict(cfg), sort_keys=True).encode(), dtype="u1")
     np.savez_compressed(path, **arrays)
     return _size(path)
+
+
+def read_cfg(path):
+    """The ModelCfg a save_compressed file was written from, or None for a file that predates it."""
+    with np.load(path, allow_pickle=False) as z:
+        if "meta_cfg" not in z.files:
+            return None
+        return ModelCfg(**json.loads(z["meta_cfg"].tobytes().decode()))
 
 
 def load_compressed(path, into):

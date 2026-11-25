@@ -1,0 +1,23 @@
+Time
+#
+Log Message
+8.6s	0	rebuilt trainer package from 31 loose modules in /kaggle/input/datasets/ratormouse/floatops-code/trainer
+9.4s	1	shard sets: [(774, '/kaggle/input/datasets/ratormouse/tinystories-shards'), (6, '/kaggle/input/datasets/ratormouse/tinystories-valid')]
+18.7s	2	building /usr/local/cuda/bin/nvcc -O3 -std=c++17 -arch=sm_75 -shared -Xcompiler -fPIC -o /kaggle/working/trainer/csrc/intgemm.so /kaggle/working/trainer/csrc/intgemm.cu
+26.4s	3	built /kaggle/working/trainer/csrc/intgemm.so (1.6 MB)
+26.4s	4	config  {'rung': 'reference', 'steps': 94000, 'qat': 'acts', 'log_every': 50, 'save_every': 2000, 'eval_every': 0, 'until': None, 'resume': False, 'deterministic': False, 'export': 'fp16', 'int': True, 'batch': 8, 'act_ckpt': True, 'gpus': 2, 'layers': 0, 'depth': 0, 'share_attn': False, 'qat_emb4': False}
+26.4s	5	shards  /kaggle/input/datasets/ratormouse/tinystories-shards (5 files)
+26.4s	6	launching 2 workers: /usr/bin/python3 -m torch.distributed.run --standalone --nproc_per_node 2 -m trainer.train --rung reference --shards /kaggle/input/datasets/ratormouse/tinystories-shards --steps 94000 --qat acts --log-every 50 --save /kaggle/working/ck.pt --save-every 2000 --gpus 2 --batch 8 --int --act-ckpt --no-deterministic
+28.2s	7	
+28.2s	8	*****************************************
+28.2s	9	Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+28.2s	10	*****************************************
+31.1s	11	qat: acts (32 modules)
+31.1s	12	qat: acts (32 modules)
+36.8s	13	rung reference: 29639680 params, 387251010 shard tokens, device cuda:0, world 2 | trust: the final quality number only
+37.7s	14	/kaggle/working/trainer/train.py:342: UserWarning: training on GPU without deterministic algorithms: repeated runs of this code differ (measured 0.038-0.066 in 60-200 step micro losses). Call trainer.determinism.enable() before comparing two arms.
+37.7s	15	  hist, opt, source = run(
+37.7s	16	/kaggle/working/trainer/train.py:342: UserWarning: training on GPU without deterministic algorithms: repeated runs of this code differ (measured 0.038-0.066 in 60-200 step micro losses). Call trainer.determinism.enable() before comparing two arms.
+37.7s	17	  hist, opt, source = run(
+42.2s	18	step     0  loss  9.1397  lr 3.00e-05
+42.5s	19	           checkpoint /kaggle/working/ck.pt-000000.pt
