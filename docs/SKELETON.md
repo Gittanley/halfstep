@@ -857,6 +857,23 @@ that needs the body.
   static void run(...  #:9
   int main(...  #:33
 
+# bench/enum_math.py (199 lines)
+  OPS = ...  #:31
+  CONSTANTS = ...  #:37
+  MAX_VALUES = ...  #:38
+  TOL = ...  #:39
+  CAP = ...  #:40
+  BLOCK = ...  #:41
+  def _key(v: float) -> float  #:44  
+  def _ok(v: float) -> bool  #:48  
+  def parse(path) -> list[tuple[str, str, str]]  #:52  
+  def size_of(expr: str) -> int  #:57  
+  def level_sets(nums: list[float], nodes: int = 2, cap: int = MAX_VALUES) -> list[set[float]]  #:62  
+  def reachable(nums: list[float], nodes: int = 2) -> set[float]  #:86  
+  def decoys(expr: str, nums: list[float]) -> list[float]  #:93  
+  def run(path="data/math/gsm8k_sym.txt", nodes: int = 2, limit: int = 0, cap: int = MAX_VALUES) -> dict  #:113  
+  def main() -> None  #:177  
+
 # bench/ep_scale.cu (110 lines)
   __global__ void ep_kernel(...  #:21
   static float bench(...  #:62
@@ -1974,6 +1991,13 @@ that needs the body.
   def test_trust_census_is_a_fraction_and_the_heavy_tail_is_wide()  #:122  
   def test_directed_step_shows_up_as_a_signed_flip_balance_and_per_group_dw()  #:138  
 
+# tests/test_enum_math.py (51 lines)
+  def test_size_of_counts_operators_and_not_the_leading_sign()  #:13  
+  def test_level_sets_hold_exactly_the_values_reachable_within_the_budget()  #:20  
+  def test_an_over_cap_level_is_subsampled_rather_than_dropped()  #:32  
+  def test_decoys_are_wrong_answers_and_skip_rows_where_bumping_changes_nothing()  #:40  
+  def test_the_corpus_measurement_reports_coverage_and_ambiguity()  #:46  
+
 # tests/test_eval.py (73 lines)
   CFG = ...  #:6
   class _Tok  #:9  
@@ -2564,18 +2588,18 @@ that needs the body.
   def stage(shards: str, cfg_path: pathlib.Path | None = None) -> pathlib.Path  #:21  
   def main()  #:38  
 
-# tools/skeleton.py (146 lines)
-  ROOT = ...  #:19
-  CODE_DIRS = ...  #:20
-  DOC_FILES = ...  #:21
-  DOC_DIRS = ...  #:23
-  CU_RE = ...  #:24
-  CU_SKIP = ...  #:25
-  def _first_line(text, limit=120)  #:28  
-  def _signature(lines, node)  #:35  
-  def _py(path, rel, doc=True)  #:45  
-  def _cu(path, rel)  #:69  
-  def build_skeleton()  #:82  
-  def build_index()  #:107  
-  def main(argv=None)  #:129  
+# tools/skeleton.py (169 lines)
+  ROOT = ...  #:20
+  CODE_DIRS = ...  #:21
+  DOC_FILES = ...  #:22
+  DOC_DIRS = ...  #:33
+  CU_RE = ...  #:34
+  CU_SKIP = ...  #:35
+  def _first_line(text, limit=120)  #:38  
+  def _signature(lines, node)  #:45  
+  def _py(path, rel, doc=True)  #:55  
+  def _cu(path, rel)  #:85  
+  def build_skeleton()  #:98  
+  def build_index()  #:122  
+  def main(argv=None)  #:149  
 

@@ -1,0 +1,84 @@
+# MATH.md -- every formula this project produced, sorted by what it is worth
+
+Two tiers, as asked for.
+
+- **Tier 0 -- useful.** It changed a decision, ships in code, or is the reason a route was
+  dropped. If you only read one tier, read this one.
+- **Tier 1 -- trivia and insight.** Exact or fitted, but nothing in the stack moved because of it.
+  Kept because each one constrains what can be asked next: most of them are the arithmetic
+  behind a route that is now closed, and several of them are the seed of a better question.
+
+Every row carries its protocol. A number without its protocol is not a result, and this file is
+where that rule is cheapest to keep.
+
+---
+
+## Tier 0 -- useful
+
+| # | formula | status | file | what it decided |
+|---|---|---|---|---|
+| 0.1 | `W_rj = gamma_r * c_rj`, `c` in {-1,0,+1}, `gamma_r = mean_j abs(w_rj)` | exact, ships | `trainer/quant.py::quantize_ternary` | the artifact is 2 bits per block weight; ternary beats 4 levels (5.0040 vs 5.3476) and 8 levels (5.3659) at equal bytes |
+| 0.2 | `u = (m + c*g) / sqrt(v + (g/b)^2)` | exact, ships as `rule_grad` | `trainer/steopt.py` | the optimizer. PySR R2 0.9990, replay 1.0000 |
+| 0.3 | same rule, reparameterised: `x = g/sqrt(v)`, `a = m/sqrt(v)` gives `u = (a + c*x)/sqrt(1 + (x/b)^2)`; **v cancels** | identity | `bench/rule_math.py`, `tests/test_rule_math.py` | v is not a state variable of the rule, so no sqrt(v) factor belongs in an approximation of it |
+| 0.4 | rule landmarks: `r(0)=1`, `r(inf)=c*b=0.4702`, peak `r=1.1050` at `x=1.976`, crossover `x* = 2*a*c*b^2 / (a^2 - (c*b)^2) = 5.0723` | exact | `bench/rule_math.py` | only 1.3% of coordinates sit above the crossover: the rule is Adam plus a bounded gradient term, and the 0.47 cap is a consequence, not a design |
+| 0.5 | int32 accumulator bounds: `127*128*K <= 2^31` gives `ACC_SAFE_K = 16384`; `127*127*T <= 2^31` gives `ACC_DW_SAFE_T = 133144` | exact, ships as guards | `trainer/quant.py` | the shapes that may run in int8 without an overflow check |
+| 0.6 | KV cache bytes per token `2 * L * hd * n_kv * bits * T` | exact per element | `bench/math_b.py::m7_kv` | 2,048 / 4,096 / 8,192 / 16,384 B per token at n_kv 1/2/4/8; the allocator grows 1.56x more because saved-tensor buffers ride along, so KV is never the VRAM bottleneck at these sizes |
+| 0.7 | Adam8 state `1 B (fp8 m) + 1 B (uint8 sqrt v) + 8 B / group` = 2.125 B/param against 8 B | exact | `trainer/opt8.py` | Adam8 is the out-of-memory rescue for 150M+ models, not the default: +26% step, -164 MiB |
+| 0.8 | `bpb = nats * tokens_per_byte / ln 2`; TinyStories 0.3428 BPB per nat | exact | `bench/score.py`, `bench/artifact_bpb.py` | every byte number in the repo, and the reason a nat is not a deliverable |
+| 0.9 | parameter identity: `tied emb 2*V*d/2` + `pos T*d` + `L*(4*d^2 + 2*d*ffn + 4d)` + `2d` = 4,194,304 + 262,144 + 8*3,147,776 + 1,024 = 29,639,680 | exact | `docs/MEASURED.md` | the shipped file is a 29.6M-parameter model, not a 30M one, and depth sharing is unrecoverable from shapes (hence `meta_cfg`) |
+| 0.10 | Hadamard invariance: `(W H^T)(H x) = W x` for orthogonal H, with per-channel gains folded into the feeding weight | exact to 1.4e-09 fresh, 1.3e-08 after 20 Adam steps | `trainer/rotate.py` | a free reparameterisation, and nothing else: the per-row absmax passes it would delete cost 0.00 ms, so it ships nothing |
+| 0.11 | ternary packing: 2 bits = 0.25 B/param theoretical; zlib measures 0.2004 B/param because 65.8% of codes are nonzero; entropy bound 0.1981; 3:4 bound 0.1562 | measured | `bench/pack_price.py` | packing is closed: the best lossless idea saves about 0.7% of block bytes |
+| 0.12 | chunked cross-entropy is an identity (`CHUNK=1024` over the vocab axis) | exact, `tests/test_chunked_ce.py` | `trainer/loss.py` | -21% VRAM for +18.6% step on the int path; a capacity lever, off by default |
+| 0.13 | `dL(c) = -lr * g.u(c) + (lr^2/2) * u(c)' H u(c)`, quadratic in the step scale c, so `c* = -B/(2A)` | exact | `bench/curvature.py` | the measured vertex sits at c<0, so a one-step objective is the wrong instrument for choosing a step size |
+| 0.14 | gradient noise scale `B_noise = tr(Sigma)/norm(mu)^2`: 2.3 early, 34.7-44.5 late at micro; 2.55 early, 12.6 late at reference | measured | `bench/gns.py` | the fixed-token batch optimum is 8, which is just above the early knee; b32 is +0.188 nats worse at equal tokens |
+| 0.15 | enumeration coverage: over 4,171 distilled GSM8K rows, a formula of at most 2 nodes over the question's own numbers plus `{0..6,10,12,60,100}` reaches the gold value in **91.7%** of rows, at a median of **4,064** distinct candidate values per row (400-row uncapped probe: median 4,064, max 14,482); a wrong answer (one operand +1) is also reachable in **76.4%** | measured, `logs/enum_math.json` | `bench/enum_math.py` | candidate enumeration does not shrink the problem. The set is thousands wide and a wrong value is inside it three times out of four, so the ranker is the whole problem. Value coverage also overstates structural coverage by 2x: only 44.3% of the golds are themselves 2 nodes or fewer |
+
+Why 0.15 is tier 0 despite shipping nothing: it is the cheapest falsifier of the last open math
+route (T22.11), and it falsifies the naive version of it in 2 minutes of CPU.
+
+---
+
+## Tier 1 -- trivia, and the seeds of better questions
+
+| # | formula | status | why it is here |
+|---|---|---|---|
+| 1.1 | `gamma* = sum abs(w) over nonzeros / n_nonzero` | exact, MSE-optimal | +3.7 nats on val against the deployed `mean abs(w)`. The trained gamma is part of the function, not a compression artefact; the honest objective is `dL = 0.5 * sum H_ii dw^2`, and that objective does not have a closed form here |
+| 1.2 | diagonal Fisher bound `dL ~ 0.5 * sum H_ii dw_i^2` | predicted/measured ratio drifts 9.8 to 0.33 across embedding masks | it ranks arms correctly 4/4 and prices them not at all. Rule extracted: the diagonal decides order, a Hessian-vector product decides size, neither decides sign on a coherent group |
+| 1.3 | first-order readout form `dL = sum_j (p_j - f_j)(h . dE_j)` | predicts -0.000000 against a measured +0.0009 | a trained model sits at a minimum, so first-order terms vanish; and the embedding is tied, so a row is also an input read by all 8 blocks and no closed form exists |
+| 1.4 | second-order readout form `dL = 0.5 * sum_j w_j dE_j' C dE_j` | predicts 5.99e-11 against a measured 9.0e-04 | the head is near one-hot (`w_j = E[p(1-p)]` mean 3.09e-08), so the quadratic term vanishes too |
+| 1.5 | "damage = err^2 * mass^2" | flat 0.167-0.179 while damage spans 142x | error magnitude cannot explain damage: weight-level relative L2 is uniform 0.387-0.423 across Pythia tensors whose damage spans 2x to 245x. Coherence of the perturbation can explain it, magnitude cannot |
+| 1.6 | per-layer gain product, and LayerNorm compounding | predicted 1.6e6 against a measured 0.559; naive compounding 16.32 against 0.6517 (ratio 1.078) | LayerNorm makes each block scale-invariant, so one scalar is absorbed to 1.24e-05 and per-layer gains do not multiply. Any depth-wise error model that multiplies is wrong |
+| 1.7 | depth law `V_l(s) = mean (2g-1)^2` over 34 matrices | spans 1.03x at s=0.25 (0.659-0.704) | a depth-dependent ternary threshold cannot exist: the signal is 3%, the grid step is larger |
+| 1.8 | scale-transfer law for the optimizer | does not exist | the closed form contains no N, d or T, and v cancels, so "the optimizer's scaling law" is a category error for a scale-free rule. Only measured gain per rung is available (3 points, all same sign) |
+| 1.9 | identifiability criterion for fitted constants | RIES matches a 3-node form for every 4-digit constant at 1e-3, and for **12/12 random targets** at that tolerance; **0/12** at 1e-6 and at 1e-9 | a constant must be known to more digits than the search tolerance, else a match is noise. Corollary: `c = 0.1119` is a plateau (0.06-0.25 within 0.019 nats) and least squares on an Adam dump gives -0.00003 |
+| 1.10 | two surviving approximations: `MRE ~ 94/sqrt(L) - 8.8` (12.9% relative rmse) and `EM ~ 0.98 - 0.115*log S` (15.5%) | exhaustive enumeration to 7 nodes, shuffled-target control 0.45-0.46 | every form above 3 nodes fits better and is algebraically meaningless: 7 points with a 2-parameter budget is a resolution floor, not a discovered law |
+| 1.11 | flip law `flip = 0.3555 * near^0.826 * (1 - tau)^0.671` | in-sample MAE 0.02095, leave-one-run-out 0.02411, permuted control correlation 0.006 | sublinear in band mass and front-loaded in time, which is why a late-run threshold change buys little |
+| 1.12 | chooser law `lapse = 1.2005*t + 70.62*sl - 1.7079` | per-fold refit LOO 0.0133 against OLS 0.0169 and a tail-naive 0.7399 | 105 runs, 17 settings: a two-term law beats a constant by 50x, and a third term buys nothing |
+| 1.13 | structure-diversity law `EM(S)` at fixed n = 4,171 | 0.989 / 0.766 / 0.595 / 0.301 / 0.319 / 0.042 / 0.039 for S = 1 / 8 / 32 / 128 / 512 / 3302 / 4171, three seeds | transfer tracks how often a structure repeats, not row count. One inversion at 128 -> 512 (+0.017 on every seed), and the real corpus at S=3302 predicts 0.042 while it measures 0.015: the law is a trend, not a predictor |
+| 1.14 | trust-ratio statistic `E[abs(g)] / rms(g) = sqrt(2/pi)` for a Gaussian | identity, untested as a substitute for a fitted constant | the route that would turn `c` from a fitted plateau into a measured dimensionless number. Built, not run: `m8_step` shows the gain is directional, so a magnitude statistic alone cannot carry it |
+| 1.15 | MAC != FLOP: `hfma2` does 2 MACs = 4 FLOPs | accounting rule | the 18.63 T-ops/s figure was a mixed-unit sum; integer rates are T-MAC/s and nothing else. One table, one convention |
+| 1.16 | corpus transfer floor without a model | nearest-neighbour, self excluded: 0.005 structure, 0.713 valid, 0.015 EM top-1; 0.044 top-5 oracle; 0.012 majority; 3,302 distinct expressions in 4,171 rows | a corpus can be priced before any GPU time is spent, and it says a 13M model measuring 0.02 is already at the floor of this data |
+
+---
+
+## The boundary, stated once
+
+Six classes of question this project could not answer with math, each with its closing number:
+
+1. **Not identified.** `c` is a plateau, `gamma` has a 2-5% error bar, every constant is known to
+   2-4 digits. RIES control: 12/12 at 1e-3, 0/12 at 1e-6.
+2. **Loss not analytic in the knob.** `corr(w^2, g^2) = +0.012` against a 0.300 gate; the Fisher
+   sign is wrong on coherent groups.
+3. **Chaotic decoder.** A +/-1.23% scale jitter moves greedy distinct-3 from 0.977 to 0.924 while a
+   fitted patch that improves nats keeps 0.985.
+4. **Data structure.** kNN floor EM 0.015 with 79% structural uniqueness; M9 says redundancy, not
+   row count, sets transfer.
+5. **I/O or launch bound.** Quantiser passes cost 2.1x the arithmetic they feed; int8 attention is
+   4.5x slower than the SDPA forward it replaces; decode is 9.37 ms at T=1 against 9.14 ms at T=256.
+6. **Finite budget, unbounded space.** About 130 closed paths, and every nat that shipped came from
+   a run, not from a derivation.
+
+The synthesis those six give: **math works where the object is counted (bytes, MACs, accumulator
+bounds, identities, reparameterisations) and fails where the object is measured (a constant, a val
+loss, a decoder, a corpus, an allocator peak).** Two formulas changed what ships -- the ternary
+model 0.1 and the update rule 0.2 -- and 0.2 arrived by search, not by derivation.

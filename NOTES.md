@@ -866,3 +866,14 @@ Next lever is capacity/data volume, not format.
   installable but is the same enumeration class already run.
 - RULE: an inverse search whose control hits 100% at the tolerance of interest cannot falsify anything.
   Identifiability needs the quantity known to more digits than the search tolerance.
+
+## Candidate enumeration priced (measured 2026-11-26)
+
+- `bench/enum_math.py`: 2-node formulas over the question's numbers reach the gold value in 91.7% of
+  the 4,171 distilled GSM8K rows, at a median of 4,064 distinct values per row (uncapped probe
+  agrees: 4,064 / max 14,482). A wrong answer is reachable in 76.4% of rows. The ranker is the whole
+  problem; the enumerator is not.
+- value coverage overstates structural coverage 2x (44.3% of golds are <=2 nodes, 91.7% of values
+  are reachable); 22% of hits are trivial (gold equals a number already in the question).
+- `docs/MATH.md` written: tier 0 useful (16 rows), tier 1 trivia/insight (16 rows), and the six
+  classes of unanswerable question with their closing numbers.

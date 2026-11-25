@@ -350,6 +350,29 @@ and a price, and class C is not promised to anyone.
 - KV quantisation below 4 bits. No measurement, and 2-bit KV has a failure mode in the literature
   that we have not reproduced.
 
+## D. Levers that make math possible, ranked by value per hour
+
+Every one of these converts a question math cannot answer into one it can. The list exists because
+the closed-form search is finished (`docs/MATH.md`, tier 1): the constants are not identifiable, the
+loss is not analytic in the knob, and the decoder is chaotic. These are the ways around each.
+
+| # | lever | what it converts | cheapest falsifier | cost |
+|---|---|---|---|---|
+| 1 | **Enumerate candidates, then rank.** The output space becomes a closed set the model orders, instead of a sequence it generates. | "learn the structure" becomes a 128-way choice | gold coverage of enumerated trees at k=32/128/512 on `data/math/gsm8k_sym.txt` | **MEASURED, see T22.11 below: coverage 0.917 but ambiguity 0.764 at a median set of 4,064, so the ranker is the whole problem** |
+| 2 | **Hessian-vector product instead of the diagonal Fisher bound**, for coherent groups. For a whole-row scale `u = s*e` the exact second-order prediction is `0.5*s^2*e'He`, one HVP. | predicting the SIZE of a damage instead of only its order | predict the measured -0.0158 of the deployed-scale fit; 32 groups = 32 backward passes | 30 min GPU |
+| 3 | **Statistics instead of constants**: `c -> c* * E[abs(g)]/rms(g)`, LARS-style trust ratio `||w||/||u||`. | a fitted plateau constant becomes a measured dimensionless number, which is identifiable | recompute the `aug` gain on `data/ste_dump.npz` with the dimensionless form; `E[abs(g)]/rms(g) = sqrt(2/pi)` for a Gaussian | 1 h CPU |
+| 4 | **A smooth diversity metric** (unigram entropy H1) in place of distinct-n. | a chaotic decoder metric becomes differentiable and non-saturating | does the q4 embedding's distinct-3 drop 0.979 -> 0.879 also show as an H1 drop | 30 min CPU |
+| 5 | **A surrogate objective that ranks**: function distance on a probe set, quadratic in theta. | a 700-step run becomes a 30 s evaluation that orders arms | spearman 0.8 on the 25 banked arms, against A2's measured 0.441 | 1 day |
+| 6 | **Paired-eval identifiability**: determinism ON, identical batches, `data/shards_probe` (5,740,189 tokens). | constants known to 2 digits become known to ~1e-3 | does a fitted constant reproduce to 3 digits across two seeds | 2 h |
+| 7 | **Delete unidentifiable knobs.** `aug` did this to `b`: the fitted value buys nothing over the searched form. | an impossible question becomes an unnecessary one | already done for `b`; the remaining candidate is the ternary boundary width `s`, corpus-dependent | 0 |
+| 8 | **Exhaust the declared space**: 6 knobs x 3 levels = 729 cells, 1.5-sigma kill gate, control cache. | "which corner is right" becomes a table lookup | does the measured best cell beat the current corner by more than the gate | 8 h GPU |
+| 9 | **Raise the multiplier** (a cutlass-grade int8 GEMM), so a nat costs less wall clock. | the quota ceiling, not the math | today 0.73 T-MAC/s = 1.1% of the T4 int8 peak | weeks |
+| 10 | **A law-designed corpus** (structure redundancy per M9). | the data wall | a redundant corpus transfers inside its own structure world and still scores ~0 on real GSM8K, whose S/n is 0.79. Redundancy is not coverage | 1 day + one Kaggle session |
+
+Order of spending among these: 1 (measured, and it reorders 10), 4, 3, 2, 6, 5, 8, 9. Lever 10 is
+blocked by its own reading: real GSM8K is structurally unique per row, so a redundant corpus cannot
+substitute for coverage, and coverage needs either capacity or annotation that does not exist here.
+
 # Part IV -- the KV and efficiency axis (wish 3)
 
 ## What is already measured
@@ -778,6 +801,18 @@ listed in cost order and none of them needs a bigger model.
   the candidate set at k = 32/128/512. If coverage is below ~0.2 the route dies before any model work.
   Gate: EM at k=128 must beat greedy generation by 3x at <= 3x tokens (same gate as T22.3, which this
   supersedes for the structured case). Cost: 1 day CPU, then one short GPU arm.
+  **MEASURED AND RE-SPECIFIED (`bench/enum_math.py`, 2 min CPU).** Coverage is not the problem: a
+  formula of at most 2 nodes over the question's own numbers plus `{0..6,10,12,60,100}` reaches the
+  gold value in **91.7%** of 4,171 rows. The problems are size and ambiguity. The candidate set has a
+  **median of 4,064 distinct values per row** (400-row uncapped probe: median 4,064, max 14,482), so
+  the cap is near the true size and coverage is measured on a near-complete set, and **76.4% of rows
+  have a wrong answer reachable in the same set** (each operand +1 recomputed). 22% of hits are
+  trivial (the gold equals a number already in the question). Value coverage also overstates
+  structural coverage by 2x: only 44.3% of golds are themselves 2 nodes or fewer. Consequence: the
+  ranker is the whole problem, and a ranker at this size is a different project from T22.11 as
+  written. The gate is therefore unchanged (3x greedy EM at <= 3x tokens) but the first step becomes
+  a ranker measurement, not an enumerator: does any cheap scorer (candidate length, agreement with a
+  kNN-retrieved template, model log-prob) put the gold answer in its top 8 of 4,064?
 - **T22.12 repeat the structure in the data (largest data change).** The existing pipeline already
   resamples numbers (`bench/gsm8k_aug.py`, measured: number resampling alone does NOT help, 0.00 held
   out, because the structure is what does not repeat). The untested change is structural paraphrase:

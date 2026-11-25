@@ -4356,3 +4356,41 @@ table gplearn reaches **0.2231**, *worse* than the two-node `log S` at 0.1553.
   The plateau where two independent engines agree is the resolution floor of a seven-point table.
 - Consequence for the plan: stop asking the law tables for closed forms. A law that is meant to decide
   something needs enough points to be identified, and nothing in the stack currently produces that.
+
+## Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)
+
+The open question was whether the output space can be closed: instead of generating an expression,
+enumerate every expression over the question's own numbers and let a model rank them. If the gold
+value is in the set and the set is small, the wall becomes a ranking problem.
+
+Protocol: `python -m bench.enum_math --src data/math/gsm8k_sym.txt --nodes 2 --cap 4000` over all
+4,171 distilled rows (2 min 7 s, CPU, no model), plus a 400-row probe at `--cap 10000000` to check
+that the cap is not doing the work. Candidate values are the numbers in the question, then every
+`a op b` over the previous level, with `op` in `+ - * /`, plus the constants `{0..6, 10, 12, 60,
+100}` at level 0. Values are deduped to 9 significant digits.
+
+| quantity | full 4,171 rows, cap 4,000 | 400-row probe, uncapped |
+|---|---:|---:|
+| gold value reachable | **0.9173** | 0.9400 |
+| hit at node 0 / 1 / 2 | 922 / 1,932 / 972 | 89 / 190 / 97 |
+| median candidate set | 4,001 | **4,064** |
+| max candidate set | 4,564 | 14,482 |
+| a wrong answer also reachable | **0.7638** | 0.7975 |
+
+Reading, in order of how much it matters:
+
+- **Coverage is not the problem.** A two-node formula reaches the gold value in 92% of rows. The
+  route does not die on coverage.
+- **Size is.** The set is thousands wide, and the uncapped probe's median of 4,064 shows the 4,000
+  cap was near the true size rather than binding, so the measurement is not an artefact of the cap.
+- **A wrong answer is inside the set in 76% of rows.** The decoy is the gold expression with one
+  operand incremented by 1 and recomputed, i.e. the mistake a model actually makes. So correctness
+  cannot be read off membership; it needs a ranker, and a ranker that puts the gold in the top 8 of
+  4,064 is a different project from the one T22.11 described.
+- **Value coverage overstates structural coverage by 2x.** Only 44.3% of gold expressions are
+  themselves 2 nodes or fewer, yet 91.7% of gold *values* are reachable at 2 nodes. Much of that
+  coverage is arithmetic coincidence, not structure.
+- 22% of hits are trivial: the gold value equals a number already present in the question.
+
+Consequence recorded in `docs/PLAN.md` T22.11: the gate is unchanged (3x greedy EM at <= 3x tokens),
+but the first step is now a ranker measurement, not an enumerator build.
