@@ -6015,3 +6015,29 @@ per-element bias divisions and multiply one scalar into the step size. E3 is app
 remove somewhere on the square root without losing anything" is false for the term that matters: the
 `(g/b)^2` under the root is what carries the rule's direction, and it changes more than 1% of the update
 for 47% of coordinates.
+
+## The boundary cliff is a collapse, not too much churn
+
+Protocol: `python -m bench.hump` over `logs/diag_sweep.json` (200-step micro/wt2 arms, the only stored
+table that carries both a boundary and a per-step code-churn statistic). `G` computed from the arm's
+`(a, s)` and the measured bump mass `p(s)`; `flip` is the mean of the last three diag rows; `near` is the
+fraction of weights within the bump.
+
+| policy | a | s | G | flip | near | val |
+|---|---:|---:|---:|---:|---:|---:|
+| bnd_a0.25 | 0.25 | 0.05 | 1.62 | 0.0645 | 0.273 | 6.0193 |
+| bnd_wide | 0.50 | 0.25 | 2.11 | 0.0489 | 0.172 | 6.0109 |
+| bnd_a0.5 | 0.50 | 0.05 | 2.76 | 0.0493 | 0.249 | 5.9743 |
+| grad_bnd_a0.5 | 0.50 | 0.05 | 2.76 | 0.0502 | 0.253 | 5.9202 |
+| **bnd_a1.0** | 1.00 | 0.05 | **23.26** | **0.0004** | **0.058** | 6.1905 |
+
+Across the five policies corr(G, flip) -0.974 and corr(G, val) +0.905, but the sign is the opposite of a
+churn story: at `a=1.0` the flip rate falls 100x (0.049 -> 0.0004) and the near-threshold mass falls 4x.
+So the cliff above G~21 is not "codes flip too fast"; the multiplier's pole at `|w|/gamma -> 0` pushes
+small weights onto the boundary, the row normaliser (mean of `k`) then divides by a near-zero value, and
+the run saturates: almost no code moves for the rest of training and the model underfits.
+
+Caveat on what this does NOT show: the interior optimum (best at G 11-16 in the 700-step tables) sits
+outside this table's safe-range coverage (max G 2.76 here), and no stored diag row carries `a` in
+0.9-0.98. So "churn does not explain the interior optimum" is also asserted without a measurement at
+that range; only the cliff mechanism is measured.

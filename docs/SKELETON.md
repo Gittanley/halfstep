@@ -1169,6 +1169,15 @@ that needs the body.
   def linear_keys(model: NeoX) -> list[str]  #:185  
   def quantise_linears_(model: NeoX, mode: str = "ternary", only: str | None = None) -> int  #:189  
 
+# bench/hump.py (107 lines)
+  DB = ...  #:16
+  P_TABLE = ...  #:18
+  def p_of(s)  #:30  
+  def g_of(a, p)  #:35  
+  def rows()  #:39  
+  def corr(x, y)  #:67  
+  def main()  #:74  
+
 # bench/hybrid.py (135 lines)
   EXE = ...  #:20
   CONFIGS = ...  #:24
