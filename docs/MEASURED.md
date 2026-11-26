@@ -4984,6 +4984,42 @@ activation term, so this is a short extrapolation from a line whose worst leave-
 It is still an extrapolation: the honest claim is batch 4 fits, batch 8 does not, and the separation
 between them is 1,700 MiB, far outside the residual.
 
+### What a step's GPU time is made of: 2,855 launches, and no host gap at all
+
+Profiled one reference-rung integer step (batch 8, context 512, no activation checkpointing) with
+`torch.profiler`, CUDA activity only:
+
+| kernel | launches | ms | share |
+|---|---:|---:|---:|
+| fused attention backward (`fmha_cutlassB_..._sm75`) | 8 | 45.5 | 19.4% |
+| dp4a weight gradient | 32 | 25.0 | 10.7% |
+| dp4a forward GEMM | 32 | 19.6 | 8.4% |
+| dp4a input gradient | 32 | 19.5 | 8.3% |
+| elementwise (all shapes) | 305 | 13.6 | 5.8% |
+| head GEMM, `volta_sgemm_32x128_nt`, fp32 | 1 | 9.7 | 4.1% |
+| activation quantiser (`qacts_rows4`) | 66 | 9.0 | 3.8% |
+| fused attention forward | 8 | 8.6 | 3.7% |
+| weight quantiser (`qfixed_rows_multi`) | 64 | 7.6 | 3.2% |
+| absmax (`qmax_rows_multi`) | 64 | 6.0 | 2.6% |
+| **total** | **2,855** | **234.7** | |
+
+Wall time for the same step is 300.9 ms with 302.8 ms of kernel time in the checkpointed variant, i.e.
+**the kernels and the wall clock are the same number** (within 2 ms): every launch is already pipelined
+behind the GPU, there is no host-side gap to reclaim. The mean kernel is 0.082 ms.
+
+Three consequences.
+
+- **The fusion lever is about GPU time, not launch count.** The quantisers are 194 launches and 16.6 ms
+  (7.1%); the dp4a pair is 96 launches and 64.1 ms. Fusing the three quantiser kernels into their producers
+  removes ~7% of a step, and that is the whole size of the prize at this rung - which agrees with the
+  earlier estimate that a fused quantiser caps at 0.24% of a step for the small tensors it can reach.
+- **Attention is the single largest block at 23%** (54.1 ms), and it is the fused memory-efficient kernel
+  already; there is no cheap substitute on a card with no FlashAttention (`sdpa_kernel` raises
+  `No available kernel`).
+- **The head GEMM runs at 1.78 T-MAC/s in fp32** (17.2 G-MAC in 9.7 ms) while the dp4a path runs near
+  4 T-MAC/s, and it is one launch of 9.7 ms - the largest single kernel after attention. It is already
+  measured as not worth replacing with the chunked int8 head at this size.
+
 ## More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever
 
 `bench/tokens_law.py` fits `nats(D) = c + a * D^-b` (D in millions of tokens) by scanning `b` with a
