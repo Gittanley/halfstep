@@ -333,7 +333,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (910 lines, 80.0 KB)
+## docs/PLAN.md (995 lines, 86.7 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -411,6 +411,11 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Tier 2 -- the four compressions, priced by what they can move  #:773
   Tier 2b -- three routes past the language-to-expression wall (added after the retrieval floor)  #:805
   Order of spending  #:889
+  Part VIII -- third suggestion set, triaged against the measurements already in hand  #:912
+  A. Training algorithms that cost zero export bytes  #:920
+  B. Architecture  #:942
+  C. Inference, post-training, math  #:962
+  Order of spending in this part  #:985
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

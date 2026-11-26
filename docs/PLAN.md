@@ -908,3 +908,88 @@ that fails its gate is retired in writing in `docs/GRAVEYARD.md` rather than ret
   **VRAM IDENTITY MEASURED (`bench/vram_law.py`).** Peak = 12.1 B/param + 65.0 B per activation element + 15.9 B per logit + 20 MiB, leave-one-out 18.3 MiB over 10 plain arms up to 70.4M params (0.6%). The 147M endpoint (d 1024, 11 layers, context 512) predicts 2,567 / 3,409 / 5,094 MiB at global batch 2 / 4 / 8 against 3,600 MiB usable, so it trains without checkpointing only at batch 4, which costs about 0.05 nats at a fixed token budget; checkpointing saves 960 MiB at reference scale and buys the batch back in speed rather than quality.
   **TOKENS LAW MEASURED (`bench/tokens_law.py`).** `nats(D) = 0.6134 + 2.4417 * D^-0.1514` (D in millions) on the reference rung, leave-one-out 0.018 nats above 82M tokens; a doubling is worth -0.128 at 100M and -0.103 at 400M. The LR anneal sits off this curve and is worth 0.120 nats at 368M - larger than the whole lever stack (0.11). Consequence: epoch 2 on the shipped 385M-token run is a ~0.10 nats prediction (12 h local, ~2 h Kaggle), the cheapest remaining change that alters the artefact. Three points cannot identify a saturation law (LOO 0.17), so any new arm needs five points over 4x in D.
   **TIME IDENTITY MEASURED (`bench/speed_law.py`).** Two lines, one per arithmetic. fp32 torch: ms/step = 0.483 per G-MAC + 10.02 per k-token + 15 (leave-one-out 31.8 ms over nine arms 5.3M-70.4M params). Integer recipe (dp4a + QAT + boundary): 0.233 per G-MAC + 1.26 + 92.7, i.e. 0.485 of the fp32 slope and an intercept that is entirely quantiser launches (37% of a reference step) - the fused-kernel lever, priced. The 147M endpoint costs 14.5 days for 3.0B tokens on fp32 but 8.4 days on the integer recipe at batch 4. A real run measures 1.73x the harness step (determinism 22%, `rule_grad` 10%, loop 5%), so T3.1 = attribute and reclaim that 1.73x before any new kernel: it is the largest local speed lever left and it changes nothing the model learns.
+
+# Part VIII -- third suggestion set, triaged against the measurements already in hand
+
+Thirteen items arrived in three groups (zero-byte training algorithms, architecture, inference and
+math). Each is placed below as ALREADY CLOSED (with the number that closed it, so it is not bought
+twice), CHEAP (under an hour of GPU), or PRICED (hours), and every open one carries a pre-declared
+gate. The general rule of this plan applies unchanged: a term that fails its gate is retired in
+`docs/GRAVEYARD.md`, not retried with another seed.
+
+## A. Training algorithms that cost zero export bytes
+
+| item | status | the number | cost | gate |
+|---|---|---|---|---|
+| MTP (predict t+2, t+3, delete at export) | **CLOSED, do not re-run** | micro/wt2 700 steps, paired seeds 0-2: base 5.5456 vs mtp (lambda 0.3) 7.5955 = **+2.0499** (sd 0.3074); lambda 0.1 also worse (+0.6792). +10.6% params, +12.5% compute | - | - |
+| EMA / SWA over the last 10% of masters | OPEN, no code | - | 40 min | paired <= -0.005 nats, exported and scored, not read from the trainer's own val |
+| LayerDrop / stochastic depth, p 0.05-0.10 annealed to 0 | OPEN, no code | - | 1 h build + 2 x 20 min | paired <= -0.02 at the small rung; step time reported separately |
+| Self-distillation from the champion | **CLOSED at equal size** | T2.3: soft student +0.0355. Nothing transferred | - | - |
+| Curriculum: first 25% at seq 128 for faster steps | **FALSIFIED as a speed claim** | seq sweep at equal tokens: ctx 128 b32 9,661 tok/s vs ctx 256 b16 9,973 vs ctx 512 b8 9,634. Short context is not faster here | - | - |
+| Curriculum: difficulty ordering / entropy warmup | OPEN as A11 (unrun) | late `p_ent` correlates with the arm delta at r +0.945 (p 0.001, n=10 policies) | 1 h build + 2 arms | paired <= -0.02 at the small rung |
+
+**EMA is the one worth buying first.** The reason is arithmetic, not fashion: the ternary grid is
+23.4x coarser than the smallest weight change that helps (`docs/MATH.md` tier-0 row 0.18), so the
+sign of every coordinate is decided by late-step jitter, and averaging the masters before
+`quantize_ternary` is the only zero-byte operation that touches that decision. One trap: the fp32
+masters of a ternary-QAT model are not deployable on their own (they score ~7 nats, trap 59), so the
+arm must average masters and then re-quantise, never score the average directly.
+
+**LayerDrop interacts with depth sharing.** The champion shape already applies 4 unique blocks twice
+(`layers=4, depth=8`), so "skip a residual block" means something different than it does on 8 unique
+blocks. Run it on the plain 8-block arm only, and do not stack the two without a separate control.
+
+## B. Architecture
+
+| item | status | cost | gate |
+|---|---|---|---|
+| SubLN (RMSNorm before `W_o` and `W_down`) | OPEN, no code | 45 min build + 2 x 20 min | paired <= -0.02 at the RMSNorm budget |
+| RoPE + YaRN / NTK scaling | OPEN as T2.5, unchanged | 2 h build + 1 arm | 1024-window prose distinct-5 must clear 0.90, and no loss regression at 512 |
+| Differential attention (two softmaxes, lambda) | OPEN, no code | 2 h build + 2 x 20 min | paired <= -0.02 at the small rung |
+| Gated attention output (sigmoid, rank 16) | OPEN, no code | 1 h build + 2 x 20 min | paired <= -0.02 at the small rung |
+| Cross-layer KV sharing (share K/V over block pairs) | OPEN, no code | 2 h build + 1 arm | bytes halve at <= +0.005 nats |
+
+Two calibration notes, both measured, that set expectations:
+
+- **SubLN's headroom is small here.** The activation quantiser is already 2.9% relative L2 at the head
+  (`_tmp/hstats.py`) and int8 KV survives 10.7% K/V error at +0.000033 nats; the cost curve is
+  quadratic in logit drift with the knee between 10% and 24%. A variance fix therefore has to move
+  something other than quantiser error to beat the gate.
+- **KV sharing is a bytes lever, not a speed lever.** Decode is launch-overhead bound (T=1 9.366 ms
+  against T=256 9.137 ms), so halving KV bytes changes nothing about generation speed on this box. It
+  pays only for long-context batched decoding, which is the same place int8 KV pays.
+
+## C. Inference, post-training, math
+
+| item | status | cost | gate |
+|---|---|---|---|
+| Asymmetric K8 / V4 KV quantisation | OPEN, 3-line change | 20 min | <= +0.005 nats against kv8, bytes 1,088 -> 816 per token per layer |
+| Self-speculative decoding (draft on layers 0-3, verify with 8) | PRICED, predicted null | 3 h | 1.5x tokens/s at identical output; not worth starting before a hand-written decode loop exists |
+| TinyGSM / MetaMathQA warm start + GRPO with a calculator reward | PARTIALLY FALSIFIED, one shape open | 2 h wiring + one Kaggle session | held-out EM > 0.045 (3x the 0.015 floor) with no in-domain gain unless held-out gain moves too |
+
+- **Asymmetric K/V is the cheapest item in this whole part.** `bench/kv_int8.py::QuantKV` takes one
+  `levels` for both sides, so it needs `levels_k` / `levels_v`. The shipped ladder already brackets the
+  answer: kv8 +0.000033, kv4 +0.002729, so K8/V4 must land between them, and the measurement itself is
+  the check that K is the sensitive side rather than V.
+- **Self-speculative decoding is priced against a measured wall, not a guessed one.** A draft pass on
+  4 layers still pays ~6 ms of kernel launches (the step is launch bound, not FLOP bound), so the
+  accept rate would have to carry the whole 1.5x. The 1.5-1.9x in the suggestion assumes a decode loop
+  whose cost is arithmetic; ours is not, until the fused step exists.
+- **The GRPO route is narrowed, not dead.** Warm-starting the 29.6M English checkpoint on real GSM8K
+  tool grammar already failed (0.000 EM, it recites and fabricates), and distil-to-math did not
+  transfer at 13-17M tokens. What has never been tried is a reward computed by the calculator over the
+  model's own `EXPR:` on the tool grammar, which is exactly the search-plus-check shape the
+  enumeration work leaves standing (its own `EXPR` evaluated to gold 80/80 on the synthetic arm). The
+  verifier is `bench/symbolic_math.py::evaluate`; the gate is held-out EM, never in-domain EM.
+
+## Order of spending in this part
+
+1. Asymmetric K8/V4 (20 min, CPU-side change plus one GPU arm). Cheapest real number in the part.
+2. EMA over the last 10% of masters (40 min). The only zero-byte item with an arithmetic reason.
+3. Gated attention output (1 h build + 40 min). Cheapest quality candidate in group B.
+4. SubLN (45 min + 40 min), on the RMSNorm budget so it answers the same question that arm did.
+5. GRPO reward wiring (2 h) before any GPU spend, because the gate is held-out EM and the corpus is
+   already built.
+6. KV sharing (2 h) and differential attention (2 h) last among the architecture items.
+7. LayerDrop only on the plain 8-block arm. Self-speculative decoding only after a hand-written
+   decode loop exists, which is the same body of work as the fused transformer step.
