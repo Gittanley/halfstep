@@ -867,3 +867,6 @@ bench/speed_law.py -- fp32 ms = 0.483/G-MAC + 10.02/k-token + 14.8 (LOO 31.8 on 
 bench/tokens_law.py -- nats = 0.6134 + 2.4417*D^-0.1514 (LOO 0.018 above 82M); doubling worth -0.128@100M, -0.103@400M; anneal worth 0.12 nats (mid-run law misses the 368M point by that); 3 points do not identify it -- next: epoch 2 at 385M is a ~0.10 nats prediction (12 h test)
 bench/mre_law.py -- MRE = (k/2L)*P_in*sqrt(pi/2) + clip, k = min(4, 1+0.4log2 L); measured ladder matched within 1.5% at 64/255 levels, 14% at L=4 (heavy tails); the sqrt law was the wrong family
 bench/mre_law.py::k_star -- optimal grid half-width 1.35..3.10 sigma for L 2..255; deployed rule optimal to 8 levels, 18.6% wide at 255 (embedding only), worth ~0.0002 nats => not pursued
+bench/energy.py -- idle 23.5-24.4 W; int path 6.586 mJ/token total, 3.378 marginal, lever stack 6.680/3.775; 385M epoch = 0.36 kWh -- J/nat needs a loss rate, not quoted
+bench/kv_rank.py -- K 99% energy rank 10/64 (95% at rank 1), V 40/64; layer-0 K r=16 moves scores 0.13% -> K half cheap to try, V needs an arm -- next: K-only latent arm (40 min) if wanted
+bench/kv_rank.py bug -- .transpose(-3,-2).reshape(-1,hd) merged tokens into batch (reported K 50.5, V 25.5 = opposite conclusion); batched SVD slices with [:, :r] hit the batch dim -- keep t.reshape(-1, t.shape[-2], t.shape[-1])

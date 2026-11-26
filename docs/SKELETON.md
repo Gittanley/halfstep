@@ -867,6 +867,13 @@ that needs the body.
   static void run(...  #:9
   int main(...  #:33
 
+# bench/energy.py (116 lines)
+  IDLE_S = ...  #:24
+  def _draw() -> float  #:27  
+  def sample(stop: threading.Event, out: list[tuple[float, float]]) -> None  #:35  
+  def integrate(pts: list[tuple[float, float]]) -> float  #:43  
+  def main() -> None  #:50  
+
 # bench/enum_math.py (199 lines)
   OPS = ...  #:31
   CONSTANTS = ...  #:37
@@ -1160,6 +1167,12 @@ that needs the body.
   @torch.no_grad() def greedy_cached(model, idx, steps)  #:29  
   def timed(fn, model, idx, steps, repeats=3)  #:40  
   def main(argv=None)  #:53  
+
+# bench/kv_rank.py (89 lines)
+  ART = ...  #:24
+  def rank_for(sv: torch.Tensor, energy: float) -> torch.Tensor  #:27  
+  def truncate(x: torch.Tensor, r: int) -> torch.Tensor  #:36  
+  def main() -> None  #:41  
 
 # bench/lmeval_suite.py (157 lines)
   ARTIFACT = ...  #:28
@@ -2413,6 +2426,10 @@ that needs the body.
   def test_cached_generation_reproduces_greedy_text()  #:26  
   def test_static_cache_matches_the_uncached_forward()  #:46  
   def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path()  #:63  
+
+# tests/test_kv_rank.py (16 lines)
+  def test_full_rank_truncation_is_the_identity()  #:6  
+  def test_a_rank_one_matrix_needs_one_direction_and_the_rank_is_monotone()  #:11  
 
 # tests/test_lmeval_suite.py (56 lines)
   TOKENIZER = ...  #:15

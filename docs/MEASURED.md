@@ -5271,3 +5271,50 @@ is the surrounding loop (shard reads, logging, evaluation, checkpoint writes). N
 the same step is 248 ms in isolation. 1.73x separates the shipped throughput from the floor of this
 arithmetic, and it is the largest speed lever left on this box that does not change what the model learns.
 
+## A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V
+
+`bench/energy.py` samples the card's own power counter (`nvidia-smi --query-gpu=power.draw`, 0.5 s
+interval) across one real `trainer/train.py` process and integrates it by the trapezoid rule over the
+sample timestamps. Subtracting idle is done per second, so the marginal column is not a guess about
+which seconds were busy.
+
+Idle draw on this shared card: **23.5-24.4 W** over two runs. Reference rung, 40 steps, batch 8,
+ctx 512 = 163,840 tokens, `--int --qat acts`:
+
+| arm | wall | mean draw | J/token total | J/token marginal |
+|---|---:|---:|---:|---:|
+| int path, AdamW | 22.4 s | 48.3 W | **6.586 mJ** | **3.378 mJ** |
+| int path, `rule_grad` + tight boundary | 19.5 s | 56.0 W | **6.680 mJ** | **3.775 mJ** |
+
+Energy per token tracks the step and not the lever: the two arms differ by 5% on the marginal column
+while differing by 12% on wall clock, one 40-step run each. Half of what the card draws is state it
+holds while doing nothing. A full 385M-token epoch of the shipped recipe costs 3.378 mJ x 385e6 =
+**1.30 MJ = 0.36 kWh** at the marginal rate; no J/nat figure is quoted, because a nat needs a loss
+rate and the first 40 steps of a run are head-dominated.
+
+`bench/kv_rank.py` answers the other unmeasured axis: with the shipped artifact (d 512, 8 heads,
+head_dim 64, 8 blocks), 2 real held-out batches of 512 tokens fed one position at a time through
+`TinyLM.forward_cached`, the singular values of every cached K and V matrix (one per batch and kv
+head) give the smallest rank that retains a fraction of the energy:
+
+| tensor | 99% energy | 95% energy |
+|---|---|---|
+| K | median **10.0 of 64** (16%), max 35 | median **1.0 of 64** |
+| V | median **40.0 of 64** (62%), max 58 | median 23.0 of 64 (36%) |
+
+So keys are almost a single direction per head and values are not: K passes the pre-declared gate
+(r <= hd/2 at 99%) with a 3x margin, V misses it (40 against 32). Truncating layer-0 K to r=16 moves
+the attention score matrix by 0.13% relative and r=32 by 0.05%, so the K half is cheap to try; the V
+half cannot be argued from decay and would need the 40-minute rank-r arm to price in nats. 95% at rank
+1 for K is a warning rather than a plan: it says one direction carries most of the key energy, not that
+dropping the rest is free.
+
+Two of my own bugs here, both silent:
+
+- A `.transpose(-3, -2).reshape(-1, hd)` merged the token axis into the batch axis, which reported K
+  99% at rank 50.5 and V at 25.5 of 64 - the opposite conclusion to the table above. Keep the token
+  axis explicit: `t.reshape(-1, t.shape[-2], t.shape[-1])`.
+- Slicing a batched SVD with `u[:, :r]` / `vh[:r]` slices the BATCH dimension, not the rank, and
+  `s[..., :r, None]` broadcasts along the wrong axis. For a batched reconstruction it is
+  `u[..., :, :r] * s[..., None, :r]` then `@ vh[..., :r, :]`, and a full-rank call must reproduce the
+  input to 1e-5 before any truncation number is believed (`tests/test_kv_rank.py`).
