@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (945 lines, 119.4 KB)
+## NOTES.md (946 lines, 120.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (6043 lines, 362.0 KB)
+## docs/MEASURED.md (6074 lines, 369.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -318,6 +318,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The blind spot was not hiding anything  #:5976
   Cutting corners on the ternary hot path: two are free, and the square root is not one of them  #:5996
   The boundary cliff is a collapse, not too much churn  #:6019
+  The Newton-Schulz coefficients are tuned for a step count, and the stock five-step chain is not the tight pola  #:6045
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -482,7 +483,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (125 lines, 20.3 KB)
+## docs/MATH.md (126 lines, 20.8 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
   Tier 1 -- trivia, and the seeds of better questions  #:54

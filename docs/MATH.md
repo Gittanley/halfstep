@@ -123,3 +123,4 @@ bounds, identities, reparameterisations) and fails where the object is measured 
 loss, a decoder, a corpus, an allocator peak).** Two formulas changed what ships -- the ternary
 model 0.1 and the update rule 0.2 -- and 0.2 arrived by search, not by derivation.
 | dL of any small perturbation | `dL = g.dw + 0.5 dw'H dw`, exact to 6e-05 on a 1.55e-02 effect (4 and 16 batches); the linear term alone is 1.84x too large and curvature cancels 47.9% | `bench/hess_scale.py` |
+| 1.17 | Muon's orthogonalisation is a scalar polynomial map per singular value, `f(s) = a s + b s^3 + c s^5`, so its quality is a function of the coefficient TRIPLE and the STEP COUNT together (stock five-step band 0.318 saturates at four steps; a four-step refit reaches 0.121). Measurable with no GPU. |

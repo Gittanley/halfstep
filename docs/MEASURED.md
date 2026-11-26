@@ -6041,3 +6041,34 @@ Caveat on what this does NOT show: the interior optimum (best at G 11-16 in the 
 outside this table's safe-range coverage (max G 2.76 here), and no stored diag row carries `a` in
 0.9-0.98. So "churn does not explain the interior optimum" is also asserted without a measurement at
 that range; only the cliff mechanism is measured.
+
+## The Newton-Schulz coefficients are tuned for a step count, and the stock five-step chain is not the tight polar
+
+Muon's orthogonalisation acts on the singular values of a matrix one at a time. With `aa = x x^T` (eigenvalues
+`s^2`) the iteration `x = a*x + (b*aa + c*aa@aa) @ x` is, per singular value, exactly the scalar polynomial
+
+    f(s) = a*s + b*s^3 + c*s^5
+
+so the quality of the chain is a property of the POLYNOMIAL and can be measured on a grid with no GPU and no
+training run (`bench/ns_poly.py`, `python -m bench.ns_poly`). The shipped triple (3.4445, -4.7750, 2.0315) is
+tuned for five steps; re-solving the minimax for each step count on `s` in [0.01, 1]:
+
+| steps | coefficients | max abs deviation from 1 | min s reached |
+|---|---|---|---|
+| 5 stock | (3.4445, -4.7750, 2.0315) | **0.3182** | 0.4705 |
+| 3 refit | (3.7470, -4.5387, 1.5192) | 0.4462 | |
+| 4 refit | (3.1874, -4.4350, 2.1379) | **0.1206** | 0.1030 |
+| 5 refit | (2.6734, -3.2237, 1.5486) | **0.0290** | 0.1361 |
+
+Two facts follow. The stock chain saturates: steps 4 and 5 give the same band 0.3182, so the fifth iteration
+buys nothing. And the coefficients are not interchangeable across step counts, because four refit steps reach
+a band 2.6x tighter than five stock ones at 80% of the cost. Fraction of the grid landing within 1% of a unit
+singular value: stock five steps 0.022, refit five steps 0.608.
+
+The cheaper family is closed: dropping the quintic term (two matmuls per iteration instead of three) refits to
+a sign-flipped `a` (-2.3753 at four steps) and a band of only 0.6281, so the cubic-only iteration cannot replace
+the quintic one. Measured cosine of the direction against a converged NS10 on a decayed spectrum: NS1 0.403,
+NS2 0.508, NS3 0.577, stock NS5 0.710, i.e. even five stock steps are a coarse polar factor.
+
+`bench/muon2.py` therefore carries three coefficient sets and compares them at equal WALL CLOCK, the axis Muon
+lost on in v1 (-0.1877 nats at equal steps, 23% slower per step, tie at equal time).

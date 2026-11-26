@@ -1516,6 +1516,18 @@ that needs the body.
   def k_star(levels, ks=None)  #:74  
   def main(_argv=None)  #:82  
 
+# bench/muon2.py (213 lines)
+  COEFS = ...  #:39
+  def newton_schulz(g, steps=5, coefs=None)  #:46  
+  class Muon2(torch.optim.Optimizer)  #:60  
+    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999), steps=5, reuse=1, coefs="stock")  #:63  
+    @torch.no_grad() def step(self)  #:72  
+  def decayed(seed=0, n=512, decay=0.9)  #:99  
+  def orthogonality(steps, mat=None)  #:108  
+  def run(budget_s, seed, rung_name, train, valid, device, arm)  #:118  
+  ARMS = ...  #:156
+  def main()  #:166  
+
 # bench/near_dup_rate.py (84 lines)
   def scan(path, threshold, stride, cap, m)  #:20  
   def report(path, thresholds, stride, cap, m)  #:63  
@@ -1535,6 +1547,13 @@ that needs the body.
   def summarise(rows, tail)  #:52  
   def main(argv=None)  #:62  
 
+# bench/ns_poly.py (64 lines)
+  GRID = ...  #:18
+  def band(a, b, c, steps, grid=GRID)  #:21  
+  def objective(coef, steps, grid=GRID)  #:29  
+  def refit(steps, seed=0, restarts=12)  #:33  
+  def main()  #:51  
+
 # bench/opt8_fidelity.py (95 lines)
   def _grads(rung="small", dev="cuda")  #:27  
   def _run(ws, gs, opt_name, steps, lr)  #:43  
@@ -1545,6 +1564,15 @@ that needs the body.
     def __init__(self, opt, lr)  #:64  
   def report(ws, gs, steps, lr=1.5e-3)  #:70  
   def main(argv=None)  #:80  
+
+# bench/p_drift.py (76 lines)
+  S_LIST = ...  #:19
+  T = ...  #:20
+  SKIP = ...  #:21
+  def bump_rows(w, s, t=T)  #:24  
+  def p_at(state, s)  #:32  
+  def report(path)  #:44  
+  def main(argv)  #:55  
 
 # bench/pack_price.py (94 lines)
   ART = ...  #:20
@@ -2783,6 +2811,11 @@ that needs the body.
 # tests/test_newton_scales.py (32 lines)
   def _setup(seed=0)  #:12  
   def test_cg_lowers_the_loss_and_its_prediction_is_in_the_right_ballpark()  #:23  
+
+# tests/test_ns_poly.py (21 lines)
+  def test_band_of_the_identity_map_is_the_distance_from_one()  #:6  
+  def test_four_refit_steps_beat_five_stock_steps()  #:10  
+  def test_the_coefficients_muon2_ships_are_the_fitted_ones()  #:16  
 
 # tests/test_opt8.py (56 lines)
   def _run(seed=0, steps=20)  #:13  
