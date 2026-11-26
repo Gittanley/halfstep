@@ -4984,3 +4984,48 @@ activation term, so this is a short extrapolation from a line whose worst leave-
 It is still an extrapolation: the honest claim is batch 4 fits, batch 8 does not, and the separation
 between them is 1,700 MiB, far outside the residual.
 
+## A step's time is one line in two counted terms, and it puts the 147M endpoint at 14.5 days
+
+`bench/speed_law.py` fits step time against the work that can be counted, measuring nine plain arms from
+5.3M to 70.4M parameters (batches 2/4/8 at the two larger rungs, context 512) with two warm-up steps and
+a median of five, synchronising both sides of every step:
+
+```
+ms_per_step = 0.482 * M  +  9.94 * T  +  14.8
+              G-MAC         k-token      launch floor
+
+M = 6 * N_nonemb * B * S / 1e9     (2 forward + 4 backward matmul MACs)
+T = B * S / 1e3                    (everything that is not matmul: norms, softmax, gather)
+```
+
+In-sample max residual 14.5 ms, **leave-one-out max 31.9 ms, rms 13.6 ms, on steps of 39-802 ms** (4% of
+the largest). The slope implies **2.08 T-MAC/s** if every counted MAC were issued at full rate - which is
+what fp32 torch reaches on this card, not the 13.1 T-MAC/s integer ceiling: the fit describes this
+arithmetic, and it would move if the arithmetic did.
+
+What the numbers say, all measured:
+
+| arm | ms/step | G-MAC | tok/s |
+|---|---:|---:|---:|
+| micro b8 | 39.3 | 38.7 | 52,151 |
+| small b8 | 181.4 | 261.2 | 22,580 |
+| reference b8 | 361.5 | 618.9 | 11,330 |
+| big (70.4M) b8 | 802.4 | 1,566.2 | 5,105 |
+
+Throughput falls with size exactly as the fit says, and per token the intercept is 9.94 ms per thousand
+tokens of non-matmul work - the reason a small model cannot be made "efficient per parameter", and the
+reason batch scaling is worth 1.4x from b2 to b8 at the reference rung (10,090 to 11,330 tok/s) but only
+1.03x at 70.4M (4,900 to 5,105): the matmul term grows faster than the intercept.
+
+Priced knobs, same harness, difference from the line:
+
+| arm | ms/step | line | cost |
+|---|---:|---:|---:|
+| reference b8 chunked CE | 390.4 | 353.5 | +36.9 (+10.4%) |
+| reference b8 activation checkpointing | 436.8 | 353.5 | +83.3 (+23.5%) |
+
+Consequence for T13.7: the 147,372,032-parameter endpoint (d 1024, 11 layers, ffn 4096, vocab 8192)
+costs **857.6 ms/step and 2,388 tok/s at global batch 4, i.e. 14.5 days of wall clock for 3.0B tokens**
+on this one card. Batch 8 does not help (1,700.4 ms/step, 2,409 tok/s) because the endpoint is already in
+the regime where the matmul term dominates and the intercept is noise. That number, not the "8 weeks"
+quota figure, is the local cost of the endpoint; the quota figure is about GPU-hours on rented T4s.

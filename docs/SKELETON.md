@@ -1672,6 +1672,14 @@ that needs the body.
   def run_arm(seed, rung, dev, cfg, total_steps, half, frac, train_dir, eval_batches)  #:62  
   def main()  #:82  
 
+# bench/speed_law.py (156 lines)
+  OUT = ...  #:30
+  def macs_g(model, batch, seq)  #:33  
+  def time_step(cfg, batch, seq, steps=5, dev="cuda")  #:38  
+  def fit(rows)  #:63  
+  def loo(rows)  #:70  
+  def main(argv=None)  #:79  
+
 # bench/speed_tax.py (80 lines)
   def timeit(model, opt, cfg, source, batch, seq, label)  #:29  
   def main()  #:46  
@@ -2620,6 +2628,11 @@ that needs the body.
   def test_model_loss_is_used_when_no_loss_fn_is_passed()  #:123  
   def test_factorized_head_uses_the_same_loss_path()  #:133  
   def test_micro_rung_builds_and_steps()  #:141  
+
+# tests/test_speed_law.py (38 lines)
+  def test_macs_count_the_body_and_not_the_tables()  #:11  
+  def test_the_counted_terms_scale_the_way_the_line_assumes()  #:20  
+  def test_the_fit_recovers_planted_coefficients_and_loo_flags_an_outlier()  #:30  
 
 # tests/test_steopt_rules.py (32 lines)
   def _units(seed=0)  #:6  
