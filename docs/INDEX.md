@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (911 lines, 113.9 KB)
+## NOTES.md (913 lines, 114.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5692 lines, 338.1 KB)
+## docs/MEASURED.md (5733 lines, 340.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -304,6 +304,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Five structure finders on the telemetry database: the map does not generalise to an unseen rule  #:5585
   No telemetry channel adds anything to the loss curve (the apparent exception is a weak baseline)  #:5637
   The inverse problem was never posed: the databases do not store the knobs  #:5667
+  The banked design matrix cannot identify a knob: 2 rows per varied value against 11 needed  #:5694
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

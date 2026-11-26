@@ -909,3 +909,5 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   than the 28-point curve (0.0106 vs 0.0244). Telemetry verdict final: aggregate features only.
 
 2026-11-26 -- inverse problem was unposed: arm databases store outcomes, not knobs. `bench/knob_table.py` builds `logs/arms.jsonl` (163 rows, 71 recorded + 92 inferred). Self-test: quadratic surface recovers a known knob optimum (a 0.5394/s 0.0501, MAE 0.0020) where lightgbm as optimiser reads 0.0206 and lands 0.018 below truth -> trees rank, surfaces locate. Plan Part IX has the assignment per package.
+
+2026-11-26 -- S2 inverse problem measured: `bench/knob_fit.py` on `logs/arms.jsonl` (92 rows with a val, 31 settings). Ridge beats the mean under leave-one-run-out (0.2123 vs 0.2970) but only 0.2715 vs 0.2932 leave-one-arm-out, and LOSES on the boundary knob (0.6010 vs 0.5853) => no extrapolation. Resolved knobs: aug_p3 +0.1404, grad_c +0.1027, seed -0.0567. Five knobs never varied = untested not null. Gate 0.008 needs 11 rows per knob value at seed noise 0.0092; the matrix holds 2. Positive control passes (t 132.65), so the FAIL is valid. Next: designed sweep, one knob at a time.

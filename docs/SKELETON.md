@@ -1176,6 +1176,26 @@ that needs the body.
   def main()  #:82  
   def parse()  #:128  
 
+# bench/knob_fit.py (250 lines)
+  NUM = ...  #:20
+  SEED_SD = ...  #:23
+  IMPUTE = ...  #:24
+  def load(path: str = "logs/arms.jsonl") -> list[dict]  #:27  
+  def design(rows: list[dict]) -> tuple[np.ndarray, np.ndarray, list[str], np.ndarray, np.ndarray]  #:42  
+  def _standardise(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]  #:64  
+  def fit_ridge(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> tuple  #:71  
+  def predict_ridge(beta: np.ndarray, mu: np.ndarray, sd: np.ndarray, x: np.ndarray) -> np.ndarray  #:80  
+  def fit_tree(x: np.ndarray, y: np.ndarray, seed: int = 0)  #:85  
+  def _mae(a: np.ndarray, b: np.ndarray) -> float  #:92  
+  def random_folds(n: int, k: int = 10, seed: int = 0) -> list[np.ndarray]  #:96  
+  def group_folds(labels: np.ndarray) -> list[np.ndarray]  #:101  
+  def holdout(x, y, folds, label) -> dict  #:105  
+  def knob_effects(x, y, names) -> tuple[list[dict], list[str], float, float]  #:123  
+  def needed_arms(sd_y: float, target: float = 0.008, z: float = 1.96) -> int  #:160  
+  def control(x, y, names, rules, knob: str = "grad_c", effect: float = 0.30, noise: float = 0.02, seed: int = 0)  #:165  
+  def run(path: str = "logs/arms.jsonl") -> dict  #:184  
+  def main() -> None  #:217  
+
 # bench/knob_table.py (262 lines)
   KNOBS = ...  #:18
   DIMS = ...  #:38
@@ -2497,6 +2517,13 @@ that needs the body.
   def test_a_noisy_arm_flips_from_kept_to_killed_as_the_gate_tightens(): # delta spread 0.02 over 3 seeds => se ~0.012; a mean of -0.01 needs m >= 0.85 to be killed  #:14  
   def test_frontier_is_monotone_in_m()  #:23  
   def test_arm_groups_needs_two_seeds_to_report_a_spread()  #:33  
+
+# tests/test_knob_fit.py (60 lines)
+  RULES = ...  #:9
+  def _rows(n_per=4, seed=0)  #:12  
+  def test_a_known_knob_effect_is_recovered_from_synthetic_targets()  #:33  
+  def test_a_constant_knob_is_untested_not_null()  #:42  
+  def test_arms_needed_matches_the_power_formula()  #:54  
 
 # tests/test_knob_table.py (24 lines)
   def test_every_record_carries_every_knob_and_dim()  #:4  

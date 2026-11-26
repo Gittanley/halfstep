@@ -5484,7 +5484,7 @@ This is 1.37x on the step and it moves the biggest single fixable item in the pr
 self CUDA time per 3 steps: `_IntLinearBackward` 63.4 ms (96 calls, launch-bound), attention backward
 45.8 + 45.8 ms (sm_75 cutlass kernel, not improvable without sm_80), `dp4a_dw_kernel` 25.5,
 `_IntLinear` 23.6, `dp4a_gemm_kernel` 20.0, `dp4a_dx_kernel` 19.7, `qacts_rows4_kernel` 9.0 (198 calls),
-`qfixed_rows_multi_kernel` 7.7 and `qmax_rows_multi_kernel` 6.1 (192 calls each) — the quantiser trio
+`qfixed_rows_multi_kernel` 7.7 and `qmax_rows_multi_kernel` 6.1 (192 calls each) - the quantiser trio
 and `_IntLinearBackward` are the next block, at ~50 ms per step together.
 
 ### After the optimiser kernel the step has two walls, GPU and CPU, at the same height
@@ -5690,3 +5690,44 @@ surrogate alone put the reported minimum 0.018 BELOW the truth at a point whose 
 MAE **0.0020** and lands the optimum. So the roles split: trees rank settings and report importance,
 a smooth surface locates the optimum. Procedure: `lightgbm` for the map, quadratic response surface
 (or `pygam`) for the argmin, and one confirming GPU arm for the claim.
+
+## The banked design matrix cannot identify a knob: 2 rows per varied value against 11 needed
+
+`bench/knob_fit.py` poses the inverse problem (Part IX.1-IX.2) on `logs/arms.jsonl`: predict val
+from the knob vector, then ask which knobs the data resolves. Fit is `design()` (14 columns: 8 numeric
+knobs imputed to `IMPUTE` at their default, plus one-hot rules), ridge with a closed-form
+leave-one-out, and `lightgbm` for the nonlinear arm. Three holdouts plus a permuted target.
+
+| holdout | folds | baseline (mean) | ridge | tree |
+|---|---:|---:|---:|---:|
+| leave-one-run-out | 10 | 0.2970 | **0.2123** | 0.2692 |
+| leave-one-arm-out (rule) | 7 | 0.2932 | 0.2715 | 0.2636 |
+| leave-out `grad_c = 0.25` | 1 | 0.4674 | 0.2236 | 0.2843 |
+| leave-out `bnd_a != 0.5` | 1 | 0.5853 | 0.6010 | 0.5888 |
+| permuted target | 10 | 0.2980 | 0.2916 | 0.2778 |
+
+Positive control PASSES: replacing the target with a known `grad_c` effect (0.30 nats per sd) plus
+0.02 noise recovers the knob at t 132.65, and the ridge beats the baseline under BOTH the run
+holdout (0.0172 vs 0.1115) and the arm holdout (0.0828 vs 0.1239). So the pipeline can see a real knob
+effect and the real-data null is valid, not void.
+
+What the real data resolves (effect per sd, 95% CI from a pseudo-inverse fit): `rule=aug_p3`
++0.1404 (t 4.90) | `grad_c` +0.1027 (t 3.37) | `seed` -0.0567 (t -2.06) | `rule=grad` -0.0597
+(t -1.95) | `bnd_a` +0.0521 (t 1.90) | `rule=aug_sched` -0.0486 (t -1.69). Three resolved.
+Five knobs were NEVER VARIED in any saved row and are therefore untested, not null: `lr_scale`,
+`thresh`, `band`, `sketch_k`, `bnd_s`.
+
+The two failures that matter:
+- **No extrapolation in the boundary knob.** Holding out every `bnd_a != 0.5` row, the ridge reads
+  0.6010 against the mean baseline's 0.5853: it does worse than predicting the average. The knob's
+  effect is only identifiable inside its visited range, which is exactly the regime a proposer needs.
+- **The data is an order of magnitude too thin.** A sweep tight enough to resolve 0.008 nats at the
+  measured seed noise 0.0092 needs **11 rows per knob value** (2*(1.96*0.0092/0.008)^2). The banked
+  matrix holds **2** rows on each varied `grad_c` value and **2** on each varied `bnd_a` value. Using
+  the val spread (sd 0.3321) or the residual (0.2619) instead would demand 13,241 or 8,235 arms, which
+  is the wrong yardstick: the spread is the spread of the RULE, not of the knob.
+
+VERDICT: FAIL against the 0.008-nat prediction gate (best 0.2123), with the control passing. The
+inverse problem is now posed and instrumented, but the banked rows cannot answer it. A surrogate
+needs a designed sweep (Part IX.4 S1): ~11 rows per knob value on the knobs that matter, one knob at a
+time, not more arms on the rules.
