@@ -993,3 +993,47 @@ Two calibration notes, both measured, that set expectations:
 6. KV sharing (2 h) and differential attention (2 h) last among the architecture items.
 7. LayerDrop only on the plain 8-block arm. Self-speculative decoding only after a hand-written
    decode loop exists, which is the same body of work as the fused transformer step.
+
+## D. Corrections and twists on the three closed items (checked, not accepted as given)
+
+**1. Cross-capacity distillation is blocked by the tokenizer, not by the idea.**
+The suggestion proposes a 160M FP16 teacher into the 26M ternary student, and flags the tokenizer
+caveat. Measured: Pythia-160M carries `vocab_size 50304` (`data/hf/pythia-160m/config.json`) against
+our `8192` (`data/tokenizer/ts8k.model`). Logit-level distillation is therefore undefined, because a
+teacher distribution over 50,304 rows cannot be compared with a student distribution over 8,192. The
+only same-vocabulary teacher that exists is our own 29.6M model, which is the equal-size arm already
+measured at +0.0355.
+Two routes remain, both priced and neither started:
+- **Text-level (sequence) distillation**, which is vocabulary-agnostic: sample from the teacher with
+  its own tokenizer, train the student on the resulting text with ours. Price: one generation probe to
+  measure tok/s for a 160M fp32 model on this 4 GB card (20 min, no training), then the corpus build.
+  Gate: paired <= -0.02 nats at the small rung against the same-token budget from real text; a
+  teacher's text that is less diverse than TinyStories cannot beat TinyStories.
+- **A larger in-house FP32 teacher on our tokenizer.** The capacity screen's 66M arm was not saved,
+  so this costs one full arm before any distillation spend. Gate: the teacher must first beat 1.5050
+  nats by more than 0.05, or it has nothing to teach.
+
+**2. Short-sequence warmup is dead as a speed lever, permanently.** Confirmed and the reason
+recorded: at T <= 512 the quadratic attention term is small next to the linear GEMMs and the 1,095
+launches per step, and the seq sweep at equal tokens shows ctx 128 b32 = 9,661 tok/s against ctx 256
+b16 = 9,973. No further seq-128 experiment is worth GPU time on this card; it stays in the graveyard
+as a launch-bound result, not a corpus result.
+
+**3. MTP: two of the three proposed mechanisms do not apply to our arm, and the third is testable.**
+- *"Missing MTP transformer block, raw linear head on h_t"* -- **falsified by our own implementation.**
+  `ModelCfg.mtp` adds a full extra `Block` fed by the trunk output and predicts t+2 through the same
+  tied head (`docs/MEASURED.md`), which is the same shape Gloeckle et al. use ("n separate
+  transformer-layer heads"). So this is not the cause. The published threshold is also wider than the
+  suggestion states: the paper's own summary is that multi-token models underperform next-token
+  baselines below roughly 1-3B parameters, studied over 300M-13B (Gloeckle et al., ICML 2024).
+- *"Noisy t+2 gradients overwhelm the clean t+1 signal"* -- **supported by our own data**: the penalty
+  is monotone in the auxiliary weight, +0.6792 at lambda 0.1 against +2.0499 at lambda 0.3 (micro,
+  wt2, 700 steps, 3 paired seeds). Monotone in lambda is what gradient interference predicts and what a
+  capacity collision alone does not.
+- *"Capacity collision at micro scale, so it may flip sign at scale"* -- **testable for 32 minutes**:
+  two reference-rung arms on wt2 (3 epochs, 16 min each, gate 0.05 per arm). Gate for the idea to
+  survive: the reference-rung MTP penalty must be **below +0.5 nats**, i.e. a 4x shrink like the one
+  depth sharing showed between rungs. Our largest rung is 29.6M, still well below the published
+  threshold, so the honest expectation is that the gate fails; the run is worth its 32 minutes only
+  because a 4x shrink would make a 1B-scale retrain argument, and it is the only claim in this set
+  that the local card can settle.
