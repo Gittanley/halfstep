@@ -1898,6 +1898,25 @@ that needs the body.
   int *hc = (...  #:157
   int *href = (...  #:158
 
+# bench/tel_mine.py (246 lines)
+  DBS = ...  #:18
+  OUT = ...  #:19
+  DROP = ...  #:20
+  def load(path)  #:23  
+  def feats(runs, blocks=("mean", "early"))  #:37  
+  def _ridge(X, y, lam=1.0)  #:42  
+  def _ridge_loo(X, y, lam=1.0)  #:49  
+  def _rff(X, y, n_feat=64, gamma=0.02, lam=0.1)  #:60  
+  def kridge(runs, y)  #:70  
+  def linear_vs_rules(runs, y)  #:77  
+  def cluster(runs, strength=0.0)  #:92  
+  def causal(runs, y, strength=0.0, k=8)  #:112  
+  def apriori(runs, y, cut=-0.05)  #:129  
+  def discord_rank(runs)  #:163  
+  def run(path, which)  #:190  
+  def _inject_effect(runs)  #:210  
+  def main(argv=None)  #:217  
+
 # bench/tel_tests.py (216 lines)
   OUT = ...  #:16
   def runs(path)  #:19  

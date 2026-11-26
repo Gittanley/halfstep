@@ -889,3 +889,12 @@ Fused rule kernel x int path: STALLS and is now guarded off. --int + rule_adam/r
   `tests/test_steopt_rules.py::test_a_fused_weight_write_does_not_leave_a_stale_int8_head` fails on the
   old key and passes on the new one.
 
+
+## 2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25
+`docs/MEASURED.md:4903` (the +0.25 figure) was measured with the stale int8 HEAD scale, so the number
+was inflated. Post-fix, both arms on the same lever stack, 8.39M tokens, exported and scored on 128
+batches: `--batch 8` 2.6194 +-0.0131 | `--batch 16` 2.7023 +-0.0131 => **+0.0829** nats. Artifacts
+`_tmp/b8fix.npz` (sha 20eb313ac11dafe7) and `_tmp/b16fix.npz` (sha 81de6f152ff815f4) are in
+`logs/scores.jsonl`. The rule `--batch 4` per rank on Kaggle still stands; only the size changed.
+Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_all.json` (36 runs) with
+`bench/tel_mine.py` -- linear vs rules vs kernel ridge, clusters, PC, itemsets, each with a control.

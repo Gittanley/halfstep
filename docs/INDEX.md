@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (891 lines, 112.8 KB)
+## NOTES.md (900 lines, 113.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -83,8 +83,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
+  2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5579 lines, 336.2 KB)
+## docs/MEASURED.md (5583 lines, 336.6 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -280,26 +281,26 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect  #:4822
   The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence  #:4849
   The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why  #:4862
-  The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4921
-  Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4949
-  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4986
-  What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:5039
-  The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5075
-  The width rule is right where the model lives and 19% wide where it does not  #:5115
-  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5142
-  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5185
-  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5202
-  The run loop costs 1.7x more than the step it wraps  #:5256
-  A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V  #:5274
-  A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic  #:5322
-  K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5356
-  Does K3 stack with GQA (n_kv = 2)?  #:5383
-  Why int8 KV is free: the measured chain from quantiser to loss  #:5418
-  The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5452
-  After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5486
-  `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5503
-  The Kaggle deficit is present at the first checkpoint and constant, not a late plateau  #:5512
-  The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)  #:5543
+  The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4925
+  Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4953
+  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4990
+  What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:5043
+  The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5079
+  The width rule is right where the model lives and 19% wide where it does not  #:5119
+  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5146
+  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5189
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5206
+  The run loop costs 1.7x more than the step it wraps  #:5260
+  A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V  #:5278
+  A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic  #:5326
+  K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5360
+  Does K3 stack with GQA (n_kv = 2)?  #:5387
+  Why int8 KV is free: the measured chain from quantiser to loss  #:5422
+  The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5456
+  After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5490
+  `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5507
+  The Kaggle deficit is present at the first checkpoint and constant, not a late plateau  #:5516
+  The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)  #:5547
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

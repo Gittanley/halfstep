@@ -4899,18 +4899,22 @@ without it, as always):
 | 368M | 1.4914 | | |
 | 393M | | 1.8728 | |
 
-The local control that closes it: the Kaggle recipe itself (`--int --qat acts --opt rule_grad
---boundary 0.5 0.05`) at `--batch 16` on this card, 3,000 steps = 49.2M tokens, `_tmp/b16.log`:
+The local control: the Kaggle recipe itself (`--int --qat acts --opt rule_grad --boundary 0.5 0.05`)
+at `--batch 16` on this card. The first version of this measurement (3,000 steps = 49.2M tokens,
+`_tmp/b16.log`: 2.7656 at 16.4M, 2.3057 at 32.8M) was made while `trainer/model.py::TinyLM._head`
+kept a stale int8 scale behind the fused rule kernel, so its +0.25 nats against an interpolated
+baseline was inflated by a defect the batch-8 arm also carried. Re-measured after the fix
+(commit `1c5d48d`), both arms on the same lever stack, the same 8.39M-token budget, exported and
+scored on 128 batches of the same draw:
 
-| step | tokens | val |
-|---:|---:|---:|
-| 1,000 | 16.4M | 2.7656 |
-| 2,000 | 32.8M | 2.3057 |
+| arm | steps x tok | nats | BPB |
+|---|---:|---:|---:|
+| `--batch 8` | 2,048 x 4,096 | **2.6194** +-0.0131 | 0.8980 |
+| `--batch 16` | 1,024 x 8,192 | **2.7023** +-0.0131 | 0.9264 |
 
-At 32.8M tokens the batch-8 no-lever baseline is ~2.06 by interpolation, so batch 16 costs about
-**+0.25 nats even while carrying the -0.11 lever stack**. The deficit reproduces on the local card.
-Batch 16 is also 35% slower here (6,224 vs 9,538 tok/s) and needs 1,600 MiB against 2,078 because the
-run used `--act-ckpt`.
+So batch 16 costs **+0.083 nats**, not +0.25: the batch effect is real and a third of the size
+recorded before. Batch 16 is also 35% slower here (6,224 vs 9,538 tok/s) and needs 1,600 MiB against
+2,078 because the control used `--act-ckpt`.
 
 Consequence, stated as a rule for the next Kaggle kernel: pass **`--batch 4`** per rank so the global
 batch stays 8, the batch that was measured optimal at a fixed token budget. On 2xT4 that is 94,000
