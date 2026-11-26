@@ -5540,34 +5540,40 @@ Untested-at-horizon knobs common to every Kaggle run: `--int` (`int_gemm/int_dw/
 Untested and specific to v25: micro-batch 4 per rank, which changes the granularity of the per-tensor
 int activation scales that DDP then averages.
 
-## The fused rule kernel silently stalls behind int gradients (found, guarded off, mechanism open)
+## The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)
 
 Measured, rung reference, batch 8, `--qat acts --boundary 0.5 0.05 --no-deterministic`, train loss:
 
-| arm | step 100 | step 200 | step 400 | tok/s |
-|---|---:|---:|---:|---:|
-| `--int --opt adamw` | 4.2234 | 4.1148 | 3.8732 | 14,431 |
-| `--int --opt rule_adam` (fused) | 7.9524 | 7.7452 | 7.5706 | 18,230 |
-| `--int --opt rule_grad` (fused) | 7.9130 | 7.7206 | 7.5706 | 18,230 |
-| `--int --opt rule_aug` (fused) | - | 7.7116 | - | - |
-| `--int --opt rule_adam --no-fused-rule` | 4.1174 | - | - | 12,785 |
-| `--opt rule_adam` (no int, fused) | 4.0272 | - | - | 9,091 |
-| `--int --opt rule_adam`, guard on | 4.2035 | - | - | 13,708 |
+| arm | step 100 | step 200 | tok/s | verdict |
+|---|---:|---:|---:|---|
+| `--int --opt adamw` | 4.2234 | 4.1148 | 14,431 | the fp32-optimizer reference |
+| `--int --opt rule_adam` (fused) | 7.9524 | 7.7452 | 18,230 | the symptom: 1.9 nats behind |
+| `--int --opt rule_adam --no-fused-rule` | 4.1174 | - | 12,785 | the discriminator: the kernel is the trigger |
+| `--opt rule_adam` (no int, fused) | 4.0272 | - | 9,091 | so `--int` alone is fine too |
+| `--int --opt rule_adam` (fused), after the fix | 4.2281 | 4.0387 | 16,220 | matches the torch path, keeps the speed |
 
-So neither `--int` alone nor `rule_*` alone stalls; the combination does, and the discriminator is the
-fused kernel rather than the rule: the same rule on the torch path matches AdamW.
+The optimizer was exonerated by replay before any fix was attempted. Six recorded gradient sets replayed
+through both paths on the int model leave every parameter within 3.6e-07; on the fp32 model five real
+steps agree to 2.4e-07; a fresh-state probe of `rulestep.step` against the torch formula reads 3.3e-06
+across 20 steps on dense, 70%-zero, 1e-25 and denormal gradients. Three of my own "the kernel is 1/9
+wrong" probes were vacuous - their reference formula omitted the moment update `mm = b1*m + (1-b1)*g`, so
+they compared the kernel against a formula that does not exist. Check the reference before the kernel.
 
-What it is not (each measured): the kernel's arithmetic (persistent-state probe against the torch
-formula over 20 steps reads max 3.3e-06 on dense, int8-like 70%-zero, 1e-25 and denormal 1e-42
-gradients); a side stream (none exists in the int training path); non-contiguous gradients (0 of 68);
-betas (torch path 0.95 matches AdamW 0.999); outlier-dominated int8 scales at high loss (dY max/rms is
-10.3 at init versus 20.3 on the trained checkpoint); the int8 weight-gradient path (`--no-int-dw` moves
-the loss by 2e-4).
+The defect is a cache key. `trainer/model.py::TinyLM._head` packed the int8 head on `m._version` alone.
+A torch in-place update bumps that counter; `trainer/csrc/rule_step.cu` writes weights from device code
+and does not. So under `--int` plus a fused rule the head kept the int8 scale it computed at step 0 while
+the fp32 master moved. `Block._lin` already carried `rulestep.WEIGHT_EPOCH[0]` in its key for this exact
+reason (commit `bdbd8c3`); the head was missed. The key is now `(m._version, rulestep.WEIGHT_EPOCH[0])`.
 
-`trainer/loop.py::make_optimizer` therefore disables the fused path whenever `cfg.int_gemm` is set, as a
-`shortcut:` comment, and `--no-fused-rule` exists for probing. Price: int throughput 18.2k to 13.7k tok/s.
+How it was found, in the order the evidence arrived: two arms with bit-identical parameters read
+different train-mode losses (8.5708 versus 8.4379) while their eval-mode losses matched to 6 dp; a fresh
+model loaded with a bit-exact copy of the live weights read the torch value, so the weights were not the
+difference; dropping every `_intp` cache changed nothing, which left the one remaining cached scale. The
+regression test `tests/test_steopt_rules.py::test_a_fused_weight_write_does_not_leave_a_stale_int8_head`
+reads the same batch twice and asserts the two losses agree to 1e-5; it fails on the old key and passes
+on the new one (verified both ways).
 
 Consequence for the Kaggle runs: `kaggle/kernel/cfg_v24.json` and `cfg_v25.json` both carry
-`"int": True` with `"opt": "rule_grad"`, i.e. exactly the stalled combination. Their +0.27 and +0.44 nats
+`"int": True` with `"opt": "rule_grad"`, i.e. exactly this combination. Their +0.27 and +0.44 nats
 deficits stand either way (both artifacts are dominated), but the earlier attribution of that gap to the
-doubled global batch is not safe: this bug alone reproduces a stall of the same size.
+doubled global batch was measured before this bug was known, so it is not safe to keep as a single cause.

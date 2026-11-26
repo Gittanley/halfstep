@@ -25,6 +25,11 @@ import sys
 DLL_PATH = pathlib.Path(__file__).parent / "csrc" / ("rule_step.dll" if sys.platform == "win32" else "rule_step.so")
 MODES = {"adam": 0, "grad": 1, "aug": 2}
 
+# This kernel writes weights without going through torch, so `p._version` does not move and a cache
+# keyed on it goes stale (trainer/model.py kept repacking never, which stalled int runs at the init
+# plateau). Every kernel-side weight write bumps this counter instead.
+WEIGHT_EPOCH = [0]
+
 
 @functools.cache
 def lib():
@@ -48,3 +53,4 @@ def step(p, g, m, v, mode, b1, b2, bc1, bc2, lr, wd, c=0.0, b=1.0):
     )
     if rc != 0:
         raise RuntimeError("rule_step_f32 returned status %d" % rc)
+    WEIGHT_EPOCH[0] += 1

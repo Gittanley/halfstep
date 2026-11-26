@@ -132,13 +132,16 @@ class Block(nn.Module):
         """
         if not self.int_gemm:
             return m(x)
+        from trainer import rulestep  # noqa: PLC0415
         from trainer.inttorch import int_linear, pack_all  # noqa: PLC0415  (no DLL on CPU)
 
         # packing costs 2.1 ms per layer, so it happens once per weight version, not once per call;
-        # any in-place update by the optimizer bumps _version and repacks on the next forward
+        # a torch in-place update by the optimizer bumps _version and repacks on the next forward, and a
+        # kernel-side write (trainer/rulestep.py) bumps the epoch instead because _version stays put
+        key = (m.weight._version, rulestep.WEIGHT_EPOCH[0])
         cache = getattr(m, "_intp", None)
-        if cache is None or cache[0] != m.weight._version:
-            cache = (m.weight._version, *pack_all(m.weight))
+        if cache is None or cache[0] != key:
+            cache = (key, *pack_all(m.weight))
             m._intp = cache
         return int_linear(x, m.weight, self.int_dw, cache[1:])
 
@@ -365,11 +368,15 @@ class TinyLM(nn.Module):
         """Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`."""
         if not (self.cfg.int_gemm and self.cfg.int_head) or not h.is_cuda:
             return F.linear(h, m)
+        from trainer import rulestep  # noqa: PLC0415
         from trainer.inttorch import int8_t, int_linear8  # noqa: PLC0415  (no DLL on CPU)
 
+        # the epoch is in the key for the same reason as `Block._lin`: a fused kernel write leaves
+        # `_version` alone, and a head frozen at its step-0 int8 scale cannot correct for it
+        key = (m._version, rulestep.WEIGHT_EPOCH[0])
         cache = getattr(self, "_head_pack", None)
-        if cache is None or cache[0] is not m or cache[1] != m._version:
-            cache = (m, m._version, int8_t(m))
+        if cache is None or cache[0] is not m or cache[1] != key:
+            cache = (m, key, int8_t(m))
             self._head_pack = cache
         return int_linear8(h, m, cache[2])
 

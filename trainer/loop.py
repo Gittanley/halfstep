@@ -148,12 +148,7 @@ def make_optimizer(model, cfg: TrainCfg):
         (decay if p.dim() >= 2 else no_decay).append(p)
     groups = [{"params": decay, "weight_decay": cfg.weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
     if cfg.opt.startswith("rule_"):
-        opt = RuleAdamW(groups, rule=cfg.opt.removeprefix("rule_"), lr=cfg.lr)
-        # shortcut: the fused rule kernel stalls when the gradient comes from the int path (7.87 vs 4.06 nats
-        # at step 150); upgrade when the interaction is explained, not merely measured
-        if cfg.int_gemm:
-            opt.mode = None
-        return opt
+        return RuleAdamW(groups, rule=cfg.opt.removeprefix("rule_"), lr=cfg.lr)
     make = _OPTS.get(cfg.opt)
     return make(groups, cfg) if make else torch.optim.AdamW(groups, lr=cfg.lr)
 

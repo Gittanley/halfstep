@@ -60,17 +60,45 @@ def test_fused_rule_step_matches_the_torch_path():
             assert rel < 1e-6, "%s: fused step differs from torch at %.2e" % (rule, rel)
 
 
-def test_int_path_keeps_the_rule_on_the_torch_path():
-    """Fused rule updates stall behind int gradients (measured, unexplained), so int runs must not take them."""
+def test_a_fused_weight_write_does_not_leave_a_stale_int8_head():
+    """The head packs its weight on `_version`, and a kernel write does not bump it (2026-11-26 bug).
+
+    The symptom was a train-mode loss that disagreed with a fresh model holding a bit-identical copy of
+    the same weights: the head kept its step-0 int8 scale. Same weights must read the same loss.
+    """
     import dataclasses
 
-    from trainer.configs import get
-    from trainer.loop import make_optimizer
-    from trainer.model import TinyLM
+    import numpy as np
+    import torch
 
-    cfg = dataclasses.replace(get("tiny").train, opt="rule_adam")
-    fp32 = make_optimizer(TinyLM(get("tiny").model), cfg)
-    int_cfg = dataclasses.replace(cfg, int_gemm=True)
-    ints = make_optimizer(TinyLM(dataclasses.replace(get("tiny").model, int_gemm=True)), int_cfg)
-    assert fp32.mode == 0
-    assert ints.mode is None
+    from trainer.configs import get
+    from trainer.data import Shards
+    from trainer.model import TinyLM
+    from trainer.steopt import RuleAdamW
+
+    if not torch.cuda.is_available():
+        return
+    cfg = dataclasses.replace(get("tiny").model, int_gemm=True, int_dw=True, int_head=True)
+    batch = torch.from_numpy(
+        Shards("data/shards_valid").batch(4, 64, np.random.default_rng(7))[0][:, : cfg.ctx].astype("int64")
+    ).to("cuda")
+    torch.manual_seed(0)
+    live = TinyLM(cfg).to("cuda")
+    opt = RuleAdamW([{"params": list(live.parameters()), "weight_decay": 0.1}], rule="adam", lr=1.5e-3)
+    torch.manual_seed(500)
+    loss = live.loss(live(batch[:, :-1]), batch[:, 1:])
+    opt.zero_grad(set_to_none=True)
+    loss.backward()
+    opt.step()
+    assert opt.mode is not None, "this test is about the fused path"
+
+    def read(m):
+        torch.manual_seed(501)
+        with torch.no_grad():
+            return float(m.loss(m(batch[:, :-1]), batch[:, 1:]))
+
+    fresh = TinyLM(cfg).to("cuda")
+    with torch.no_grad():
+        for name, p in fresh.named_parameters():
+            p.copy_(dict(live.named_parameters())[name])
+    assert abs(read(live) - read(fresh)) < 1e-5, "a stale packed head makes identical weights read differently"

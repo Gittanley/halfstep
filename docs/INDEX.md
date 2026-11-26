@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (878 lines, 111.8 KB)
+## NOTES.md (891 lines, 112.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -82,8 +82,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Candidate ranker (measured 2026-11-26)  #:828
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
+  2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
 
-## docs/MEASURED.md (5573 lines, 335.3 KB)
+## docs/MEASURED.md (5579 lines, 336.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -298,7 +299,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5486
   `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5503
   The Kaggle deficit is present at the first checkpoint and constant, not a late plateau  #:5512
-  The fused rule kernel silently stalls behind int gradients (found, guarded off, mechanism open)  #:5543
+  The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)  #:5543
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

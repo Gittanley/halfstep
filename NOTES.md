@@ -876,3 +876,16 @@ trainer/csrc/rule_step.cu + trainer/rulestep.py -- fused optimiser: step 280.8 -
 
 - int-vs-fp32 numeric probes (2026-11-26): `int_linear` fwd/dx matched fp32 exactly and dw to 1.3% on all four shapes incl. GQA `kv` (256,512); tiny 4-arm synthetic (V64 d64 200 steps) int+GQA learns (0.0224 vs 0.0213); forward int cost on trained models = MHA -0.0004 nats, GQA +0.0416 nats and ALL of it from `int_head` (gemm -0.0006). 30-step probe at recipe LR 1.5e-3 collapses BOTH arms on a mid-run checkpoint (2.29 -> 5.62 fp32), so that instrument cannot judge int. Ternary code error: shipped 0.54-0.65 uniform, v25 0.087-0.80 (blocks.0.kv worst). No code bug found; my earlier "int+GQA kernel bug" claim is unsupported.
 Fused rule kernel x int path: STALLS and is now guarded off. --int + rule_adam/rule_grad/rule_aug (fused on) sits at 7.57-7.75 nats at step 200; --int + adamw 4.11, --int + rule_adam on the torch path 4.12, no-int + rule_adam fused 3.85. Kernel is API-correct: persistent-state probe against the torch formula over 20 steps reads 3.3e-06 on dense / int8-like / tiny / denormal gradients, and no stream exists in the int path. Cost of the guard: int throughput 18.2k -> 13.7k tok/s. Kaggle v24/v25 ran int:True with opt:rule_grad, i.e. exactly this combination. trainer/loop.py::make_optimizer sets mode None when cfg.int_gemm; tests/test_steopt_rules.py.
+
+## 2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel
+- `trainer/model.py::TinyLM._head` keyed its int8 pack on `m._version` only; a `rule_step.cu` write never
+  bumps it, so the head kept its step-0 scale. Key is now `(m._version, rulestep.WEIGHT_EPOCH[0])`.
+- Found by: bit-identical weights, train-mode loss 8.5708 vs 8.4379, eval-mode equal to 6 dp; a fresh
+  model with a copied state_dict read the torch value; dropping `_intp` changed nothing.
+- Optimizer exonerated by replay (6 identical gradient sets: 3.6e-07; fp32 2.4e-07). Three of my probes
+  were vacuous because their reference formula omitted `mm = b1*m + (1-b1)*g`.
+- After the fix: `--int --opt rule_adam` 200 steps 4.2281 -> 4.0387, 16,220 tok/s (was 7.7452).
+- Guard `if cfg.int_gemm: opt.mode = None` removed. Test
+  `tests/test_steopt_rules.py::test_a_fused_weight_write_does_not_leave_a_stale_int8_head` fails on the
+  old key and passes on the new one.
+

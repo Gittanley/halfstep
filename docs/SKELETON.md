@@ -337,7 +337,7 @@ that needs the body.
   def pack_all(w)  #:215  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
   def int_linear(x, w, dw_int=False, packed=None)  #:221  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
-# trainer/loop.py (286 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
+# trainer/loop.py (281 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:31  
   def lr_at(step, cfg: TrainCfg) -> float  #:48  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
   def newton_schulz5(g, steps=5)  #:57  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
@@ -349,11 +349,11 @@ that needs the body.
     @torch.no_grad() def step(self)  #:118  
   _OPTS = ...  #:136
   def make_optimizer(model, cfg: TrainCfg)  #:145  
-  def _amp_context(cfg: TrainCfg, dev)  #:161  Autocast context for mixed precision.
-  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:176  One optimiser step with optional micro-batch accumulation.
-  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:216  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
-  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:231  
-  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:243  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
+  def _amp_context(cfg: TrainCfg, dev)  #:156  Autocast context for mixed precision.
+  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:171  One optimiser step with optional micro-batch accumulation.
+  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:211  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
+  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:226  
+  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:238  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
 # trainer/loss.py (169 lines) -- Cross entropy without the logit tensor.
   CHUNK = ...  #:20
@@ -368,7 +368,7 @@ that needs the body.
   def chunked_ce8(x, w, target, chunk=CHUNK)  #:155  `chunked_ce` with the head matmuls on the int8 dp4a kernels. CUDA only; falls back otherwise.
   def chunked_ce8_loss(out, targets, w, cfg)  #:164  Adapter with the same contract as `model.head_nll`, for the flat head only.
 
-# trainer/model.py (415 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (422 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
     def __post_init__(self)  #:55  
   class Block(nn.Module)  #:66  
@@ -376,28 +376,28 @@ that needs the body.
     def _attn(self, cfg, d, hd, share_from)  #:103  Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA.
     def forward(self, x)  #:122  
     def _lin(self, x, m)  #:127  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:145  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _qkv(self, x)  #:160  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:175  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:181  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:200  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def _fwd(self, x)  #:220  
-  class TinyLM(nn.Module)  #:226  
-    def __init__(self, cfg: ModelCfg)  #:227  
-    @staticmethod def _init(m)  #:266  
-    def _embed(self, idx, offset=0)  #:270  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:276  
-    def _lnf(self, x)  #:285  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
-    def head_weights(self)  #:292  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:300  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:307  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:316  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:329  One generation step into fixed buffers. Returns logits for the given positions.
-    def loss(self, out, targets)  #:336  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:364  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:376  
-  def head_nll(out, targets, cfg: ModelCfg)  #:393  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:414  
+    def _mlp(self, x)  #:148  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _qkv(self, x)  #:163  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:178  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:184  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:203  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def _fwd(self, x)  #:223  
+  class TinyLM(nn.Module)  #:229  
+    def __init__(self, cfg: ModelCfg)  #:230  
+    @staticmethod def _init(m)  #:269  
+    def _embed(self, idx, offset=0)  #:273  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:279  
+    def _lnf(self, x)  #:288  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:295  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:303  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:310  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:319  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:332  One generation step into fixed buffers. Returns logits for the given positions.
+    def loss(self, out, targets)  #:339  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:367  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:383  
+  def head_nll(out, targets, cfg: ModelCfg)  #:400  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:421  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -484,11 +484,12 @@ that needs the body.
   @torch.no_grad() def rotate_model(model, h=None, hh=None)  #:61  Rotate the model in place into the basis x' = x @ H. Returns the matrices used.
   @torch.no_grad() def residual_stats(model, batches, device=None)  #:101  Per-token absmax of the residual stream, and the error of one static per-tensor int8 scale.
 
-# trainer/rulestep.py (50 lines) -- trainer/rulestep.py -- the whole optimiser update for one tensor in one CUDA launch.
+# trainer/rulestep.py (56 lines) -- trainer/rulestep.py -- the whole optimiser update for one tensor in one CUDA launch.
   DLL_PATH = ...  #:25
   MODES = ...  #:26
-  @functools.cache def lib()  #:30  Load the DLL once. Raises with the build command if it is missing.
-  def step(p, g, m, v, mode, b1, b2, bc1, bc2, lr, wd, c=0.0, b=1.0)  #:44  p, g, m, v are float32 CUDA tensors of one shape; updates p, m, v in place.
+  WEIGHT_EPOCH = ...  #:31
+  @functools.cache def lib()  #:35  Load the DLL once. Raises with the build command if it is missing.
+  def step(p, g, m, v, mode, b1, b2, bc1, bc2, lr, wd, c=0.0, b=1.0)  #:49  p, g, m, v are float32 CUDA tensors of one shape; updates p, m, v in place.
 
 # trainer/sketch.py (198 lines) -- In-run telemetry that costs a projection instead of a stream.
   K_DEFAULT = ...  #:28
@@ -2726,13 +2727,13 @@ that needs the body.
   def test_the_counted_terms_scale_the_way_the_line_assumes()  #:20  
   def test_the_fit_recovers_planted_coefficients_and_loo_flags_an_outlier()  #:30  
 
-# tests/test_steopt_rules.py (76 lines)
+# tests/test_steopt_rules.py (104 lines)
   def _units(seed=0)  #:6  
   def test_aug_p2_reproduces_aug()  #:13  
   def test_aug_p4_is_a_different_normaliser()  #:18  
   def test_aug_sched_starts_at_aug_and_decays_to_plain_adam()  #:25  
   def test_fused_rule_step_matches_the_torch_path()  #:35  
-  def test_int_path_keeps_the_rule_on_the_torch_path()  #:63  
+  def test_a_fused_weight_write_does_not_leave_a_stale_int8_head()  #:63  
 
 # tests/test_surrogate.py (33 lines)
   def test_a_law_that_exists_is_recovered()  #:6  
