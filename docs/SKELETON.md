@@ -337,23 +337,23 @@ that needs the body.
   def pack_all(w)  #:215  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
   def int_linear(x, w, dw_int=False, packed=None)  #:221  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
-# trainer/loop.py (280 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
+# trainer/loop.py (286 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
   @dataclass class TrainCfg  #:31  
-  def lr_at(step, cfg: TrainCfg) -> float  #:47  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
-  def newton_schulz5(g, steps=5)  #:56  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
-  class Muon(torch.optim.Optimizer)  #:74  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
-    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999))  #:81  
-    @torch.no_grad() def step(self)  #:85  
-  class Lion(torch.optim.Optimizer)  #:110  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
-    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:113  
-    @torch.no_grad() def step(self)  #:117  
-  _OPTS = ...  #:135
-  def make_optimizer(model, cfg: TrainCfg)  #:144  
-  def _amp_context(cfg: TrainCfg, dev)  #:155  Autocast context for mixed precision.
-  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:170  One optimiser step with optional micro-batch accumulation.
-  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:210  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
-  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:225  
-  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:237  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
+  def lr_at(step, cfg: TrainCfg) -> float  #:48  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
+  def newton_schulz5(g, steps=5)  #:57  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
+  class Muon(torch.optim.Optimizer)  #:75  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
+    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999))  #:82  
+    @torch.no_grad() def step(self)  #:86  
+  class Lion(torch.optim.Optimizer)  #:111  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
+    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:114  
+    @torch.no_grad() def step(self)  #:118  
+  _OPTS = ...  #:136
+  def make_optimizer(model, cfg: TrainCfg)  #:145  
+  def _amp_context(cfg: TrainCfg, dev)  #:161  Autocast context for mixed precision.
+  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:176  One optimiser step with optional micro-batch accumulation.
+  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:216  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
+  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:231  
+  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:243  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
 # trainer/loss.py (169 lines) -- Cross entropy without the logit tensor.
   CHUNK = ...  #:20
@@ -547,22 +547,22 @@ that needs the body.
     def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:89  
     @torch.no_grad() def step(self, closure=None)  #:114  
 
-# trainer/train.py (376 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (384 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:123  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1)  #:150  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:161  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:172  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _opt_name(name)  #:178  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
-  def _parser()  #:185  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:233
-  def _ddp_worker(rank, world, argv)  #:236  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:244  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:260  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:287  
-  def main(argv=None)  #:295  
+  def _build_model(args, rung, dev)  #:129  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1)  #:156  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:167  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:178  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _opt_name(name)  #:184  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
+  def _parser()  #:191  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:239
+  def _ddp_worker(rank, world, argv)  #:242  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:250  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:266  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:293  
+  def main(argv=None)  #:301  
 
 # bench/__init__.py (0 lines)
 
@@ -2726,12 +2726,13 @@ that needs the body.
   def test_the_counted_terms_scale_the_way_the_line_assumes()  #:20  
   def test_the_fit_recovers_planted_coefficients_and_loo_flags_an_outlier()  #:30  
 
-# tests/test_steopt_rules.py (60 lines)
+# tests/test_steopt_rules.py (76 lines)
   def _units(seed=0)  #:6  
   def test_aug_p2_reproduces_aug()  #:13  
   def test_aug_p4_is_a_different_normaliser()  #:18  
   def test_aug_sched_starts_at_aug_and_decays_to_plain_adam()  #:25  
   def test_fused_rule_step_matches_the_torch_path()  #:35  
+  def test_int_path_keeps_the_rule_on_the_torch_path()  #:63  
 
 # tests/test_surrogate.py (33 lines)
   def test_a_law_that_exists_is_recovered()  #:6  

@@ -76,6 +76,12 @@ def _add_model_flags(ap):
         "--int", action="store_true", help="integer dp4a forward, backward and tied head (1.37x measured, batch 8)"
     )
     ap.add_argument(
+        "--no-int-dw", action="store_true", help="keep the int8 weight-gradient path off (it scales dY per tensor)"
+    )
+    ap.add_argument(
+        "--no-fused-rule", action="store_true", help="keep rule_* updates on the torch path (debug the fused kernel)"
+    )
+    ap.add_argument(
         "--act-ckpt", action="store_true", help="gradient checkpointing: recompute activations, frees ~54%% VRAM"
     )
     ap.add_argument("--swiglu", action="store_true", help="gate*up FFN at 2/3 width; parameter count stays level")
@@ -128,7 +134,7 @@ def _build_model(args, rung, dev):
     if args.layers:
         cfg = dataclasses.replace(cfg, layers=args.layers, depth=args.depth or args.layers)
     if args.int:
-        cfg = dataclasses.replace(cfg, int_gemm=True, int_dw=True, int_head=True)
+        cfg = dataclasses.replace(cfg, int_gemm=True, int_dw=not args.no_int_dw, int_head=True)
     if args.act_ckpt:
         cfg = dataclasses.replace(cfg, checkpoint=True)
     if args.swiglu:
@@ -161,7 +167,7 @@ def _report(hist, dt, rung, dev, world=1):
 def _train_cfg(rung, args, dev):
     """Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
     the horizon has to travel with it."""
-    over = {"total_steps": args.steps, "device": str(dev), "amp": args.amp}
+    over = {"total_steps": args.steps, "device": str(dev), "amp": args.amp, "int_gemm": bool(args.int)}
     if args.batch:
         over["batch_size"] = args.batch
     if args.opt:
@@ -325,6 +331,8 @@ def main(argv=None):
         source = WorldSource(source, rank, world, dev)
     train_cfg = _train_cfg(rung, args, dev)
     opt = make_optimizer(model, train_cfg)
+    if args.no_fused_rule and getattr(opt, "mode", None) is not None:
+        opt.mode = None
     ev = _build_eval(args, rung)
 
     start = 0

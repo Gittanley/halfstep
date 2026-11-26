@@ -42,6 +42,7 @@ class TrainCfg:
     device: str = "cpu"
     opt: str = "adamw"  # adamw | adamw_fused | lion | sgd | opt8 | rule_<name> (trainer/steopt.py)
     amp: str = "none"  # none | fp16: autocast matmuls. fp16 only, see _amp_context
+    int_gemm: bool = False  # mirrors ModelCfg: which kernels the forward ran, and so which gradients`
 
 
 def lr_at(step, cfg: TrainCfg) -> float:
@@ -147,7 +148,12 @@ def make_optimizer(model, cfg: TrainCfg):
         (decay if p.dim() >= 2 else no_decay).append(p)
     groups = [{"params": decay, "weight_decay": cfg.weight_decay}, {"params": no_decay, "weight_decay": 0.0}]
     if cfg.opt.startswith("rule_"):
-        return RuleAdamW(groups, rule=cfg.opt.removeprefix("rule_"), lr=cfg.lr)
+        opt = RuleAdamW(groups, rule=cfg.opt.removeprefix("rule_"), lr=cfg.lr)
+        # shortcut: the fused rule kernel stalls when the gradient comes from the int path (7.87 vs 4.06 nats
+        # at step 150); upgrade when the interaction is explained, not merely measured
+        if cfg.int_gemm:
+            opt.mode = None
+        return opt
     make = _OPTS.get(cfg.opt)
     return make(groups, cfg) if make else torch.optim.AdamW(groups, lr=cfg.lr)
 

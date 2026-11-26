@@ -58,3 +58,19 @@ def test_fused_rule_step_matches_the_torch_path():
         for a, b in zip(got[0], got[1], strict=True):
             rel = float((a - b).abs().max() / b.abs().max())
             assert rel < 1e-6, "%s: fused step differs from torch at %.2e" % (rule, rel)
+
+
+def test_int_path_keeps_the_rule_on_the_torch_path():
+    """Fused rule updates stall behind int gradients (measured, unexplained), so int runs must not take them."""
+    import dataclasses
+
+    from trainer.configs import get
+    from trainer.loop import make_optimizer
+    from trainer.model import TinyLM
+
+    cfg = dataclasses.replace(get("tiny").train, opt="rule_adam")
+    fp32 = make_optimizer(TinyLM(get("tiny").model), cfg)
+    int_cfg = dataclasses.replace(cfg, int_gemm=True)
+    ints = make_optimizer(TinyLM(dataclasses.replace(get("tiny").model, int_gemm=True)), int_cfg)
+    assert fp32.mode == 0
+    assert ints.mode is None

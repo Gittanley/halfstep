@@ -5539,3 +5539,35 @@ The real shape is a displaced curve with a shallower slope: 49.2M -> 385M falls 
 Untested-at-horizon knobs common to every Kaggle run: `--int` (`int_gemm/int_dw/int_head`) and `n_kv 2`.
 Untested and specific to v25: micro-batch 4 per rank, which changes the granularity of the per-tensor
 int activation scales that DDP then averages.
+
+## The fused rule kernel silently stalls behind int gradients (found, guarded off, mechanism open)
+
+Measured, rung reference, batch 8, `--qat acts --boundary 0.5 0.05 --no-deterministic`, train loss:
+
+| arm | step 100 | step 200 | step 400 | tok/s |
+|---|---:|---:|---:|---:|
+| `--int --opt adamw` | 4.2234 | 4.1148 | 3.8732 | 14,431 |
+| `--int --opt rule_adam` (fused) | 7.9524 | 7.7452 | 7.5706 | 18,230 |
+| `--int --opt rule_grad` (fused) | 7.9130 | 7.7206 | 7.5706 | 18,230 |
+| `--int --opt rule_aug` (fused) | - | 7.7116 | - | - |
+| `--int --opt rule_adam --no-fused-rule` | 4.1174 | - | - | 12,785 |
+| `--opt rule_adam` (no int, fused) | 4.0272 | - | - | 9,091 |
+| `--int --opt rule_adam`, guard on | 4.2035 | - | - | 13,708 |
+
+So neither `--int` alone nor `rule_*` alone stalls; the combination does, and the discriminator is the
+fused kernel rather than the rule: the same rule on the torch path matches AdamW.
+
+What it is not (each measured): the kernel's arithmetic (persistent-state probe against the torch
+formula over 20 steps reads max 3.3e-06 on dense, int8-like 70%-zero, 1e-25 and denormal 1e-42
+gradients); a side stream (none exists in the int training path); non-contiguous gradients (0 of 68);
+betas (torch path 0.95 matches AdamW 0.999); outlier-dominated int8 scales at high loss (dY max/rms is
+10.3 at init versus 20.3 on the trained checkpoint); the int8 weight-gradient path (`--no-int-dw` moves
+the loss by 2e-4).
+
+`trainer/loop.py::make_optimizer` therefore disables the fused path whenever `cfg.int_gemm` is set, as a
+`shortcut:` comment, and `--no-fused-rule` exists for probing. Price: int throughput 18.2k to 13.7k tok/s.
+
+Consequence for the Kaggle runs: `kaggle/kernel/cfg_v24.json` and `cfg_v25.json` both carry
+`"int": True` with `"opt": "rule_grad"`, i.e. exactly the stalled combination. Their +0.27 and +0.44 nats
+deficits stand either way (both artifacts are dominated), but the earlier attribution of that gap to the
+doubled global batch is not safe: this bug alone reproduces a stall of the same size.
