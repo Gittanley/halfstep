@@ -89,6 +89,35 @@ def linear_vs_rules(runs, y):
     return {"linear_mae": lin, "rulefit_mae": rf_mae, "kridge": kr, "n": len(runs)}
 
 
+def arm_holdout(runs, y):
+    """The honest test: fit on every arm but one, predict the held-out arm's delta.
+
+    Leave-one-RUN-out on 3 runs per arm mostly asks "can the telemetry name the arm", which a rule fit
+    answers by memorising. Holding out a whole arm asks whether the map generalises to a rule it has
+    never seen.
+    """
+    from imodels import RuleFitRegressor  # noqa: PLC0415
+
+    X = feats(runs)
+    labels = np.array([r["label"] for r in runs])
+    lin_err, rf_err = [], []
+    for lab in sorted(set(labels)):
+        hold = labels == lab
+        keep = ~hold
+        mu, sd = X[keep].mean(0), X[keep].std(0) + 1e-12
+        A = ((X[keep] - mu) / sd).T @ ((X[keep] - mu) / sd) + np.eye(X.shape[1])
+        w = np.linalg.solve(A, ((X[keep] - mu) / sd).T @ y[keep])
+        lin_err += list(np.abs(((X[hold] - mu) / sd) @ w - y[hold]))
+        rf = RuleFitRegressor(max_rules=10, random_state=0).fit(X[keep], y[keep])
+        rf_err += list(np.abs(rf.predict(X[hold]) - y[hold]))
+    return {
+        "linear_mae": float(np.mean(lin_err)),
+        "rulefit_mae": float(np.mean(rf_err)),
+        "arms": len(set(labels)),
+        "n": len(runs),
+    }
+
+
 def cluster(runs, strength=0.0):
     """UMAP + HDBSCAN on the telemetry means; `strength` writes a known per-arm offset as control."""
     from hdbscan import HDBSCAN  # noqa: PLC0415
@@ -194,6 +223,7 @@ def run(path, which):
     if "rules" in which:
         res["linear_vs_rules"] = linear_vs_rules(runs, y)
         res["linear_vs_rules_control"] = linear_vs_rules(runs, y + _inject_effect(runs))
+        res["arm_holdout"] = arm_holdout(runs, y)
     if "cluster" in which:
         res["cluster"] = cluster(runs)
         res["cluster_control"] = cluster(runs, strength=1.0)
@@ -235,6 +265,12 @@ def main(argv=None):
                     ct["linear_mae"],
                     ct["rulefit_mae"],
                 )
+            )
+        if "arm_holdout" in r:
+            ah = r["arm_holdout"]
+            print(
+                "  arm-holdout      linear %.4f | rulefit %.4f over %d arms"
+                % (ah["linear_mae"], ah["rulefit_mae"], ah["arms"])
             )
         for k in ("cluster", "cluster_control", "causal", "causal_control", "apriori", "discord"):
             if k in r:

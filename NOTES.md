@@ -898,3 +898,8 @@ batches: `--batch 8` 2.6194 +-0.0131 | `--batch 16` 2.7023 +-0.0131 => **+0.0829
 `logs/scores.jsonl`. The rule `--batch 4` per rank on Kaggle still stands; only the size changed.
 Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_all.json` (36 runs) with
 `bench/tel_mine.py` -- linear vs rules vs kernel ridge, clusters, PC, itemsets, each with a control.
+- `bench/tel_mine.py` (five finders + linear baseline, controls): leave-one-RUN-out RuleFit 0.0091 vs
+  linear 0.0442 looks like a win; leave-one-ARM-out REVERSES it (0.0651 vs 0.0548 at 36 runs) => the
+  advantage was arm identification. Control proves RuleFit sees injected nonlinearity (0.1153 vs
+  14.41). umap/hdbscan, causal PC and apriori are VOID (fail their own control); stumpy ranks arms only.
+  Consequence: no finder layer in `bench/advisor.py`. Section in docs/MEASURED.md.

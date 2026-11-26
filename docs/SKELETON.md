@@ -1898,7 +1898,7 @@ that needs the body.
   int *hc = (...  #:157
   int *href = (...  #:158
 
-# bench/tel_mine.py (246 lines)
+# bench/tel_mine.py (282 lines)
   DBS = ...  #:18
   OUT = ...  #:19
   DROP = ...  #:20
@@ -1909,13 +1909,14 @@ that needs the body.
   def _rff(X, y, n_feat=64, gamma=0.02, lam=0.1)  #:60  
   def kridge(runs, y)  #:70  
   def linear_vs_rules(runs, y)  #:77  
-  def cluster(runs, strength=0.0)  #:92  
-  def causal(runs, y, strength=0.0, k=8)  #:112  
-  def apriori(runs, y, cut=-0.05)  #:129  
-  def discord_rank(runs)  #:163  
-  def run(path, which)  #:190  
-  def _inject_effect(runs)  #:210  
-  def main(argv=None)  #:217  
+  def arm_holdout(runs, y)  #:92  
+  def cluster(runs, strength=0.0)  #:121  
+  def causal(runs, y, strength=0.0, k=8)  #:141  
+  def apriori(runs, y, cut=-0.05)  #:158  
+  def discord_rank(runs)  #:192  
+  def run(path, which)  #:219  
+  def _inject_effect(runs)  #:240  
+  def main(argv=None)  #:247  
 
 # bench/tel_tests.py (216 lines)
   OUT = ...  #:16

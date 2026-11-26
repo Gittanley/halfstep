@@ -5581,3 +5581,55 @@ Consequence for the Kaggle runs: `kaggle/kernel/cfg_v24.json` and `cfg_v25.json`
 `"int": True` with `"opt": "rule_grad"`, i.e. exactly this combination. Their +0.27 and +0.44 nats
 deficits stand either way (both artifacts are dominated), but the earlier attribution of that gap to the
 doubled global batch was measured before this bug was known, so it is not safe to keep as a single cause.
+
+## Five structure finders on the telemetry database: the map does not generalise to an unseen rule
+
+`bench/tel_mine.py` mines the two stored telemetry databases with the five suggested finders and a
+linear baseline, each under a synthetic positive control:
+`logs/diag_gym_tel.json` (18 runs, 6 rules, 123 channels) and `logs/diag_gym_all.json` (36 runs, 12
+rules, 123 channels). Features are each channel's mean over the 28 diag rows plus its mean over the
+first 3 (246 columns); the target is the arm's val minus the mean adam val.
+
+Leave-one-run-out (fit on n-1 runs, predict the held-out run):
+
+| db | linear ridge | imodels RuleFit | kernel ridge (RFF) | injected control: linear / RuleFit |
+|---|---:|---:|---:|---:|
+| 18 runs, 6 arms | 1.0025 | **0.0123** | 0.8482 | 18.80 / 0.1817 |
+| 36 runs, 12 arms | 0.0442 | **0.0091** | 0.0379 | 14.41 / 0.1153 |
+
+Read alone this says the rule model predicts an arm's outcome 5x better than a dense linear fit. It
+does not, because with 3 runs per arm the telemetry names the arm and the arm's delta is nearly a
+constant. Holding out a whole RULE is the question that matters:
+
+| db | linear ridge | imodels RuleFit |
+|---|---:|---:|
+| 18 runs, 6 arms | 0.0770 | 0.0277 |
+| 36 runs, 12 arms | 0.0548 | **0.0651** |
+
+At 36 runs the ordering REVERSES: rules lose to a dense linear fit on an unseen rule, and both sit
+6-8x above the 0.008-nat harness floor. So no finder here predicts what a rule you have not run will
+score; the leave-one-run-out advantage was arm identification in disguise.
+
+The positive control is what makes that null usable: the same RuleFit beats the linear fit by 100x
+(0.1153 vs 14.41) on a target with an injected step nonlinearity, so the finder can see a nonlinearity
+when one exists. Kernel ridge agrees with the linear fit, i.e. no smooth nonlinearity either.
+
+The other three finders are VOID rather than null, because they fail their own control:
+
+- **UMAP + HDBSCAN** (4-d, n_neighbors 8, min_cluster_size 3): adjusted Rand against arm labels 0.212
+  on the 18-run db and 0.121 on the 36-run db, while a per-arm offset written into the features gives
+  0.212 and 0.220. Two clusters found either way. It cannot separate its control from the real data.
+- **causal-learn PC** (fisherz, alpha 0.05, the 8 channels most correlated with the target): 0 edges
+  into the target on both dbs; with a direct cause appended it finds 1 edge at n=36 and still 0 at
+  n=18. Usable only above ~36 runs, and then it finds nothing real.
+- **mlxtend itemsets** on channel halves vs a win (delta <= -0.05): every rule it returns has lift 0 on
+  the permutation null, i.e. no itemset predicts a win better than chance.
+
+stumpy matrix-profile discord height does rank arms (best channel rho -0.944 on the 36-run db) but the
+discord LOCATION is noise, which is the result recorded earlier; it confirms the curve-shape channel
+and predicts nothing new.
+
+Consequence for the advisor: do not add a rule/tree/finder layer to `bench/advisor.py`. The 200-step
+curve ridge stays. What the 123-channel telemetry is worth is measured separately by the A2
+calibration (spearman +0.441 on 15 summary features) and by M10.1's leave-one-ARM-out gate, both of
+which already say the gain is small and only on the aggregate features.
