@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (868 lines, 109.0 KB)
+## NOTES.md (869 lines, 109.2 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5181 lines, 310.7 KB)
+## docs/MEASURED.md (5204 lines, 312.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -282,9 +282,10 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4934
   What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:4987
   The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5023
-  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5067
-  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5110
-  The run loop costs 1.7x more than the step it wraps  #:5164
+  The width rule is right where the model lives and 19% wide where it does not  #:5063
+  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5090
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5133
+  The run loop costs 1.7x more than the step it wraps  #:5187
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -427,13 +428,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (120 lines, 18.2 KB)
+## docs/MATH.md (121 lines, 18.6 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:49
-  The boundary, stated once  #:72
-  The head of a ranker's recall curve has one parameter  #:89
-  The plateau is wider than any statistic that could replace the constant  #:104
+  Tier 1 -- trivia, and the seeds of better questions  #:50
+  The boundary, stated once  #:73
+  The head of a ranker's recall curve has one parameter  #:90
+  The plateau is wider than any statistic that could replace the constant  #:105
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

@@ -5060,7 +5060,30 @@ Two things this settles.
   buys half the error. That is the arithmetic behind the measured ladder (2 to 4 bits: 0.60 to 0.34, a 1.8x
   gain; 8 to 255 bits of range: 0.19 to 0.010, the same 1/L behaviour).
 
-Tests: `tests/test_mre_law.py` (5) check the grid rule, closed form against quadrature where clipping is
+### The width rule is right where the model lives and 19% wide where it does not
+
+`k_star(L)` scans the grid half-width that minimises the relative error at each level count. Comparing it with
+the deployed `k = min(4, 1 + 0.4*log2 L)`:
+
+| levels | deployed k | optimal k | error at optimal | error at deployed | excess |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 1.40 | 1.35 | 0.5931 | 0.5936 | +0.1% |
+| 3 | 1.63 | 1.55 | 0.4258 | 0.4271 | +0.3% |
+| 4 | 1.80 | 1.65 | 0.3346 | 0.3367 | +0.6% |
+| 8 | 2.20 | 1.95 | 0.1847 | 0.1892 | +2.4% |
+| 16 | 2.60 | 2.20 | 0.1008 | 0.1064 | +5.6% |
+| 64 | 3.40 | 2.70 | 0.0293 | 0.0335 | +14.5% |
+| 255 | 4.00 | 3.10 | 0.0083 | 0.0098 | +18.6% |
+| 1024 | 4.00 | 3.50 | 0.0023 | 0.0025 | +7.7% |
+
+The deployed rule is optimal to within a grid step up to eight levels, which is where the ternary block
+weights live, and the optimum saturates near 3.1-3.5 sigma rather than at the 4-sigma cap. That costs 18.6% of
+the relative error at 255 levels - the embedding table only. **Priced against what is measured: dropping the
+int8 embedding to zero error is worth +0.0009 nats, so 18.6% of it is about +0.0002 nats, which is 25 times
+below the 0.005-nat ship gate.** The law is recorded, not pursued; a narrower grid is only worth revisiting if
+a large table ever ships at 8 bits or more.
+
+Tests: `tests/test_mre_law.py` (6) check the grid rule, closed form against quadrature where clipping is
 negligible, the exact `1/L` scaling with the width pinned, the ladder at every level, and that clipping is
 what fills the small end.
 

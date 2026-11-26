@@ -8,12 +8,12 @@ the error of a value that lands inside the grid is uniform on `[-s/2, s/2]`, so 
     in_range(L) = (s/4) * P(|x| <= k*sigma) / E|w|  =  (k / (2L)) * P(|x| <= k*sigma) * sqrt(pi/2)
 
 (the last factor because `E|w| = sigma*sqrt(2/pi)` for a Gaussian). Values outside the grid are clipped to
-the edge and contribute the excess
+the edge level, which sits half a step inside the grid edge, and contribute
 
-    clip(L) = E[ (|x| - k*sigma) ; |x| > k*sigma ] / E|w|.
+    clip(L) = E[ (|x| - k*sigma + s/2) ; |x| > k*sigma ] / E|w|.
 
-Both terms are exact integrals of the Gaussian; `mre_theory` evaluates them by quadrature, `mre_closed` uses
-the closed form above for the first and the same quadrature for the second.
+Both terms are exact integrals of the Gaussian; `mre_theory` evaluates the total by quadrature, `mre_closed`
+uses the closed form above.
 
 The earlier symbolic fit (`docs/MEASURED.md`, MRE ~ 94/sqrt(L) - 8.8, 12.9% relative error) was fitting the
 wrong family: the truth is **1/L** in the in-range term, and the ladder only looks like a square root because
@@ -30,6 +30,8 @@ E_ABS_NORMAL = math.sqrt(2.0 / math.pi)  # 0.7978845608
 
 # Measured ladder on real tensors (docs/MEASURED.md, `trainer/qat.py` grid): levels -> mean relative error.
 MEASURED = {2: 0.604, 3: 0.444, 4: 0.393, 8: 0.207, 16: 0.112, 64: 0.034, 255: 0.010}
+
+LEVELS_K = (2, 3, 4, 8, 16, 64, 255, 1024)
 
 
 def k_of(levels):
@@ -54,8 +56,7 @@ def mre_theory(levels, k=None):
     w = phi * dx
     err_in = float((w[inside] * np.abs(x[inside] - q[inside])).sum() / E_ABS_NORMAL)
     err_out = float((w[~inside] * np.abs(x[~inside] - q[~inside])).sum() / E_ABS_NORMAL)
-    return {"total": err_in + err_out, "in_range": err_in, "clip": err_out,
-            "p_in": float(w[inside].sum())}
+    return {"total": err_in + err_out, "in_range": err_in, "clip": err_out, "p_in": float(w[inside].sum())}
 
 
 def mre_closed(levels, k=None):
@@ -66,9 +67,16 @@ def mre_closed(levels, k=None):
     x, phi, dx = _quad()
     step = 2.0 * k / levels
     out = np.abs(x) > k
-    # a clipped value lands on the edge level, which sits half a step inside the grid edge
     clip = ((phi[out] * (np.abs(x[out]) - k + 0.5 * step)).sum() * dx) / E_ABS_NORMAL
     return {"total": in_range + clip, "in_range": in_range, "clip": clip, "p_in": p_in}
+
+
+def k_star(levels, ks=None):
+    """The width that minimises the relative error at this level count (grid search, step 0.05)."""
+    ks = np.arange(0.5, 6.0001, 0.05) if ks is None else np.asarray(ks, dtype=float)
+    vals = np.array([mre_theory(levels, k=float(k))["total"] for k in ks])
+    i = int(vals.argmin())
+    return float(ks[i]), float(vals[i])
 
 
 def main(_argv=None):
@@ -80,8 +88,20 @@ def main(_argv=None):
             "%3d %6.2f %8.4f %9.4f %7.4f %8.4f %9.4f %+8.1f%%"
             % (levels, k_of(levels), c["total"], c["in_range"], c["clip"], th, meas, 100.0 * (c["total"] - meas) / meas)
         )
-    print("\nAt four levels and above the in-range rounding term IS the error; the clip term is what makes")
+    print("")
+    print("At four levels and above the in-range rounding term IS the error; the clip term is what makes")
     print("the ladder look like a square root at the small end.")
+    print("")
+    print(" L  k_deployed   k*    MRE(k*)  MRE(deployed)  excess")
+    for levels in LEVELS_K:
+        kk, best = k_star(levels)
+        here = mre_theory(levels, k=k_of(levels))["total"]
+        print(
+            "%4d %10.2f %5.2f %9.4f %13.4f %+7.1f%%"
+            % (levels, k_of(levels), kk, best, here, 100.0 * (here / best - 1.0))
+        )
+    print("")
+    print("The deployed width is optimal up to eight levels and up to 19% too wide at 255.")
     return 0
 
 
