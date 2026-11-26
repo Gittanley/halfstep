@@ -60,30 +60,30 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (921 lines, 108.6 KB)
+## NOTES.md (866 lines, 108.5 KB)
   Notes  #:1
-  Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
-  2026-11-21 perf, continued  #:364
-  Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:463
-  2026-11-23: math testbed grown to 8 rules  #:548
-  2026-11-23 late: precision sweeps in the testbed  #:561
-  2026-11-23 later: the seven ranked arithmetic questions, answered  #:571
-  T9.2 int8 chunked head: measured, not a speed win  #:614
-  Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:620
-  Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:633
-  Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:788
-  T11.5 post-hoc scale refit (measured 2026-11-25)  #:794
-  Round 2026-11-25 pm (measured)  #:804
-  The arithmetic arm (measured 2026-11-25)  #:814
-  Distil to math (measured 2026-11-25)  #:831
-  Part III class B (measured 2026-11-26)  #:841
-  Symbolic regression engines: the control kills the whole class (measured 2026-11-26)  #:851
-  Candidate enumeration priced (measured 2026-11-26)  #:870
-  Candidate ranker (measured 2026-11-26)  #:881
-  Constant vs statistic (measured 2026-11-26)  #:890
-  Rank law (measured 2026-11-26)  #:896
+  Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
+  2026-11-21 perf, continued  #:351
+  Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22  #:445
+  2026-11-23: math testbed grown to 8 rules  #:519
+  2026-11-23 late: precision sweeps in the testbed  #:530
+  2026-11-23 later: the seven ranked arithmetic questions, answered  #:538
+  T9.2 int8 chunked head: measured, not a speed win  #:579
+  Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)  #:584
+  Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`  #:596
+  Cost bookkeeping (measured 2026-11-25, replaces the estimates)  #:746
+  T11.5 post-hoc scale refit (measured 2026-11-25)  #:751
+  Round 2026-11-25 pm (measured)  #:760
+  The arithmetic arm (measured 2026-11-25)  #:769
+  Distil to math (measured 2026-11-25)  #:784
+  Part III class B (measured 2026-11-26)  #:793
+  Symbolic regression engines: the control kills the whole class (measured 2026-11-26)  #:802
+  Candidate enumeration priced (measured 2026-11-26)  #:819
+  Candidate ranker (measured 2026-11-26)  #:828
+  Constant vs statistic (measured 2026-11-26)  #:836
+  Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5031 lines, 302.4 KB)
+## docs/MEASURED.md (5058 lines, 303.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -280,7 +280,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4869
   Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4897
   The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4934
-  A step's time is one line in two counted terms, and it puts the 147M endpoint at 14.5 days  #:4987
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:4987
+  The run loop costs 1.7x more than the step it wraps  #:5041
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -311,7 +312,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (909 lines, 78.4 KB)
+## docs/PLAN.md (909 lines, 78.7 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -423,7 +424,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (118 lines, 17.1 KB)
+## docs/MATH.md (118 lines, 17.2 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
   Tier 1 -- trivia, and the seeds of better questions  #:47

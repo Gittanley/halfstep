@@ -1,11 +1,8 @@
 # Notes
-
 Goal: integer+hybrid LLM training on 4 GB GTX 1650 SUPER.
 Plan: docs/superpowers/plans/2026-11-19-bitnet-integer-training.md
-
 State: int GEMMs bit-exact at 4.13/3.75/3.42 T-MAC/s (fwd/dX/dW). Stacked integer MLP trains on real
 shards. Float wgrad kernel verified. 159 tests, lint clean.
-
 - trainer/intlayer.py: wgrad must be FLOAT (hybrid split). Integer wgrad measured 1.44 loss worse.
   dw_mode="float" is the default.
 - trainer/csrc/hybrid_sched.cu: machine ceiling 13.1 T-MAC/s. "18.6 T-ops/s" mixes fp16 FLOPs with
@@ -16,7 +13,6 @@ shards. Float wgrad kernel verified. 159 tests, lint clean.
 - Recipe A/B (Y7): with warmup+clip+mid-decay, best gap int-vs-float is +3.11 loss (7.69 vs 4.58),
   WIDER than the flat-schedule +1.44. Integer wgrad is rejected with a wider margin, not a narrower one.
 - Integer peak LR moved from 1e-3 (flat) to 3e-2 (schedule). Y3's 'narrow band' was the missing schedule.
-
 - trainer/csrc/inttrain.cu + trainer/intdev.py: handle API. Forward 16.7 -> 1.96 ms, backward 40.6 -> 5.57 ms,
   bit-exact. Step 178 -> 99.9 ms (5,123 tok/s).
 - Remaining step cost: numpy AdamW + weight re-upload 60.5 ms, host softmax 29.5 ms. GEMMs are 10 ms.
@@ -64,7 +60,6 @@ shards. Float wgrad kernel verified. 159 tests, lint clean.
 - Next: fuse AdamW+pack, gamma-only refresh (0.00% of codes change per step), fuse dLogits quantise into CE,
   then a faster float wgrad (fp32 now 0.98 T-MAC/s = ~40% of the adopted step; packed fp16 measured
   4.72), then the GEMM (42.7% of the dp4a ceiling).
-
 Dead ends, do not retry:
 - co-residency: no extra ops (I8.3), real kernels overlap 1.06x (I8b.2).
 - integer wgrad: diverges above lr 1e-3 and trails float by 1.44 loss.
@@ -293,9 +288,7 @@ Dead ends, do not retry:
 - Long prose: 512 native is coherent (383 words, distinct-5gram 0.847, worst 5-gram x4). Windowed 1024 0.824;
   2048 0.564; 4096 0.279 with a 5-gram 23 times. The tail stays grammatical - what collapses is VARIETY (same
   Lily opening template), not the decoder. Files logs/prose_2048.txt and logs/prose_512.txt.
-
 ## Session state (written 2026-11-21, so a compaction cannot lose it)
-
 - Repo is now under git: `eb5b095` initial import + audit fixes, `56d6024` deleted two superseded
   export scripts, `a253a51` retrieval guard test. 200 tests pass, ruff clean. Tree clean.
 - Audit is `docs/AUDIT.md`, 15 of 17 findings fixed. Open: #6 (nothing stops two GPU jobs from
@@ -322,7 +315,6 @@ Dead ends, do not retry:
   FineWeb-Edu sample-10BT, objective = capability per parameter.
 - Generation today: 84-113 tok/s eager greedy, ~47 tok/s through `bench/generate.py` on CPU; the KV
   cache is exact but buys nothing on this card, and torch's CUDA-graph path is measured chaos.
-
 Local iteration speed (measured 2026-11-21). tiny rung 31 ms/step, micro non-deterministic 16 ms/step,
 reference 470 ms/step deterministic vs 383 non-deterministic (1.23x for one flag). fwd+bwd is 430 of the
 470 ms = 1.69 TFLOP/s = 90% of the 1.878 cuBLAS fp32 reference, so step speed is a hardware result.
@@ -340,27 +332,22 @@ Overheads: q_acts 0.58 ms/4096x512, pack 0.80 ms/2048x512, ~11 ms per step total
 ~250 ms vs 470 => 1.85x. bins: bench/fwd_shape.cu, dx_shape.cu, dw_shape.cu.
 Trap: intops.forward/bench_pair numbers include per-call H2D, which dominates at 1 G-MAC per layer.
 Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
-
 - trainer/inttorch.py: integer linear as an autograd Function. Kernels 4.2x faster, layer 0.98x.
   Components: fwd 1.08 + dx 1.04 + dw(torch) 2.70, translation 5.5 (pack 0.81, transpose-pack 0.92,
   q_acts 0.75, dy*gamma fold 2.60). Next: integer dW (needs the quality rejection re-tested on the
   real model) and a fused fold+quantise kernel.
-
 - int_gemm wired: 380.7 -> 324.6 ms (1.17x); +int_dw 320.9 (1.19x), 12,762 tok/s. dp4a GEMMs = 308
   G-MAC in 66.8 ms = 4.6 T-MAC/s. Step is now attention 57 + head sgemm 38 + glue/optimiser.
   Quality micro n=3: int +0.0060, int_dw -0.0431 (gate 0.2) -> +1.44 nats does NOT reproduce.
   Next levers: integer tied head (~32 ms), attention (57 ms).
-
 - Quantiser bug: per-row codes x per-tensor scale = +0.5 nats. Fixed with intqmax_dev + intqfixed_dev
   (one scale for both). int_dw now +0.0013 (null).
 - int_head: 1.31x (304.3 ms) but +0.4265 nats on micro -> REJECTED. Cause is the ternary codebook,
   not integer arithmetic. Next lever there = int8 weight kernel for the head (~30 min, ~0.0001 cost).
 - Timing only counts when nvidia-smi is idle: a game on the card gave 953 ms for the same step.
-
 - int8 head kernels (dp4a_gemm8, dp4a_dx8): step 267.0 ms, 1.37x, 15,340 tok/s. Quality micro n=3
   +0.0825 (se 0.15, per-seed -0.22/+0.23/+0.23) -> null inside the 0.2 gate. Not default until a
   longer horizon confirms. dX needs the weight TRANSPOSED (K,N): (N,K) gave 1.51 rel error.
-
 ## 2026-11-21 perf, continued
 - SDPA fwd+bwd (8,8,512,64) causal 8.55 ms vs 13.79 non-causal: causal skipping already happens.
   Attention 57 ms/step is 26 G-MAC at 0.45 T-MAC/s vs 0.94 SGEMM ceiling. Per-head tiles are too
@@ -377,7 +364,6 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
 - Equal wall clock (int_ref 700 steps / 2.87M tok vs int_b32_time 531 steps / 4.35M tok): 5.6317 vs
   5.5656 = -0.0661 (se 0.0077, 5 se). Wide batch wins per second, loses per token. `train.py` gained
   --int and --act-ckpt so the measured-best config is reachable; micro smoke 16,489 tok/s 637 MiB.
-
 - Attention (2026-11-22): SDPA efficient fwd 1.370 / bwd 7.317 ms at (8,8,512,64) = 0.79 and 0.37
   T-MAC/s against a 0.94 ceiling. Hand-written fused causal forward (attn_flash.cu, transposed Q/K in
   shared, float4/float2) 3.028 ms = 0.35 T-MAC/s -- correct to 4.8e-07 but 2.2x slower than SDPA, so
@@ -398,7 +384,6 @@ Trap: gemm_dx epilogue writes out unconditionally, so passing nullptr segfaults.
   2.88 T-MAC/s | BK64 19.5 / 2.65 | BM128/TM8 40.0 / 1.29 | BM32/TM2 27.2 / 1.90 | BK256 over the
   48 KB static shared limit. 4x8 is optimal here too; the 2.88 vs 4.6 gap is K=512, not the tile.
   Constants are #ifndef-guarded now so the sweep is repeatable. Default build 980.2 ms 16,714 tok/s.
-
 iteration speed -- test suite: three verifier exes cost 14.1 + 8.6 + 8.2 s in serial CPU reference
 loops. tests/conftest.py now starts all three concurrently at session start (tests/_nvcc.py
 start_verifiers/verifier). fast subset 59 -> 26.5 s, full suite 149 -> 74 s.
@@ -406,7 +391,6 @@ iteration speed -- `bench/batch_sweep.py --batch N [--int] [--ckpt]` is now the 
 timer (argparse, own process, 240 s timeout). Same harness, 20 steps, 3 repeats: batch 8 fp32
 456.7 ms / 8,970 tok/s / 2,082 MiB vs batch 32 int+ckpt 996.8-998.4 ms / 16,436-16,410 tok/s /
 2,762 MiB = 1.83x within one harness.
-
 NN lever -- SwiGLU at 2/3 width (equal params 29,606,912 vs 29,639,680): micro wt2 700 steps seeds
 3-7 paired -0.0516 (sd 0.0131, 5 seeds), small wt2 3 epochs 3 seeds -0.0546 (sd 0.0064, 14.8 sigma),
 speed -2% inside noise. Flag `--swiglu`, default off. Seed 0 base outlier (5.8412) moved the 3-seed
@@ -419,7 +403,6 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - 2026-11-22 torch.compile on the int path is null (969.6 vs 975.6 ms): inductor graph-breaks at the ctypes GEMMs so the elementwise tail is never fused.
 - 2026-11-22 partial checkpointing (stride 2/3) peaks 4,689/5,170 MiB and thrashes: ~480 MiB per live block at batch 32, so stride 1 is forced. -- dead lever on this card
 - 2026-11-22 launch gaps are 26 ms of a 970 ms step (kernel time 944.0) -> CUDA graph capture has 2.7% at most, dead lever.
-
 - 2026-11-22 kaggle dual GPU: WorldSource broadcasts the global batch, rank r takes slice r, so a
   checkpoint of the wrapped source resumes every rank at one position. 2-process gloo test: weights
   identical to 1e-4, rows disjoint, per-rank loss differs (each rank scores its own slice).
@@ -459,7 +442,6 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
   4 blocks + shared attention, ~13.9M params, ~4.6 MiB at 4-bit emb.
 - 2026-11-22 ternary error feedback (sigma-delta quantiser): micro +0.2979 se 0.2266, unresolved, not
   pursued. Code stays behind `ef=False`.
-
 ## Exact rotation (idea K) + static act scales (idea E) -- 2026-11-22
 - Rotation is EXACT but only with a mean-free norm: centring does not commute with H. RMSNorm + folded
   gains + rotation between embed and lnf = same function to 3e-08 on a trained micro model.
@@ -513,40 +495,28 @@ Shape arms (d320 L9 / d448 L4 at level params) need a 2+ h run to resolve 0.05, 
 - Repetition-theory test priced, not started: reference rung, TinyStories 12M tokens/epoch, passes 1/2/4,
   int b32 = 12.1 + 24.2 + 48.4 = 84.7 min (1 seed), 2.8 h (2 seeds). Discriminates log-linear
   (-0.147 nats/doubling -> ep2 1.3423, ep4 1.1958) from power law beta 0.35 (1.4221 / 1.3697).
-
 - bench/sysmodel.py -- params / MACs / artifact bytes / loss as one closed form. Loss = E + B/D^0.35 + 0.0239*log2(Nref/N) + levers + 0.188*log2(batch/8); E=1.1791 nats (0.4042 BPB), B=0.2218 solved on the two base points; param slope is the MEASURED loop4 cost, not a fit (fitted A went negative). --check: 3 anchors exact, v16 (the only prediction) +0.0151 nats. --search 0.45: at <=9 MiB the model prefers 36M params / 901M tokens / 4-bit emb / swiglu -> 0.4619 BPB vs shipped 0.5157, so the lever is TOKENS, 7.3 h Kaggle. -- next: treat Tier 7 A/B as tests of the D^0.35 assumption, and set Kaggle to per-GPU batch 4 (global 8) because the 0.188 wide-batch penalty still holds at 385M tokens.
-
 bench/scaling.py -- coupled loss law L = E + A*N^-a + S*N*(Dref/D) + B*(D/1e9)^-b; ladder fit a=0.805 A=2.1857 S=0.006733/M rms 0.00078; beta selected out-of-sample (Kybern) at 0.30 (0.5 rejected, +0.057); transfer to reference rung FAILS (+0.0649 vs +0.0191, no alpha reconciles) -- alpha is a data-starved-ladder artefact -- what to do: do not quote N* beyond 70M; falsifiers in the file
-
 gamma_LS experiment -- least-squares ternary scale (= absmean*n/n_nonzero, 1.40x) lowers weight recon MSE 15-17% at identical bytes, but deployed val 1.5042 -> 3.7277 (+2.2235, se 0.0028, 512 batches, ck.pt-090000.pt as masters) -- QAT absorbs the absmean bias, masters have drifted (7.05 bare), so reconstruction error is the wrong objective; debias inside ternary_t only, below the micro gate -- next action: Hessian/Fisher bound if per-tensor bit allocation is wanted
-
 bench/hess_bound.py -- dL = 0.5*sum H_ii dw^2, H_ii = mean_b(g_i^2)*n_tok (the n_tok factor is mandatory: the loss is a mean over 4096 predictions, so without it every prediction is 4096x small -- the first run printed 0.00000). Fit on 256 held-out batches, measured on 128 different ones. MEASURED: quantisation priced to 0-20% while the error is a small fraction of the weight scale (emb 4 bits 0.0157 pred / 0.0132 meas = 1.19; emb 3 bits 1.12; pos 4 bits 0.97), degrading 2-4x at 2-3 bits (emb 2 bits 0.695/2.856 = 0.24; pos 3 bits 0.49); a coherent perturbation (one block scaled by 1+eps) is underpriced by a stable 17x with dL exactly quadratic in eps. Mechanism: truth = diagonal + 0.5*sum_{i!=j} H_ij u_i u_j; quantisation residuals are independent so the cross term averages out, a block scale is fully coherent so it does not. -- verdict: bit allocation is arithmetic, structural changes stay empirical. -- next action: nothing; falsifiers F2/F1/F3 still await the word.
-
 bench/gns.py + tests/test_gns.py (3 tests, algebra only) -- gradient noise scale from two INDEPENDENT batches at the same params: tr(Sig) = (|Ga|^2-|Gb|^2)*a*b/(b-a), |G|^2 = |Gb|^2 - tr(Sig)/b, B_noise = tr(Sig)/|G|^2. MEASURED micro/wt2 200 steps: 2.3 early -> 34.7-44.5 late; reference/wt2 40 steps (--ckpt, plain batch 32 exceeds 4 GB and HANGS rather than erroring): 2.55 -> 12.56. The knee moves up an order of magnitude, so early updates are noise-dominated (batch 8 already past it) and late updates are near-deterministic (batch 32 still buys signal). Does NOT explain the +0.188 equal-token penalty at batch 32 -- that is an update-count term the loss law already carries -- but it is the only derivation that says the best batch changes during training. -- next action: batch-ramp arm (8 -> 32 at a fixed token budget), 2 arms x 3 seeds x 700 steps at micro, ~15 min, awaits the word.
 bench/method_screen.py int_b8/int_b4/int_ramp + qat_screen.run_arm(ramp=) -- MEASURED the batch axis at ONE 2.87M-token budget, micro/wt2, int path, 3 paired seeds vs batch 16: batch 4 -0.0506 (se 0.0240, 15.2k tok/s), batch 8 -0.0490 (se 0.0102, 26.5k), batch 16 0 (42-45k), ramp 8/16/32 +0.0905 (se 0.0140, 33.2k, 816 updates), batch 32 +0.1880 (350 updates). The ramp loses despite more updates (its b32 third wastes tokens); the gain saturates at batch 8, which sits just above the measured early noise knee 2-5. Confound checked: batch 4 doubles the cosine steps again and adds nothing, so it is not schedule length. Rule: token-limited budget -> batch 8 (which shipped); wall-clock-limited budget -> largest batch that fits (equal-clock b32 was -0.0661 vs b16). Ramp retired. -- next action: none; batch axis closed.
 bench/repeat_probe.py -- F2 FALSIFIED both loss-law data forms: 12.0M tokens once val 2.4241 (15.2 min) vs the same 12.0M twice val 2.1278 (29.7 min) = -0.2964 nats, against predictions -0.066 (beta 0.35) and -0.147 (log-linear). Seed spread ~0.02, so neither survives. The data term is a FRESH-TOKEN term: never extrapolate it to multi-epoch. Confound (doubled cosine) checked by the batch results: batch 4 vs 8 at equal tokens doubled the schedule and changed nothing. -- next action: 24M-fresh vs 12M-twice is the arm a fixed GPU-hour budget actually chooses between (~30 min); not started, needs the word.
 bench/repeat_probe.py 24M fresh -- 24.0M tokens once val 2.1252 (31.0 min) vs 12.0M twice 2.1278 (29.7 min): a TIE (+0.0026, one seventh of the 0.02 seed spread). At equal COMPUTE a repeated token is worth a fresh one in this range. No single fresh-token power law describes the regime; a compute law with no repetition penalty does. Cheap route on a fixed Kaggle-hour budget: another epoch over the shipped 0.385B shards. Measured range 1-2 passes only. -- next action: none started; a 3-pass point (~45 min) is the only cheap extension and it tests when overfitting begins.
-
 bench/fisher_quant.py -- the offline quantiser arms, and the first derivation that bought bytes. dL ~= 0.5*sum H_ii (s*q-w)^2 gives s* = sum H w q / sum H q^2 (3 fixed-point iterations from absmax) and lets rows be priced by sum H_ii w^2. MEASURED 2,097,152 held-out tokens, paired: ship int8 1.5042 / 4.00 MiB; q4 absmax 1.5169 (+0.0127, distinct-3 0.877); q4 Fisher scale 1.5148 (+0.0106, distinct-3 0.956); mixed 8 bits on the top 15% of Fisher rows 1.5061 (+0.0019, distinct-3 0.979, worst-5 1.0) at 2.30 MiB, artifact 7.14 MiB; 10% +0.0024 / 0.952; 20% +0.0014. Ranking by row L2 norm instead of Fisher FAILS (+0.0120, distinct-3 0.877), so the mask needs held-out data and ships as meta_emb_hi (1228 indices, ~2.5 KB). save_compressed(emb_bits=4, emb_hi=rows) + load_compressed scatter; tests/test_export.py pins the decode. -- next action: nothing; artifact is additive at model_ref_codes_mix15.npz, the 8.86 MiB file still ships until asked.
-
 artifact swap -- model_ref_codes.npz is now the mixed table (7.14 MiB, 1.5061 at 2.1M tokens); the uniform int8 build is kept at model_ref_codes_int8.npz (8.86 MiB, 1.5042) and every older table in docs/MEASURED.md was relabelled to that name. bench/fisher_quant.py SHIP now points at the int8 file, since it is the arm baseline. No retraining and no regenerated prose: same masters, post-hoc quantisation only, decode pinned by tests/test_export.py. -- next action: none.
-
 bench/fisher_quant.py round 2 -- the allocation curve, the free Fisher scale, and the bound's third failure. 64-batch paired (se 0.0001): 10% +0.0023 / 15% +0.0018 / 20% +0.0014 / 30% +0.0009 for 1.80/1.70/1.60/1.40 MiB saved; Fisher scale on the low rows is worth 0.0002 at equal bytes (and 0.0026 on the uniform 4-bit table, +0.0103 vs +0.0129). At the 512-batch protocol: int8 8.86 MiB 1.5042 | mix15 7.14 1.5061 | mix15+fs 7.16 1.5059 | mix30 7.45 1.5050 -- all coherence 0.979/1.0, so mix30 ships (1.41 MiB off the int8 build for +0.0008 nats, and it beats mix15 on loss). Predicted-vs-measured for 0.5*sum H_ii dw^2 runs 9.8 (q4) -> 0.33 (mix30), a 30x drift: the diagonal bound RANKS arms correctly and cannot price them, so bit allocation stays an empirical sweep. train_export gained emb_scale (per-row scale override, absmax untouched for 8-bit rows) + tests/test_export.py::test_given_row_scales_are_used_instead_of_absmax. -- next action: none; do not re-run a derivation that only changes the scale without measuring the paired delta at 512 batches.
-
 bench/attn_bound.py: static softmax shift measured on shipped masters. Attention DEAD (D max 345 binades,
 15% of block-3 rows over 120 because ||q|| varies between rows while the bound takes the batch-wide
 max ||k||). CE ADMISSIBLE (D max 70.6) -> static shift + chunked logits is the spec for chunked CE.
 Next: implement chunked CE, or drop the whole line.
-
 trainer/loss.py: chunked_ce matches F.cross_entropy to 1e-10 and its grads to 1e-10. Reference batch 8:
 fp32 2082 -> 1656 MiB (475.9 ms), int path 1946 -> 1522 MiB but 290.6 -> 344.5 ms (+18.6%). Capacity
 lever, off by default; only dp4a in the chunked head would make it a speed lever.
 bench/mathlab.py: numpy forward pinned to TinyLM in float64 (<1e-9). Cases answer arithmetic questions in
 seconds: int8 acts 0.0124 logit / -0.00017 nats, ternary 0.397 / +0.0201 with ZERO multiplies, static
 shift exact 8.6e-16. Cannot answer quality; that still needs a run.
-
 ## 2026-11-23: math testbed grown to 8 rules
-
 - Added to plan: T9.2 dp4a inside the chunked head (criterion: <= 290.6 ms flat baseline at 1,522 MiB).
 - Testbed cases `fold`, `bfp`, `attnin8`, `favor` (bench/mathlab.py), 4 new tests.
 - norm-gain fold is exact (6.7e-16), saves 2d multiplies per norm pass = 0.26% of a token. Not a lever.
@@ -557,9 +527,7 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
   77. Row-normalised q,k: 0.0409 error at 0.25x softmax multiplies. Needs a trained normalisation, so it
   is a design option, not a testbed result.
 - next: nothing started that was not asked for.
-
 ## 2026-11-23 late: precision sweeps in the testbed
-
 - act_bits: 4-bit activations -0.0018, 3-bit -0.0012, 2-bit +0.0045 vs 8-bit; activation precision is
   nearly free until 2 bits. w_bits: 4-bit weights -0.0005, 2-bit +0.0063, ternary +0.0203 at random init
   (this last one is NOT the trained comparison - random init is not ternary-shaped, so do not quote it).
@@ -567,9 +535,7 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - group_scale: on ternary masters every group size 16..512 is EXACT at 3 and 4 bits (three distinct
   values per row), so block scales buy nothing on this artifact; the limit is bits, not granularity.
 - 9 new tests in tests/test_mathlab.py; not checked: anything about training dynamics.
-
 ## 2026-11-23 later: the seven ranked arithmetic questions, answered
-
 - act_chan: per-channel scales are not better than per-token (8-bit -0.00015 vs 0, 3-bit worse). Keep
   per-token absmax.
 - asym ternary {-a,0,+b}: -0.0058 vs -0.0085 symmetric = 0.0028 nats better at the same 2 bits + 1 fp16/row.
@@ -610,13 +576,11 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - bench/pack_price.py: base-243 / BITCOS / 3:4 all priced on the shipped codes -- the file already deflates to 1.603 b/w against a 1.5847 b/w entropy bound, so every repacking idea is a sub-1% null -- next: do not build a packer; QAT-side sparsity is the only lever that moves block bytes and it costs a retrain.
 - trainer/q158.py: pack_bitcos/unpack_bitcos exist and `save_compressed(bitcos=...)` is off by default; measured exact round trip but only -0.6% of block bytes -- next: leave off; revisit only if block bytes ever dominate a much larger model's artifact.
 - lesson: my own bench decoded 2-bit codes with a LUT that mapped code 0 to zero instead of -1, inventing a 42% BITCOS win -- decode with the shipping decoder, compress per array as stored, never a concatenated stream.
-
 ## T9.2 int8 chunked head: measured, not a speed win
 - `--batch 8` reference rung: flat int8 head 266.2 ms / 15,385 tok/s / 1,946 MiB | chunked fp32 334.0 / 12,264 / 1,522 | chunked int8 298.1 / 13,740 / 1,534. The dp4a chunk recovered 36 of 68 ms; still 12% over flat. Closed as capacity-only; residual cost is two `exp` passes over 8,192 logits plus 16 launches, not matmuls.
 - Bug met: `torch.randn(..., generator=g)` with a CPU generator on device="cuda" raises `Expected a 'cuda' device type for generator but found 'cpu'` -> build the generator with `device="cuda"`.
 - ruff ARG004 on an autograd Function whose weight arg exists only to return its gradient: rename to `_w`; `apply()` is positional so nothing else changes.
 - T9.5 closed: dp4a attention forward priced 62.8 ms all-in vs SDPA 14.07 ms forward (4.5x slower). GEMMs are 18.2 of it; per-row int8 scales for q and P are 37.9. Do not write an attention kernel; attention stays SDPA.
-
 ## Adam8 kept 61% of AdamW's update on real gradients (fixed 2026-11-23)
 - bench/opt8_fidelity.py (real grads, fixed, 30 steps): first build rel L2 0.555 / cos 0.844, delta 0.70x AdamW. Identity encoders in the same path: 1.5e-07 / 1.000000 -> algorithm exact, encoder wrong.
 - Cause: v stored in its own log2 domain; exact-zero grads (absent embedding rows) make a group span 30 decades. Group 16/32/128 all gave 0.612 -> the limit is range, not granularity.
@@ -629,9 +593,7 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - Step profile (batch 32 int, 1,025.9 ms): fmha bwd 65.1 | dp4a fwd 53.5 | dW 33.6 | dX 26.2 | fmha fwd 22.8 | fill 21.0 | qacts 16.9 | sgemm 14.0 | qfixed 10.2 | gelu 8.5 | qmax 8.1. No 1.5x is left in kernels/scheduling; FLOP reduction (GQA, ctx, depth) is the only lever left and it costs nats.
 - Perf round: GQA built (n_kv) -> -3.7M params at n_kv=2, step unchanged (1,032 vs 1,047 ms) = parameter lever only. bf16/fp16 attention SLOWER (1,522/1,237 vs 1,044). 4-row quantiser kernels neutral (kept: old form under-read rows > 8192). Chunked head does not rescue batch 40 (1,564 ms / 3,354 MiB). The 21 ms of fills was cold start, 0.0 ms warm. Remaining local: 2.7% launch gaps.
 - GQA VRAM measured: n_kv 8->2 = -75 MiB at batch 8 (1,820 -> 1,745), -42 MiB at batch 32 (2,249 -> 2,207). Theoretical param shrink 59 MiB, rest is k/v activations. Real but 12x too small to move the 4 GB batch wall.
-
 ## Handoff kit: `tools/jobs.py` + `docs/RUNBOOK.md`
-
 - `python -m tools.jobs doctor|list|run <job> [--dry|--yes]` is now the whole loop. Each pending
   experiment is a record with a cost in minutes, a gate and a `next` line; the runner holds the GPU
   lock, tees to `logs/<job>-<stamp>.log`, prints a `VERDICT` computed from the gate, and appends
@@ -697,7 +659,6 @@ shift exact 8.6e-16. Cannot answer quality; that still needs a run.
 - surrogate (bench/surrogate.py): 45 recorded arms as (knob, class, delta, se, params, corpus, path). LOO: zero predictor MAE 0.3987, ridge 0.4257 (worse), knob-seen 0.0157 (4 arms), new-knob class 0.4323. CONTROL with a synthetic law 0.30*log2(params/4.7): ridge 0.0077 vs zero 0.1622 -> pipeline works, real deltas have no metadata law. Cannot screen a 0.05 gate; rung transfer priced 0.03 nats/octave.
 - trajectory surrogate (bench/trajectory.py): 87 logged 700-step runs from logs/rule_*.json. Paired-delta prediction from the curve alone: K=100 mae 0.0517 (p90 0.092), K=200 0.0320 (p90 0.056), K=400 0.0187. 54/54 decisions kept at K=100, 53/54 at K=200 (one near-tie flip). SCOPE: one config/schedule/corpus, rule+boundary arms only. Usable as: judge an arm at 200 steps instead of 700.
 - t15.6-ref PASS at reference rung (89.4 min): adam 5.5381/620 | grad 5.4346/477 (-0.1035 se 0.0310) | bnd s=0.05 5.4358/470 (-0.1023 se 0.0316) | COMBO 5.3774/416 (-0.1607 se 0.0333, -32.9% steps, +9.8%/step, 1.36x eager wall clock). Additivity 78% (micro 93%). Both gradient-side tricks GREW with rung; SwiGLU and depth sharing shrank. Not measured: a/s re-sweep at this rung; TinyStories retrain with the rules.
-
 - advisor (bench/advisor.py): leave-one-SETTING-out prediction of a never-run arm's endpoint = 0.025 nats (K=200, target sd 0.0822), vs 0.0357 ridge; diagnostics add nothing once the curve is the control's. Its first proposal (grad c=0) LOST: grad_c0 5.4233 vs grad_c0.1119 5.3278, and inside the boundary arm 5.3210 vs 5.2497 -> c is flat at 0.11/0.3/0.6/1.2 and the fit extrapolated past the edge. Propose only inside the measured box.
 - amplitude x width interaction (micro, 3 seeds, means only): best is a=0.5 s=0.05 = 5.2497; a=1.0 s=0.05 5.4197, a=1.0 s=0.02 5.4031 (non-monotone at narrow width); s=0.02 a=0.5 5.2696 (+0.020, inside noise). The reference rung's single point was the right corner.
 - rule_screen label bug: plain arms with a swept --grad-c all shared the label "grad", so one overwrote the other; labels are now grad_c0 / grad_c0.1119. Second crash of the same class: the summary used res[args.rules[0]] as its fallback, which no longer exists when every arm has a suffix -> res[next(iter(res))].
@@ -759,7 +720,6 @@ bench/windows.py: kept arms' gap is 86% formed in the first seventh of the run (
 bench/windows.py: 2 seeds reproduce the 3-seed keep/kill call 100% on 25 arms; 1 seed is wrong 6.7% of the time on arms within one gate. Two-seed screens from now on.
 Repeatability floor 0.008 nats (aug c=0.1119 measured twice): no claim below that is real.
 Lesson: standardising the intercept column (sd 0, scaled by 1e-12) inflated the MAE 2.4x; always keep the intercept unscaled in a ridge fit.
-
 bench/control_cache.py -- 44,505 banked control seed-steps = 63.6 arm-equivalents; default micro control trained 8 times, spread 0.0092 sd 0.0027 -- reuse it.
 bench/control_cache.py -- determinism ON: two 60-step runs bit-identical; OFF: vals 0.0057 apart, curve max diff 0.1896 -- noise is reduction scheduling.
 bench/control_cache.py -- determinism shifts the level (+0.0115 at 200 steps micro), so `deterministic` is in the cache key and absolute vals never cross the flag.
@@ -775,7 +735,6 @@ diag.py: v{g} stored ||exp_avg_sq||, so trust ratio computed NOWHERE -> s{g}=||s
 diag.py: p_max/p_ent from the diag step's existing logits; head is near one-hot (E[p(1-p)] 3.09e-08) = why closed forms priced damage at 1e-11.
 diag.py: fb = sum(dcode)/count(dcode!=0) separates churn from commitment; tested by zeroing half of each row (codes 1 -> 0, fb = -1).
 diag.py: per-group dw_mean/dw_max/dw_spread (upd was global only) and t{g}/gtail gradient heavy tail. Gate for the shared 22-min re-collect: all LOO <= 0.0200 (now 0.0228), leave-one-arm <= 0.0225 (now 0.0253).
-
 - [[A2]] advisor calibration: spearman(spread,|err|) +0.441 at K=100 with the 15 summary features, -0.018 raw -> spread is an error bar only after summarisation.
 - [[A3]] model 0.5159 bits/byte vs lzma 1.6389 on the same 8.83M-byte held-out prefix -> 3.2x better than the best generic compressor.
 - [[M1]] corr(w^2,g^2) mean +0.012 (36 tensors) -> curvature is orthogonal to magnitude; that is why gamma* (15% better MSE) moves val 1.5042 -> 3.7277.
@@ -784,13 +743,11 @@ diag.py: per-group dw_mean/dw_max/dw_spread (upd was global only) and t{g}/gtail
 small/wt2 1335s: grad -0.1005 | bnd(a.5,s.05) -0.1051 | stacked -0.1861 (se .0006), steps 1281->871.
   micro stacked -0.1535. Both additive at two rungs. --boundary sets AMPLITUDE, --boundary-s the width:
   a .05/s .25 gives only -0.023. Next: reference-rung arm before any retrain.
-
 ## Cost bookkeeping (measured 2026-11-25, replaces the estimates)
 Reference-rung arm on wt2, int path, 1335 steps = 978 s per seed-run, against the 490 s that
 tools/jobs.py assumed -> every registered local estimate is 2x low (fixed cost per run ~45 s is
 on top for the micro arms). Kaggle: 3.1 h wall and 6.2 quota-h per push, 25.5 quota-h left.
 Local registered queue ~12 h corrected; build-only backlog ~2-4 days CPU; artifact levers = 3 pushes.
-
 ## T11.5 post-hoc scale refit (measured 2026-11-25)
 bench/fit_scales.py: codes fixed, 54,272 row scales fitted on data/shards_full, scored on data/shards_valid.
 200 steps -0.0109 | 200 clamped +-5% -0.0123 | 600 clamped -0.0152 | 1500 clamped -0.0158 (1.4893 nats,
@@ -800,7 +757,6 @@ WORSE (1.5065) also drops it to 0.924, and top-k sampling is neutral for both ->
 evidence. Kept as model_ref_scales_d0.05_1500.npz; shipped name untouched until asked.
 Metric rule added: a decoder-quality metric must react to a perturbation that cannot improve the model
 before its reaction to a fitted one is believed.
-
 ## Round 2026-11-25 pm (measured)
 - vocab 4096 CLOSED: micro/wt2_v4k 700 steps 3 seeds val 4.9320 -> 2.1038 BPB vs 8192's 1.9435 at equal
   steps. The 4096 tokenizer fragments text (3.38 bytes/token vs 4.01) so it reads less text per step.
@@ -810,9 +766,7 @@ before its reaction to a fitted one is believed.
   |dw|/|w| = 0.0322 -> sixth instance, sign wrong. All gain is off-diagonal.
 - GQA TinyStories small (3662 steps, 22.5M tokens, 2 seeds): int_15m 2.3427 vs gqa2_15m 2.3312,
   paired -0.0114 se 0.0067, -12.5% params, no speed cost. Two corpora agree; adopt n_kv=2.
-
 ## The arithmetic arm (measured 2026-11-25)
-
 - micro rung 5,313,024 params on `data/math/shards_train` (9.83M tokens, one pass), `--qat acts --opt
   rule_grad --boundary 0.5 0.05 --int`: val 0.5275 -> 0.3651, 341.6 s, 878 MiB.
 - SCORING TRAP (4th): fp32 masters of a `--qat` run AND a ternary `save_compressed` export both read as
@@ -827,7 +781,6 @@ before its reaction to a fitted one is believed.
   0.000 on real GSM8K; real-only and mixed arms are 0.000 too, and the dump shows why: arm A ignores the
   question and emits a template problem, arms C/D condition but loop arithmetically ("EXPR: 9999-999").
   Verdict: capacity+human-prose gap, not grammar. `bench.gsm8k --dump N` is the diagnostic that settled it.
-
 ## Distil to math (measured 2026-11-25)
 Symbolic target: grammar 1.00 valid at every arm, mapping 0.00-0.02 held out. Small number alphabet does not help.
 13M memorises 46% of 4171 rows (0.02 held out); with fresh numbers it cannot compile. Synthetic templates = 1.000.
@@ -837,7 +790,6 @@ Next lever is capacity/data volume, not format.
   0.02 = the retrieval floor, so the wall is data structure, not capacity. Success only on
   near-duplicate phrasings (sim >= 0.9 -> 0.25, n 24). Next: repeat the structure (TinyGSM /
   OpenMathInstruct-2) or enumerate templates and let the model rank (T13.8).
-
 ## Part III class B (measured 2026-11-26)
 - `bench/math_b.py` + 4 tests. M2 CONSISTENT at the early noise scale only (late noise predicts a
   bucket that measures +0.1880 worse). M6 NO COMPOUNDING (1.078 vs naive 16.32). M7 formula exact per
@@ -847,9 +799,7 @@ Next lever is capacity/data volume, not format.
 - M9 without per-template wording gives 0.000 everywhere: similarity needs a wording signal.
 - Next: T22.11 candidate enumeration is the only route with arithmetic left (T22.12 needs a corpus
   whose structural uniqueness is far below 0.79).
-
 ## Symbolic regression engines: the control kills the whole class (measured 2026-11-26)
-
 - Every constant the stack produced matches a 3-node form of pi, e, sqrt2 and small integers at 1e-3.
   The control matched **12/12 random targets** at the same tolerance, so those matches mean nothing.
   At 1e-6 and 1e-9 nothing matches, and nothing can: our constants have four significant digits.
@@ -866,9 +816,7 @@ Next lever is capacity/data volume, not format.
   installable but is the same enumeration class already run.
 - RULE: an inverse search whose control hits 100% at the tolerance of interest cannot falsify anything.
   Identifiability needs the quantity known to more digits than the search tolerance.
-
 ## Candidate enumeration priced (measured 2026-11-26)
-
 - `bench/enum_math.py`: 2-node formulas over the question's numbers reach the gold value in 91.7% of
   the 4,171 distilled GSM8K rows, at a median of 4,064 distinct values per row (uncapped probe
   agrees: 4,064 / max 14,482). A wrong answer is reachable in 76.4% of rows. The ranker is the whole
@@ -877,7 +825,6 @@ Next lever is capacity/data volume, not format.
   are reachable); 22% of hits are trivial (gold equals a number already in the question).
 - `docs/MATH.md` written: tier 0 useful (16 rows), tier 1 trivia/insight (16 rows), and the six
   classes of unanswerable question with their closing numbers.
-
 ## Candidate ranker (measured 2026-11-26)
 - bench/enum_rank.py, 800 rows, set = 2-node reachable values + 11 constants (median 4,000, cap 4,000).
 - recall@1 / @8 / @32: knn 0.0123 / 0.1341 / 0.3995 | trivial 0.0014 / 0.1395 / 0.3926 | plausible
@@ -886,13 +833,11 @@ Next lever is capacity/data volume, not format.
 - Self-check: knn @1 brackets the 0.015 retrieval floor -> ordering machinery is right.
 - Consequence: pool recall is NOT the obstacle (0.40 inside k=32); ordering is. A perfect ranker of the
   top 32 would score 0.40 EM vs the 0.015 greedy floor.
-
 ## Constant vs statistic (measured 2026-11-26)
 - E|g|/rms(g) over 36 tensors: mean 0.5869, spread 2.71x (0.2831-0.7678); Gaussian would be 0.7979.
 - c plateau on val: 0.06-0.25 all within 0.019 nats = 4.2x in c that costs nothing.
 - Statistic narrower than plateau => lever 3 CLOSED unmeasurable by construction. LARS trust ratio
   degenerate here (u carries 1/sqrt(v), ratio runs to 1e12).
-
 ## Rank law (measured 2026-11-26)
 - Gold rank under a ranker: geometric head. Fit p at k=32, predict k=1/k=8: max err 0.012-0.022 over
   five rankers. p = knn 0.0158 | trivial 0.0155 | plausible 0.0081 | both 0.0112 | random 0.0003.
@@ -918,4 +863,4 @@ trainer/export.py --865ad4a: the ternary set was isinstance(nn.Linear), so a QAT
 bench/refit_codes.py:30 -- a code flip moves a weight by gamma (row max), mean gamma 0.041964 vs the helpful rank-2 correction mean|dW| 0.001793 = 23.4x coarser (14.7-37.7x per matrix); first-order flips 1.4703->9.3423 nats, with a backtracking line search 1.4703->3.6715 (batch loss still fell) -- zero-byte repair ends at the stored scales -- next: real-GSM8K structure enumeration
 bench/enum_real.py:54 -- real GSM8K golds: median 7 nodes, 0.112 at <=3; value search reaches 0.146/0.562/0.771 at depth 1/2/3 with median candidate sets 21/910/2.0M -- search explodes exactly where it would help -- next: only a corpus that contains the language->tree step is left
 bench/vram_law.py -- peak = 12.1 B/param + 65.0 B per B*S*d*L element + 15.9 B per logit + 20 MiB; LOO 18.3 MiB on 3,103 (0.6%) over 10 arms to 70.4M; 147M endpoint fits at global batch 4 only -- next: checkpointing buys the batch back if that run is ever made
-bench/speed_law.py -- ms = 0.482/G-MAC + 9.94/k-token + 14.8, LOO 31.9 ms on 802 (4%); 147M endpoint = 858 ms/step = 14.5 days for 3.0B tokens at batch 4; chunked CE +10.4%, checkpointing +23.5% -- next: the two identities now price any config before it is run
+bench/speed_law.py -- fp32 ms = 0.483/G-MAC + 10.02/k-token + 14.8 (LOO 31.8 on 803 ms); int recipe 0.233 + 1.26 + 92.7, slope 0.485x, intercept = quantiser launches; 147M endpoint 14.5 days fp32 vs 8.4 days int at b4. Real run = 1.73x the harness step: determinism 22%, rule 10%, loop 5% -- next: that 1.73x is the biggest local speed lever left

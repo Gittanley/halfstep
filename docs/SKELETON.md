@@ -1672,13 +1672,13 @@ that needs the body.
   def run_arm(seed, rung, dev, cfg, total_steps, half, frac, train_dir, eval_batches)  #:62  
   def main()  #:82  
 
-# bench/speed_law.py (156 lines)
-  OUT = ...  #:30
-  def macs_g(model, batch, seq)  #:33  
-  def time_step(cfg, batch, seq, steps=5, dev="cuda")  #:38  
-  def fit(rows)  #:63  
-  def loo(rows)  #:70  
-  def main(argv=None)  #:79  
+# bench/speed_law.py (202 lines)
+  OUT = ...  #:31
+  def macs_g(model, batch, seq)  #:34  
+  def time_step(cfg, batch, seq, steps=5, dev="cuda", recipe="fp32")  #:39  
+  def fit(rows)  #:75  
+  def loo(rows)  #:82  
+  def main(argv=None)  #:91  
 
 # bench/speed_tax.py (80 lines)
   def timeit(model, opt, cfg, source, batch, seq, label)  #:29  

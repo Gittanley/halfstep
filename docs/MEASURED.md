@@ -4984,48 +4984,75 @@ activation term, so this is a short extrapolation from a line whose worst leave-
 It is still an extrapolation: the honest claim is batch 4 fits, batch 8 does not, and the separation
 between them is 1,700 MiB, far outside the residual.
 
-## A step's time is one line in two counted terms, and it puts the 147M endpoint at 14.5 days
+## A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost
 
-`bench/speed_law.py` fits step time against the work that can be counted, measuring nine plain arms from
-5.3M to 70.4M parameters (batches 2/4/8 at the two larger rungs, context 512) with two warm-up steps and
-a median of five, synchronising both sides of every step:
+`bench/speed_law.py` fits step time against the work that can be counted, measuring plain arms from 5.3M
+to 70.4M parameters (batches 2/4/8 at the two larger rungs, context 512) with two warm-up steps and a
+median of five, synchronising both sides of every step:
 
 ```
-ms_per_step = 0.482 * M  +  9.94 * T  +  14.8
-              G-MAC         k-token      launch floor
+fp32 torch :  ms = 0.483 * M + 10.02 * T + 14.8
+integer    :  ms = 0.233 * M +  1.26 * T + 92.7
 
-M = 6 * N_nonemb * B * S / 1e9     (2 forward + 4 backward matmul MACs)
-T = B * S / 1e3                    (everything that is not matmul: norms, softmax, gather)
+M = 6 * N_nonemb * B * S / 1e9     (2 forward + 4 backward matmul MACs, the only work that is counted)
+T = B * S / 1e3                    (everything else, per thousand tokens)
 ```
 
-In-sample max residual 14.5 ms, **leave-one-out max 31.9 ms, rms 13.6 ms, on steps of 39-802 ms** (4% of
-the largest). The slope implies **2.08 T-MAC/s** if every counted MAC were issued at full rate - which is
-what fp32 torch reaches on this card, not the 13.1 T-MAC/s integer ceiling: the fit describes this
-arithmetic, and it would move if the arithmetic did.
+fp32: nine arms, in-sample max residual 14.2 ms, **leave-one-out max 31.8 ms, rms 13.5, on steps of
+39-803 ms** (4% of the largest). Integer (the shipped recipe: dp4a forward, backward and head, QAT
+wrappers, ternary boundary): five arms, in-sample max 10.0 ms, leave-one-out max 57.8 ms.
 
-What the numbers say, all measured:
+The same arithmetic, at reference batch 8, in one table (all measured):
 
 | arm | ms/step | G-MAC | tok/s |
 |---|---:|---:|---:|
-| micro b8 | 39.3 | 38.7 | 52,151 |
-| small b8 | 181.4 | 261.2 | 22,580 |
-| reference b8 | 361.5 | 618.9 | 11,330 |
-| big (70.4M) b8 | 802.4 | 1,566.2 | 5,105 |
+| micro b8 | 39.8 | 38.7 | 51,421 |
+| small b8 | 180.6 | 261.2 | 22,682 |
+| reference b8 fp32 | 361.5 | 618.9 | 11,330 |
+| reference b8 int | 248.4 | 618.9 | **16,493** |
+| big 70.4M b8 fp32 | 805.7 | 1,566.2 | 5,084 |
+| big 70.4M b8 int | 459.7 | 1,566.2 | 8,911 |
 
-Throughput falls with size exactly as the fit says, and per token the intercept is 9.94 ms per thousand
-tokens of non-matmul work - the reason a small model cannot be made "efficient per parameter", and the
-reason batch scaling is worth 1.4x from b2 to b8 at the reference rung (10,090 to 11,330 tok/s) but only
-1.03x at 70.4M (4,900 to 5,105): the matmul term grows faster than the intercept.
+Two things come out of this that the constant-free reading did not show.
 
-Priced knobs, same harness, difference from the line:
+**The integer recipe's slope is 0.485 of the fp32 slope** - 2.07x cheaper per counted MAC - and its
+intercept is 92.7 ms, against 14.8. The intercept IS the quantisers: at reference b8 it is 37% of the
+step. That is where the fused-kernel lever lives, and it explains why the int path wins at every size
+tested (1.45x at reference, 1.75x at 70.4M) yet cannot win by more until the launches are fused.
+
+**The launch floor is why batch scaling stops paying.** The 10.02 ms per thousand tokens is non-matmul
+work, so at fixed tokens a bigger batch divides only the number of steps, not this term: b2 to b8 buys
+1.4x at the reference rung (10,090 to 11,330 tok/s) and 1.03x at 70.4M (4,882 to 5,084).
+
+Priced knobs, same harness, difference from the fp32 line at reference b8:
 
 | arm | ms/step | line | cost |
 |---|---:|---:|---:|
-| reference b8 chunked CE | 390.4 | 353.5 | +36.9 (+10.4%) |
-| reference b8 activation checkpointing | 436.8 | 353.5 | +83.3 (+23.5%) |
+| chunked cross-entropy | 392.1 | 355.0 | +37.1 (+10.4%) |
+| activation checkpointing | 438.9 | 355.0 | +83.9 (+23.6%) |
+| `opt rule_grad` (on the int line) | 280.4 | 242.3 | +38.1 (+15.7%) |
 
 Consequence for T13.7: the 147,372,032-parameter endpoint (d 1024, 11 layers, ffn 4096, vocab 8192)
-costs **857.6 ms/step and 2,388 tok/s at global batch 4, i.e. 14.5 days of wall clock for 3.0B tokens**
-on this one card. Batch 8 does not help (1,700.4 ms/step, 2,409 tok/s) because the endpoint is already in
-the regime where the matmul term dominates and the intercept is noise. That number, not the "8 weeks"
-quota figure, is the local cost of the endpoint; the quota figure is about GPU-hours on rented T4s.
+costs **857.2 ms/step and 2,389 tok/s at global batch 4 on fp32 = 14.5 days for 3.0B tokens**, and
+**493.9 ms/step, 4,147 tok/s = 8.4 days on the integer recipe** (batch 8: 14.4 and 7.6 days). Building
+the endpoint in the recipe the corpus is trained in halves its local cost; the fp32 figure is the wrong
+number to quote for it.
+
+### The run loop costs 1.7x more than the step it wraps
+
+The harness step above is not what a real run measures. Same rung, same recipe, 40 steps each, as the
+shipped entry point would run them:
+
+| path | ms/step | tok/s |
+|---|---:|---:|
+| harness, int + AdamW | 248.4 | 16,493 |
+| harness, int + `rule_grad` | 280.4 | 14,932 |
+| `trainer/train.py --no-deterministic` | 294 | 13,933 |
+| `trainer/train.py` (deterministic is the default) | 360 | 11,369 |
+| the shipped 94,000-step run | 429 | 9,538 |
+
+So 22% of a real step is the determinism setting alone, 10% is the searched optimizer, and a further 5%
+is the surrounding loop (shard reads, logging, evaluation, checkpoint writes). None of that is arithmetic:
+the same step is 248 ms in isolation. 1.73x separates the shipped throughput from the floor of this
+arithmetic, and it is the largest speed lever left on this box that does not change what the model learns.
+
