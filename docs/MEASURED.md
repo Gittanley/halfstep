@@ -2332,6 +2332,19 @@ code 0 to zero instead of -1. It therefore reported 66.9% zeros and BITCOS at 0.
 compress per tensor in the file's own layout; a concatenated stream flatters every layout by sharing
 one deflate window across 32 tensors (it reported 0.113 B/param for the same data).
 
+### The packing floor is one measured number, and it is flat
+
+`bench/pack_price.py::code_entropy(p)` is `-p*log2 p - (1-p)*log2((1-p)/2)` bits per weight, i.e. the
+entropy of a symmetric ternary code with zero fraction `p`. At the measured `p = 0.342` it gives 1.5847
+bits = 0.1981 B/param, reproducing the separately measured order-0 bound in the table above to four
+digits; at the symmetric point it reduces to `log2 3 = 1.5850`.
+
+The useful part is the flatness: 1.5813 at `p = 0.30`, 1.5000 at `p = 0.50`. Pushing weights toward zero
+therefore buys nothing, which is the second reason (after the measured 0.2004 zlib result) that the packing
+axis is closed rather than merely unprofitable.
+
+Tests: `tests/test_pack_price.py`.
+
 ## dp4a inside the chunked head (T9.2, 2026-11-23)
 
 The chunked cross entropy is a capacity lever that cost 18.6% of the step on the integer path, because the

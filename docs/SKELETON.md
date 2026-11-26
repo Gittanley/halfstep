@@ -1390,11 +1390,12 @@ that needs the body.
   def report(ws, gs, steps, lr=1.5e-3)  #:70  
   def main(argv=None)  #:80  
 
-# bench/pack_price.py (81 lines)
-  ART = ...  #:19
-  def codes_of(path=ART)  #:22  
-  def base243(q)  #:28  
-  def main()  #:38  
+# bench/pack_price.py (94 lines)
+  ART = ...  #:20
+  def code_entropy(p)  #:23  
+  def codes_of(path=ART)  #:35  
+  def base243(q)  #:41  
+  def main()  #:51  
 
 # bench/paired_power.py (103 lines)
   def tok_losses(model, idx, y)  #:25  
@@ -2531,6 +2532,12 @@ that needs the body.
   def test_pack_codes_pads_with_zero_value()  #:95  
   def test_bitcos_round_trip_is_exact()  #:103  
   def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
+
+# tests/test_pack_price.py (26 lines)
+  def test_it_reproduces_the_measured_entropy_bound(): # 34.2% zeros measured on the shipped block weights -> the measured bound 1.5847 bits / 0.1981 B per param  #:7  
+  def test_a_pure_two_bit_code_is_what_it_is_compared_against()  #:13  
+  def test_it_is_flat_in_the_zero_fraction_so_sparsity_is_not_a_size_lever()  #:18  
+  def test_it_rejects_an_impossible_fraction()  #:23  
 
 # tests/test_paired_power.py (38 lines)
   def test_the_token_count_reported_is_the_one_that_reaches_two_sigma()  #:11  

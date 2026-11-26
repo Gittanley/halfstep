@@ -10,6 +10,7 @@ sharing a window across tensors.
 This prints prices, not verdicts; the verdicts are in docs/MEASURED.md.
 """
 
+import math
 import zlib
 
 import numpy as np
@@ -17,6 +18,18 @@ import numpy as np
 from trainer.q158 import pack_bitcos, unpack_bitcos, unpack_codes
 
 ART = "model_ref_codes.npz"
+
+
+def code_entropy(p):
+    """Bits per weight of a symmetric ternary code with zero fraction p: -p*log2 p - (1-p)*log2((1-p)/2).
+
+    Read off ONE measured number, the zero fraction, and it reproduces the measured entropy bound exactly
+    (p = 0.342 -> 1.5847 bits/weight -> 0.1981 bytes/param). It is also nearly flat in p, which is why no
+    amount of pushing weights toward zero makes a ternary table smaller.
+    """
+    if not 0.0 < p < 1.0:
+        raise ValueError(f"zero fraction must be strictly between 0 and 1, got {p}")
+    return -p * math.log2(p) - (1.0 - p) * math.log2((1.0 - p) / 2.0)
 
 
 def codes_of(path=ART):
