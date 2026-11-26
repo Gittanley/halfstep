@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5510 lines, 331.4 KB)
+## docs/MEASURED.md (5541 lines, 333.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -297,6 +297,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5452
   After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5486
   `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5503
+  The Kaggle deficit is present at the first checkpoint and constant, not a late plateau  #:5512
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

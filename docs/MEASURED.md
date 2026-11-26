@@ -5508,3 +5508,34 @@ peak 1,970 MiB**; `--compile` (`torch.compile(model, mode="reduce-overhead")`) *
 loss 9.1400 -> 3.9777, peak 1,939 MiB**. The compiled run is slower and reaches at step 100 a loss
 (4.14) the eager run only reaches near step 250, i.e. the graph is not the same arithmetic: inductor
 graph-breaks around the ctypes int kernels and their QAT wrappers. Do not use `--compile` on `--int`.
+
+## The Kaggle deficit is present at the first checkpoint and constant, not a late plateau
+
+v25's own checkpoints (`kaggle/out/ck.pt-NNNNNN.pt`, save_every 12,000) were exported with
+`_tmp/rep.py --n-kv 2` and scored at 128 batches (524,288 tokens) each, i.e. one draw for every point:
+
+| step | tokens | nats | se |
+|---:|---:|---:|---:|
+| 12,000 | 49.2M | 2.3238 | 0.0132 |
+| 24,000 | 98.3M | 2.2013 | 0.0130 |
+| 36,000 | 147.5M | 2.1633 | 0.0132 |
+| 48,000 | 196.6M | 2.1171 | 0.0129 |
+| 60,000 | 245.8M | 2.0441 | 0.0127 |
+| 72,000 | 294.9M | 2.0662 | 0.0128 |
+| 84,000 | 344.1M | 2.0026 | 0.0127 |
+| 94,000 | 385.0M | 1.9470 | 0.0060 (512 batches) |
+
+Two readings, one of which is wrong. The end-of-run train loss in the kernel log (2.0800 at step
+10,000, 2.1036 at step 94,000) suggests a plateau; the exported held-out curve does not plateau at
+all, it descends 2.3238 -> 1.9470. The in-run train loss is a batch mean under the QAT forward and is
+not the artifact's loss, so the plateau reading is discarded.
+
+The real shape is a displaced curve with a shallower slope: 49.2M -> 385M falls at 0.0112 nats per
+10M tokens against 0.0152 for the local ladder over the same span, and the gap to local is already
++0.37 at the FIRST checkpoint. Against v24 at equal tokens (98M 2.1353, 197M 2.0164) v25 is +0.066 and
++0.100 WORSE, although v25's global batch 8 is worth -0.25 nats against v24's 16 when measured locally
+(the b8 optimum). So v25 is ~0.33 behind its own configuration from the start.
+
+Untested-at-horizon knobs common to every Kaggle run: `--int` (`int_gemm/int_dw/int_head`) and `n_kv 2`.
+Untested and specific to v25: micro-batch 4 per rank, which changes the granularity of the per-tensor
+int activation scales that DDP then averages.
