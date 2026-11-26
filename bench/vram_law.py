@@ -101,6 +101,12 @@ def main(argv=None):
         [(f"reference b{b}", base, b, "plain") for b in (2, 4, 8)]
         + [(f"small b{b}", get("small").model, b, "plain") for b in (2, 4, 8)]
         + [
+            # 70.4M params (d 768, 9 layers, ffn 3072): makes the endpoint prediction an
+            # interpolation through a nearby arm rather than a guess
+            (f"big b{b}", dataclasses.replace(base, d=768, layers=9, heads=12, ffn=3072), b, "plain")
+            for b in (2, 4, 8)
+        ]
+        + [
             ("micro b8", get("micro").model, 8, "plain"),
             ("reference b8 chunked_ce", dataclasses.replace(base, chunked_ce=True), 8, "chunked"),
             ("reference b8 checkpoint", dataclasses.replace(base, checkpoint=True), 8, "ckpt"),

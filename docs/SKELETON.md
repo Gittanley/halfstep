@@ -1891,7 +1891,7 @@ that needs the body.
   def decisions(rs=None, k=100, gate=0.05)  #:129  
   def main()  #:151  
 
-# bench/vram_law.py (169 lines)
+# bench/vram_law.py (175 lines)
   OUT = ...  #:31
   def measure(cfg, batch, seq, steps=3, dev="cuda")  #:34  
   def terms(cfg, params, batch, seq)  #:53  

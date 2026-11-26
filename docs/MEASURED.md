@@ -4938,19 +4938,21 @@ measured peak at a time, which prices a knob but never predicts a config that ha
 `bench/vram_law.py` fits one line through ten measured peaks:
 
 ```
-peak_MiB = 1.122e-05 * P  +  62.73 * A  +  14.91 * G  +  27.3
+peak_MiB = 1.156e-05 * P  +  61.97 * A  +  15.20 * G  +  20.4
            params           B*S*d*L/1e6   B*S*V/1e6
 
-i.e.  11.8 bytes per parameter  (weight, grad, Adam m and v)
-      65.8 bytes per activation element (one d-vector per token per layer)
-      15.6 bytes per logit           (logit, its gradient and the softmax temporaries)
-      27 MiB allocator floor
+i.e.  12.1 bytes per parameter  (weight, grad, Adam m and v)
+      65.0 bytes per activation element (one d-vector per token per layer)
+      15.9 bytes per logit           (logit, its gradient and the softmax temporaries)
+      20 MiB allocator floor
 ```
 
-Fit on the seven plain arms (reference batch 2/4/8, small batch 2/4/8, micro batch 8, all with random
-token ids so only shapes matter): **in-sample max residual 3.7 MiB, leave-one-out max residual 13.5 MiB
-on peaks of 460-1,912 MiB, 0.7% of the largest**. The batch sweep alone could not have separated the
-last two columns - both are linear in batch - which is why the rung varies too; a test pins that.
+Ten plain arms: reference batch 2/4/8, small batch 2/4/8, a 70,414,848-parameter arm (d 768, 9 layers,
+ffn 3072) at batch 2/4/8, and micro batch 8, all on random token ids so only shapes matter. **In-sample
+max residual 7.7 MiB; leave-one-out max residual 18.3 MiB on peaks of 461-3,103 MiB, 0.6% of the
+largest.** The 3.1 GiB arm is the one that matters: it is measured, not predicted, and it sits inside the
+line by 4 MiB. A batch sweep alone could not have separated the last two columns - both are linear in
+batch - which is why the rung varies too; a test pins that.
 
 The measured value of each knob at reference batch 8 (same harness, so these are differences of real
 peaks, not of predictions):
@@ -4968,15 +4970,17 @@ vocab 8192. At context 512:
 
 | global batch | predicted peak | against 3,600 MiB usable |
 |---:|---:|---|
-| 2 | 2,529 MiB | fits |
-| 4 | 3,378 MiB | fits |
-| 8 | 5,075 MiB | does not fit |
+| 2 | 2,567 MiB | fits |
+| 4 | 3,409 MiB | fits |
+| 8 | 5,094 MiB | does not fit |
 
 So the endpoint is trainable on this card, but only at global batch 4 without checkpointing - and the
-batch axis is measured to cost 0.0490 nats when it is halved at a fixed token budget, which is exactly
-the trade the ceiling arithmetic missed. Adding checkpointing (a 960 MiB saving here, and its cost is
-speed, not quality) buys the batch back.
+batch axis is measured to cost about 0.0490 nats when it is halved at a fixed token budget, which is
+exactly the trade the quota arithmetic missed. Checkpointing saves 960 MiB at reference scale and buys
+the batch back at a cost in speed, not in quality.
 
-Stated limit: this is an extrapolation 1.7x past the largest measured parameter count and 2.7x past the
-largest activation term. The 0.7% residual is the error bar on the fitted range, not a guarantee
-outside it.
+Stated limit: the endpoint sits 2.1x past the largest measured parameter count and 1.6x past the largest
+activation term, so this is a short extrapolation from a line whose worst leave-one-out error is 0.6%.
+It is still an extrapolation: the honest claim is batch 4 fits, batch 8 does not, and the separation
+between them is 1,700 MiB, far outside the residual.
+
