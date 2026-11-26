@@ -25,3 +25,4 @@ model_ref_*.pt-*.pt
 !model_ref_*.npz
 data/hf/
 kaggle/fresh/
+kaggle/v25/

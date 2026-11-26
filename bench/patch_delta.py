@@ -34,14 +34,18 @@ BATCH, SEQ = 8, 512
 GATE = -0.0010
 
 
-def targets(model):
-    """The 2-D block weights. The tables are already arbitrary precision and are not the slot."""
+def targets(model, only="blocks"):
+    """The 2-D weights a patch is fitted on. The tables are arbitrary precision, so they are a
+    different slot from the block codes and are fitted separately."""
+    names = ("emb.weight", "pos.weight")
+    if only == "tables":
+        return [(n, p) for n, p in model.named_parameters() if n in names]
     return [(n, p) for n, p in model.named_parameters() if p.ndim == 2 and n.startswith("blocks.")]
 
 
-def fit(model, train, steps, lr, rank, dev, log_every=20, batch=BATCH, seq=SEQ):
+def fit(model, train, steps, lr, rank, dev, log_every=20, batch=BATCH, seq=SEQ, only="blocks"):
     """One Adam step per factor pair. The codes never move; only the correction is trained."""
-    pairs = [(n, p, p.data.clone()) for n, p in targets(model)]
+    pairs = [(n, p, p.data.clone()) for n, p in targets(model, only)]
     gens = {}
     for name, p, _ in pairs:
         rows, cols = p.shape
@@ -200,21 +204,22 @@ def main(argv=None):
     ap.add_argument("--n-kv", type=int, default=0)
     ap.add_argument("--check", action="store_true", help="controls only: no fitting, score banked files")
     ap.add_argument("--temps", default="0.95,1.0,1.05,1.1")
+    ap.add_argument("--only", default="blocks", choices=("blocks", "tables"))
     args = ap.parse_args(argv)
 
     dev = torch.device(args.device)
     valid = heldout_batches(args.valid, args.batches, BATCH, SEQ)
     model = model_for(args.artifact, args, dev)
     base = eval_loss(model, valid, dev)
-    count = sum(p.numel() for _, p in targets(model))
-    mib = args.rank * sum(p.shape[0] + p.shape[1] + 4 for _, p in targets(model)) / 2**20
+    count = sum(p.numel() for _, p in targets(model, args.only))
+    mib = args.rank * sum(p.shape[0] + p.shape[1] + 4 for _, p in targets(model, args.only)) / 2**20
     print(
         "%s: before %.4f nats, rank %d on %d block weights (%.1fM parameters, patch <= %.2f MiB)"
         % (
             args.artifact,
             base,
             args.rank,
-            len(targets(model)),
+            len(targets(model, args.only)),
             count / 1e6,
             mib,
         )
@@ -225,7 +230,7 @@ def main(argv=None):
 
     t0 = time.perf_counter()
     model.train()
-    curve, factors = fit(model, args.train, args.steps, args.lr, args.rank, dev)
+    curve, factors = fit(model, args.train, args.steps, args.lr, args.rank, dev, only=args.only)
     dt = time.perf_counter() - t0
     model.eval()
     packed = quantise(factors)
