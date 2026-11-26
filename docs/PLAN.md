@@ -1171,10 +1171,28 @@ extrapolation claim is withdrawn and the Pareto point is reported as interpolati
   run at the plane's corner). And the amplitude slope does not reproduce between two tables of the
   same protocol (-0.1290 vs -0.0732), so S4's objective must be fitted on the enlarged matrix, not on
   one table.
+
+### IX.8 The setting the surface proposes, and what it must survive
+
+Fitted on the 64 boundary arms (`loss = 5.5343 - 0.1013*a + 0.2339*s`, resid sd 0.0116) the corner of
+the measured box is `a = 1.0, s = 0.014`, and the shipped lever stack sits at `(0.5, 0.05)`. The
+predicted gain of moving to the corner, at the 500-step micro protocol where it was fitted, is
+**0.053 nats** (0.05 from `a`, 0.008 from `s`).
+
+It cannot be adopted on that number alone, for two measured reasons: a micro lever does not transfer
+at its micro size (`ramp_a` measured -0.0942 at micro against -0.0040 at the small rung, 24x
+smaller), and the surface was fitted under `rule=adam` while the stack ships `rule=grad`. The
+confirmation is two cheap arms, both queued:
+
+- **micro under the shipped rule**: `(a 1.0, s 0.01/0.02/0.05/0.15)` x 2 seeds x 700 steps, ~20 min.
+  Tests whether the plane's `s` slope survives a different rule.
+- **small rung, the adoption test**: `(a 1.0, s 0.02)` against `(a 1.0, s 0.05)` under `rule=grad`,
+  1,335 steps x 2 seeds, ~28 min. That rung's gate is 0.10 nats, so the question is whether at least
+  a quarter of the micro effect transfers.
 - **D4** for every formula: its domain of validity, stated. Extrapolation outside that domain is a
   claim, not a result.
 
-### IX.7 Where the compute goes while the Kaggle quota is exhausted until Monday
+### IX.9 Where the compute goes while the Kaggle quota is exhausted until Monday
 
 CPU only, and it is the right phase for it: T23.1 design matrix from every existing log, T23.2
 S2/S3, T23.3 the positive-control suite for all thirteen packages (this alone decides which tools
