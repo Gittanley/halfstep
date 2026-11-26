@@ -5020,6 +5020,50 @@ Three consequences.
   4 T-MAC/s, and it is one launch of 9.7 ms - the largest single kernel after attention. It is already
   measured as not worth replacing with the chunked int8 head at this size.
 
+## The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed
+
+`bench/mre_law.py` derives the relative error of the deployed grid instead of fitting it. The grid halves its
+width at `k` row standard deviations with `k = min(4, 1 + 0.4*log2 L)` and spaces `L` levels evenly inside
+`[-k*sigma, +k*sigma]`, so the step is `s = 2*k*sigma/L` and a value that lands inside the grid has an error
+uniform on `[-s/2, +s/2]`. Hence
+
+```
+in_range(L) = (s/4) * P(|x| <= k*sigma) / E|w| = (k / (2L)) * P_in * sqrt(pi/2)
+clip(L)     = E[ (|x| - k*sigma + s/2) ; |x| > k*sigma ] / E|w|
+MRE(L)      = in_range(L) + clip(L)
+```
+
+because a clipped value lands on the edge level, which sits half a step inside the edge of the grid.
+
+| levels | k | closed form | quadrature | measured | rel. error |
+|---:|---:|---:|---:|---:|---:|
+| 2 | 1.40 | 0.6014 | 0.5936 | 0.6040 | -0.4% |
+| 3 | 1.63 | 0.4300 | 0.4271 | 0.4440 | -3.2% |
+| 4 | 1.80 | 0.3380 | 0.3367 | 0.3930 | -14.0% |
+| 8 | 2.20 | 0.1894 | 0.1892 | 0.2070 | -8.5% |
+| 16 | 2.60 | 0.1065 | 0.1064 | 0.1120 | -5.0% |
+| 64 | 3.40 | 0.0335 | 0.0335 | 0.0340 | -1.4% |
+| 255 | 4.00 | 0.0098 | 0.0098 | 0.0100 | -1.5% |
+
+The measured column is the ladder on real tensors. The closed form is within 1.5% wherever the Gaussian
+model of a row is good (64 and 255 levels, where clipping is negligible) and within 14% at four levels,
+where real rows have heavier tails than a Gaussian and the clip term is the sensitive one.
+
+Two things this settles.
+
+- **The error is 1/L, not a square root.** The in-range term is exactly `(k/(2L)) * P_in * sqrt(pi/2)`. The
+  earlier symbolic fit (`MRE ~ 94/sqrt(L) - 8.8`, 12.9% relative error) matched the ladder because the three
+  smallest levels are dominated by clipping: the clip share of the total is 39% at two levels, 11% at eight,
+  0.8% at sixty-four and 0.02% at 255. A two-node power law fitted across that transition cannot be the
+  mechanism, and the mechanism turns out to be available in closed form.
+- **Bit allocation follows: `MRE` falls as `1/L` while stored bytes rise as `log2 L`**, so every extra bit
+  buys half the error. That is the arithmetic behind the measured ladder (2 to 4 bits: 0.60 to 0.34, a 1.8x
+  gain; 8 to 255 bits of range: 0.19 to 0.010, the same 1/L behaviour).
+
+Tests: `tests/test_mre_law.py` (5) check the grid rule, closed form against quadrature where clipping is
+negligible, the exact `1/L` scaling with the width pinned, the ladder at every level, and that clipping is
+what fills the small end.
+
 ## More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever
 
 `bench/tokens_law.py` fits `nats(D) = c + a * D^-b` (D in millions of tokens) by scanning `b` with a

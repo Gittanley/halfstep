@@ -1349,6 +1349,15 @@ that needs the body.
   def run_torch()  #:52  
   def main()  #:87  
 
+# bench/mre_law.py (89 lines)
+  E_ABS_NORMAL = ...  #:29
+  MEASURED = ...  #:32
+  def k_of(levels)  #:35  
+  def _quad(n=2_000_001, span=12.0)  #:40  
+  def mre_theory(levels, k=None)  #:46  
+  def mre_closed(levels, k=None)  #:61  
+  def main(_argv=None)  #:74  
+
 # bench/near_dup_rate.py (84 lines)
   def scan(path, threshold, stride, cap, m)  #:20  
   def report(path, thresholds, stride, cap, m)  #:63  
@@ -2481,6 +2490,13 @@ that needs the body.
   def test_router_receives_gradient_through_the_model_loss()  #:58  
   def test_aux_is_not_accumulated_across_forwards()  #:69  
   def test_top_k_outside_range_is_refused()  #:80  
+
+# tests/test_mre_law.py (36 lines)
+  def test_the_grid_rule_is_the_deployed_one()  #:8  
+  def test_the_closed_form_equals_the_quadrature_where_clipping_is_negligible()  #:14  
+  def test_the_in_range_term_is_one_over_levels(): # pin the grid width: k itself grows with the level count, which is a separate effect  #:21  
+  def test_the_measured_ladder_is_predicted_at_every_level()  #:27  
+  def test_clipping_is_what_makes_the_small_end_look_like_a_square_root()  #:33  
 
 # tests/test_mtp.py (44 lines)
   def test_mtp_adds_exactly_one_block_and_no_artifact_bytes(tmp_path)  #:10  
