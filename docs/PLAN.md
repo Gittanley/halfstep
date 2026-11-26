@@ -1037,3 +1037,123 @@ as a launch-bound result, not a corpus result.
   threshold, so the honest expectation is that the gate fails; the run is worth its 32 minutes only
   because a 4x shrink would make a 1B-scale retrain argument, and it is the only claim in this set
   that the local card can settle.
+
+## Part IX -- Math methodology: the inverse problem, and why a null here is not a null there
+
+Written after the user's correction (2026-11-26): math here was used almost only as LOO/LOA
+validation, and a tool was dropped after a single null on a single database. Two things were wrong
+with that. LOO and LOA are checks on an instrument, not the objective; and one null in a database
+where the knobs were not even recorded is not evidence against the package.
+
+### IX.0 The two objectives, stated separately
+
+- **A. Forward prediction.** From the first K steps plus telemetry, predict a full-run metric (delta
+  nats, seconds, peak MiB). Validation = leave-one-run-out / leave-one-arm-out MAE. Built:
+  `bench/tel_mine.py`, `bench/advisor.py`, `bench/windows.py`, `bench/trajectory.py`.
+- **B. The inverse problem, end of the road.** Given a target, return the knob vector without
+  training it: **"train once, get the parameters you want"**, plus an accurate prediction of the
+  metric at that knob vector. Validation = the recovered optimum against the measured best, and the
+  regret of one confirming run.
+
+Every package below is assigned to A, B, or both, with one named job, one positive control and one
+numeric gate. A method is never judged outside the role it was assigned.
+
+### IX.1 The blocking gap: the databases do not store the knobs
+
+Measured this session. Every banked arm database stores outcomes and telemetry only --
+`label, rule, seed, val, curve, diag, sec` in `logs/diag_gym_all.json` (36 runs),
+`logs/diag_gym_tel{,2,3}.json`, `logs/diag_sweep.json` (20 rows) and `logs/ctrl*.json`. Full knob
+vectors exist only in `logs/controls.json` (71 entries, `bench/control_cache.py::KEY_FIELDS`).
+
+An inverse problem with no design matrix is not posed. That, and not the choice of finder, is why
+roughly 170 banked runs have produced no knob law. The earlier "telemetry closed" verdicts were
+tests of the forward instrument against a target the knobs never entered.
+
+**T23.1 ArmRecord (the fix).** One record per run, written by every bench that trains:
+
+- knobs: `rung, train, steps, batch, seq, seed, rule, qat_on, thresh, lr_scale, grad_c, grad_b,
+  boundary (a, s, kind), diag_every, band, deterministic, sketch_k, acts`
+- dims, derived from the rung rather than trusted from the label: `params, d, layers, depth, ffn,
+  heads, n_kv, ctx, vocab`
+- targets: `val, sec, tok_per_s, peak_mib, final_train_loss`
+- features: the existing `bench/advisor.py::diag_summary` block plus the curve summary
+
+Storage: `logs/arms.jsonl`, one line per run, schema versioned. Historical rows are back-filled by
+parsing labels only where unambiguous and marked `inferred: true`. **Inferred rows may train a
+surrogate; they may never support a published law.**
+
+### IX.2 Telemetry extension (descriptor channels)
+
+The 129 measured channels describe how a run went; they do not describe what was being asked. Add
+descriptor channels so one matrix carries both: standardised knobs and dims as `x1..xk`. Add four
+measured channels that the inverse problem needs and that cost one extra pass per diag step
+(~9 ms at micro):
+
+- `grad_noise` -- cosine spread between gradients of three micro-batches at the same step. The
+  quantity that separates "this knob changed the signal" from "this knob changed the noise".
+- `k_lr_min` -- the step at which the lr reaches `min_lr_frac`, so the schedule is a feature.
+- `t_plateau` -- piecewise-linear breakpoint of the loss curve (`ruptures`), a knob-sensitive scalar.
+- `tok_per_s` per diag step, so throughput is a target and not only a log line.
+
+### IX.3 Method assignment: one job, one control, one gate each
+
+| package | assigned job | positive control | gate |
+|---|---|---|---|
+| `lightgbm` | global surrogate `delta ~ knobs + early curve`; the workhorse for B | synthetic delta = known quadratic in (c, a) | MAE <= 0.008 nats (harness floor) and correct sign on 8 of 8 held-out knob values |
+| `interpret` (EBM) | glassbox additive per-knob effect; answers "which knob dominates" | same synthetic, must recover the injected knob's shape | rank corr of partial effect vs injected >= 0.9 |
+| `pygam` | additive GAM with monotone constraints on lr and c; the only model worth trusting off-grid | injected monotone law | off-grid MAE <= 1.5x on-grid MAE |
+| `shap` | per-run attribution of a delta to knobs, for reporting only, never for a law | shuffled labels give ~0 mean absolute attribution | no gate; used only inside a report |
+| `pysr`, `gplearn` | symbolic law on the surrogate residual -- the only route to an extrapolating rule, and the route that produced `aug` | drop-and-recover a known 2-term law | R2 >= 0.95 on held-out knob values |
+| `imodels` (RuleFit, FIGS) | human-readable thresholds on knobs: "boundary s below X is safe" | injected step in one knob | the rule is found with its threshold within one grid step |
+| `mlxtend` | knob co-occurrence; settles additive versus interaction (does `a` only pay when `s` is small) | one planted interaction | lift > 1.5 on the planted pair and not on the others |
+| `stumpy` | curve motif/discord as a *feature* and a regime detector; already ranks arms (rho -0.944 at n=36), so reuse instead of retiring | injected bump | discord found at the injected index |
+| `ruptures` | change point and piecewise-linear fit of the curve, giving `t_plateau` | synthetic 2-segment curve with known break | breakpoint within 3 steps |
+| `tsfresh` | feature bank over the 28-point curve, then *selection*; the 200-dim raw failure says select, never dump | shuffled target | the selected set contains the injected feature |
+| `hdbscan`, `umap-learn` | archetypes in KNOB space: which knob families behave alike. Previously tested only as an arm classifier, which is not its job | three planted clusters in knob space | ARI >= 0.6 on the planted clusters |
+| `causal-learn`, `dowhy` | we own real interventions (batch 8 vs 16, rule, lr, boundary s), so knobs -> delta is identifiable by design; `dowhy` refuters (placebo treatment, random cause, subset) are the missing check on every causal claim | injected cause plus a placebo knob | refuters pass and the placebo is rejected |
+| `statsmodels` | OLS with interactions plus Wald tests on collected data, and the honest interval on every knob effect | known coefficients | coefficients recovered inside their CI |
+
+### IX.4 The "train once" pipeline, staged with costs
+
+- **S1 design matrix** -- `logs/arms.jsonl` from all existing logs plus the new records. CPU, ~1 h, no GPU.
+- **S2 surrogate + three holdouts** -- lightgbm/EBM/pygam family, leave-one-run-out, leave-one-arm-out,
+  leave-one-KNOB-VALUE-out. CPU, ~1 h.
+- **S3 symbolic law** -- `pysr`/`gplearn` on the surrogate residual, with the symmetric self-test.
+  CPU, ~2 h.
+- **S4 knob-space optimisation** -- maximise the surrogate over the knob box (`scipy.optimize.
+  differential_evolution`), objective `delta nats + lambda * seconds`, returning a Pareto set rather
+  than one point. CPU, ~30 min.
+- **S5 one confirming run** -- a single GPU arm at the proposed setting, cost quoted before it starts.
+
+Gates for the pipeline as a whole: the confirming run lands within **0.02 nats** of the surrogate's
+prediction and within **0.02** of the best measured setting. If the surrogate proposes a setting the
+grid never visited, that setting must beat the best visited setting by **>= 0.02 nats**, or the
+extrapolation claim is withdrawn and the Pareto point is reported as interpolation only.
+
+### IX.5 Validation rules that replace LOO-everywhere
+
+- **Three holdouts, in increasing severity**: leave-one-RUN-out (does the instrument work),
+  leave-one-ARM-out (does it generalise across configs), leave-one-KNOB-VALUE-out (does it
+  extrapolate). A tool that passes only the first has learned the arm, which is exactly what the
+  RuleFit result showed.
+- **A positive control per task**, built from a known law with the real feature shapes and real noise.
+  A null whose control failed is a void result, not a negative.
+- **Retirement rule.** A package is retired only after it fails on its assigned task, with its control
+  passing, twice. One null in a database without knobs is not evidence against the package.
+- **Seed rule.** Two seeds minimum for any recomputed metric; three when the effect is within one
+  gate width (measured: one seed makes the wrong call 6.7% of the time near the threshold).
+
+### IX.6 What math discovery has to produce
+
+- **D1** a knob law whose extrapolation was tested one grid step off the data.
+- **D2** a metric predictor at or below the 0.008-nat harness floor at K=200.
+- **D3** a Pareto front over (nats, seconds, MiB), each point one confirming run away.
+- **D4** for every formula: its domain of validity, stated. Extrapolation outside that domain is a
+  claim, not a result.
+
+### IX.7 Where the compute goes while the Kaggle quota is exhausted until Monday
+
+CPU only, and it is the right phase for it: T23.1 design matrix from every existing log, T23.2
+S2/S3, T23.3 the positive-control suite for all thirteen packages (this alone decides which tools
+were wrongly retired). GPU later, one arm at a time and only on request: the S5 confirming runs,
+MTP at the reference rung (32 min), asymmetric K8/V4 (20 min).

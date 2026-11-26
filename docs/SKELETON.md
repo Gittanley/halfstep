@@ -1176,6 +1176,28 @@ that needs the body.
   def main()  #:82  
   def parse()  #:128  
 
+# bench/knob_table.py (262 lines)
+  KNOBS = ...  #:18
+  DIMS = ...  #:38
+  TARGETS = ...  #:39
+  SCHEMA = ...  #:40
+  DEFAULTS = ...  #:43
+  def dims(rung: str) -> dict  #:69  
+  _A = ...  #:89
+  _S = ...  #:90
+  _C = ...  #:91
+  def parse_label(label: str) -> dict  #:94  
+  def record(**kw) -> dict  #:110  
+  def from_controls(path: str) -> list[dict]  #:122  
+  def from_arm_db(path: str, rung: str = "micro") -> list[dict]  #:130  
+  def _clean(kw: dict) -> dict  #:144  
+  def build(out: str = "logs/arms.jsonl") -> dict  #:148  
+  BOX = ...  #:172
+  def _true_delta(a, s, lr)  #:175  
+  def _surface(x: np.ndarray) -> np.ndarray  #:180  
+  def synth(n: int = 240, seed: int = 0, noise: float = 0.01) -> dict  #:192  
+  def main() -> None  #:247  
+
 # bench/kv_cache.py (86 lines)
   @torch.no_grad() def greedy_plain(model, idx, steps)  #:21  
   @torch.no_grad() def greedy_cached(model, idx, steps)  #:29  
@@ -2475,6 +2497,11 @@ that needs the body.
   def test_a_noisy_arm_flips_from_kept_to_killed_as_the_gate_tightens(): # delta spread 0.02 over 3 seeds => se ~0.012; a mean of -0.01 needs m >= 0.85 to be killed  #:14  
   def test_frontier_is_monotone_in_m()  #:23  
   def test_arm_groups_needs_two_seeds_to_report_a_spread()  #:33  
+
+# tests/test_knob_table.py (24 lines)
+  def test_every_record_carries_every_knob_and_dim()  #:4  
+  def test_a_label_that_names_a_knob_is_parsed_and_flagged_inferred()  #:11  
+  def test_the_inverse_pipeline_recovers_a_known_knob_optimum(): # The pipeline's own positive control: a surrogate that cannot find this optimum cannot be # trusted on real arms, and the tree/surface split is the measured reason it works.  #:19  
 
 # tests/test_kv_cache.py (91 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  

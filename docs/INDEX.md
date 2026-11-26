@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (909 lines, 114.4 KB)
+## NOTES.md (911 lines, 113.9 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5665 lines, 341.8 KB)
+## docs/MEASURED.md (5692 lines, 338.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -303,6 +303,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)  #:5547
   Five structure finders on the telemetry database: the map does not generalise to an unseen rule  #:5585
   No telemetry channel adds anything to the loss curve (the apparent exception is a weak baseline)  #:5637
+  The inverse problem was never posed: the databases do not store the knobs  #:5667
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -333,7 +334,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (1039 lines, 89.3 KB)
+## docs/PLAN.md (1159 lines, 98.3 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -417,6 +418,15 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   C. Inference, post-training, math  #:962
   Order of spending in this part  #:985
   D. Corrections and twists on the three closed items (checked, not accepted as given)  #:997
+  Part IX -- Math methodology: the inverse problem, and why a null here is not a null there  #:1041
+  IX.0 The two objectives, stated separately  #:1048
+  IX.1 The blocking gap: the databases do not store the knobs  #:1061
+  IX.2 Telemetry extension (descriptor channels)  #:1085
+  IX.3 Method assignment: one job, one control, one gate each  #:1098
+  IX.4 The "train once" pipeline, staged with costs  #:1116
+  IX.5 Validation rules that replace LOO-everywhere  #:1133
+  IX.6 What math discovery has to produce  #:1146
+  IX.7 Where the compute goes while the Kaggle quota is exhausted until Monday  #:1154
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

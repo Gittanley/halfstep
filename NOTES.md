@@ -907,3 +907,5 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   because the baseline was the first 3 loss rows; against the full curve it is +0.0018 (worse), against
   a 6-number curve summary -0.0034 (inside the 0.008 floor). And the 6-number summary predicts better
   than the 28-point curve (0.0106 vs 0.0244). Telemetry verdict final: aggregate features only.
+
+2026-11-26 -- inverse problem was unposed: arm databases store outcomes, not knobs. `bench/knob_table.py` builds `logs/arms.jsonl` (163 rows, 71 recorded + 92 inferred). Self-test: quadratic surface recovers a known knob optimum (a 0.5394/s 0.0501, MAE 0.0020) where lightgbm as optimiser reads 0.0206 and lands 0.018 below truth -> trees rank, surfaces locate. Plan Part IX has the assignment per package.

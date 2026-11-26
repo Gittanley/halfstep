@@ -5663,3 +5663,30 @@ Combined with the A2 calibration (+0.441 spearman on 15 aggregate features) and 
 its pre-declared leave-one-ARM-out gate), the telemetry verdict is final: the aggregate features carry a
 little early-warning signal, the 123 raw channels carry none beyond the loss curve, and no finder
 converts either into a law about an unseen rule.
+
+## The inverse problem was never posed: the databases do not store the knobs
+
+Measured 2026-11-26. Every banked arm database carries outcomes only -- `label, rule, seed, val,
+curve, diag, sec` -- in `logs/diag_gym_all.json` (36 runs), `logs/diag_gym_tel{,2,3}.json`,
+`logs/diag_sweep.json` (20 rows) and `logs/ctrl*.json`. Full knob vectors existed only inside
+`logs/controls.json` (71 `control_cache` entries). So after about 170 banked runs there was no design
+matrix for a knob law to be fitted to, which is why every gain had to be found by spending GPU time
+on one arm at a time.
+
+Fixed: `bench/knob_table.py` defines `ArmRecord` (18 knobs, 9 dims derived from the config, 4 targets,
+plus an `inferred` flag) and builds `logs/arms.jsonl` -- **163 rows, 71 with recorded knobs, 92 with
+knobs parsed from labels and therefore flagged inferred**. Inferred rows may train a surrogate; they
+may not support a law.
+
+Positive control for the inverse pipeline (`bench/knob_table.py --synth`, `tests/test_knob_table.py`):
+a synthetic knob law with an interior optimum at `(a, s) = (0.55, 0.05)` in a 3-D box, 240 samples,
+noise sd 0.01. Recovered optimum **a 0.5394 / s 0.0501**, predicted delta -0.0029 against a true
+0.0001 -- PASS.
+
+The measured lesson is in which surrogate optimises: **a tree ensemble cannot locate an optimum**, its
+prediction is piecewise constant so its minimum is a biased leaf average. Optimising a lightgbm
+surrogate alone put the reported minimum 0.018 BELOW the truth at a point whose true delta was
++0.009, with holdout MAE 0.0206. A full quadratic response surface on the same 240 rows reads holdout
+MAE **0.0020** and lands the optimum. So the roles split: trees rank settings and report importance,
+a smooth surface locates the optimum. Procedure: `lightgbm` for the map, quadratic response surface
+(or `pygam`) for the argmin, and one confirming GPU arm for the claim.
