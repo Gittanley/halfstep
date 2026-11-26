@@ -1148,6 +1148,29 @@ extrapolation claim is withdrawn and the Pareto point is reported as interpolati
 - **D1** a knob law whose extrapolation was tested one grid step off the data.
 - **D2** a metric predictor at or below the 0.008-nat harness floor at K=200.
 - **D3** a Pareto front over (nats, seconds, MiB), each point one confirming run away.
+
+### IX.7 Status (what of this has landed)
+
+- **S1 DONE** -- `bench/knob_table.py` + `logs/arms.jsonl`; the sweep tables added 64 rows, 227 in
+  total, 156 with a val. Full knob vectors are recorded, which is what the banked design matrix
+  lacked.
+- **S2 DONE, FAIL** -- `bench/knob_fit.py` beats the baseline on leave-one-run-out (0.2123 vs 0.2970)
+  and on leaving out an unseen `a` (0.0976 -> 0.0995) but still misses the 0.008-nat gate; positive
+  control passes, so the fail is valid. Reason, in one number: the gate needs **11 rows per knob
+  value** at seed noise 0.0092 and the banked matrix holds 2.
+- **The dense-sweep route DONE, and it is the one that works.** `bench/knob_sweep.py` runs a designed
+  Latin-hypercube table; `bench/knob_law.py` reads it with a quadratic, a GAM, a tree and PySR under
+  leave-one-POINT-out, gated by a synthetic surface with a known interior optimum.
+  - One knob priced exactly (`a`): linear, leave-one-point-out MAE 0.0062-0.0063, PASS.
+  - Two knobs: **the surface is a plane**, `loss = 5.5211 - 0.0732*a + 0.2199*s`, residual sd 0.0096
+    at a seed gap of 0.0084; `t(a) -7.17`, `t(s) +6.93`; each knob worth ~0.062 nats over its
+    measured range. The width `s` had never been priced and ships as a hardcoded 0.05.
+  - Guard added after a wasted 32-arm table: `check_live` refuses a knob the chosen rule ignores, and
+    `boundary_ok` refuses `a > 1` before any point is paid for.
+- **Still open**: S3 (symbolic law over the residual), S4 (Pareto over the box), S5 (one confirming
+  run at the plane's corner). And the amplitude slope does not reproduce between two tables of the
+  same protocol (-0.1290 vs -0.0732), so S4's objective must be fitted on the enlarged matrix, not on
+  one table.
 - **D4** for every formula: its domain of validity, stated. Extrapolation outside that domain is a
   claim, not a result.
 

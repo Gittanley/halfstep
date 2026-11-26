@@ -1212,18 +1212,18 @@ that needs the body.
   def synthetic(n_points: int = 16, seeds: int = 2, seed: int = 0, bump: float = 0.15)  #:203  
   def main()  #:214  
 
-# bench/knob_sweep.py (193 lines)
-  PAIRS = ...  #:29
-  FIXED_A = ...  #:35
-  FIXED_S = ...  #:36
-  def lhs(n: int, k: int, seed: int = 0) -> np.ndarray  #:39  
-  def points(tag: str, n: int, seed: int = 0) -> list[dict]  #:48  
-  def knobs_for(kw: dict, args) -> dict  #:62  
-  DEAD_KNOBS = ...  #:87
-  def check_live(tag: str, rule: str) -> None  #:90  
-  def sweep(args, cache, rung, eval_batches) -> list[dict]  #:100  
-  def append(rows: list[dict], path: str = "logs/arms.jsonl") -> int  #:151  
-  def main()  #:163  
+# bench/knob_sweep.py (198 lines)
+  PAIRS = ...  #:30
+  FIXED_A = ...  #:36
+  FIXED_S = ...  #:37
+  def lhs(n: int, k: int, seed: int = 0) -> np.ndarray  #:40  
+  def points(tag: str, n: int, seed: int = 0) -> list[dict]  #:49  
+  def knobs_for(kw: dict, args) -> dict  #:63  
+  DEAD_KNOBS = ...  #:88
+  def check_live(tag: str, rule: str) -> None  #:91  
+  def sweep(args, cache, rung, eval_batches) -> list[dict]  #:101  
+  def append(rows: list[dict], path: str = "logs/arms.jsonl") -> int  #:156  
+  def main()  #:168  
 
 # bench/knob_table.py (262 lines)
   KNOBS = ...  #:18
@@ -1596,6 +1596,10 @@ that needs the body.
   def _args(argv)  #:38  
   def _diag_row(step, loss, keys, masters, prev_codes)  #:52  
   def main(argv=None)  #:66  
+
+# bench/qat_guard.py (8 lines)
+  A_MAX = ...  #:3
+  def boundary_ok(a: float) -> bool  #:6  
 
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
@@ -2554,12 +2558,13 @@ that needs the body.
   def test_a_constant_knob_is_untested_not_null()  #:42  
   def test_arms_needed_matches_the_power_formula()  #:54  
 
-# tests/test_knob_law.py (68 lines)
+# tests/test_knob_law.py (76 lines)
   def test_latin_hypercube_is_stratified_and_in_range()  #:10  
   def test_points_stay_inside_the_declared_ranges()  #:20  
   def test_a_dead_knob_is_refused_before_the_table_is_paid_for()  #:29  
-  def test_the_quadratic_surface_finds_a_known_optimum()  #:41  
-  def test_a_flat_target_does_not_produce_a_located_optimum()  #:58  
+  def test_an_out_of_range_boundary_is_refused_before_the_points_are_paid_for()  #:41  
+  def test_the_quadratic_surface_finds_a_known_optimum()  #:49  
+  def test_a_flat_target_does_not_produce_a_located_optimum()  #:66  
 
 # tests/test_knob_table.py (24 lines)
   def test_every_record_carries_every_knob_and_dim()  #:4  
