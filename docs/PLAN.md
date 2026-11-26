@@ -899,3 +899,9 @@ here at all), then T22.11 (coverage is a CPU measurement that can kill it in an 
 
 Every gate above is pre-declared, every result goes to `docs/MEASURED.md` with its protocol, and a term
 that fails its gate is retired in writing in `docs/GRAVEYARD.md` rather than retried.
+  **ENUMERATOR PRICED (`bench/enum_real.py`, CPU).** Real solutions are deep: median 7 nodes, 0.112 of
+  4,171 golds are <= 3 nodes, 0.677 <= 7. Cheapest-possible search over the question's own numbers
+  reaches 0.146 / 0.562 / 0.771 of golds at depth 1 / 2 / 3 with median candidate sets 21 / 910 /
+  2,016,922. So the depth where pure search becomes unaffordable (2M values) is the depth where it
+  would finally start to matter, and a quarter of questions stay out of reach at depth 3. T22.12
+  (repeat the structure in the data) is therefore the only route left in this family.

@@ -895,6 +895,16 @@ that needs the body.
   def _rows(path: str, limit: int) -> list[dict]  #:125  
   def main() -> None  #:140  
 
+# bench/enum_real.py (130 lines)
+  SRC = ...  #:26
+  TOL = ...  #:27
+  CAP = ...  #:28
+  def rows(path=SRC)  #:31  
+  def nodes(expr)  #:47  
+  def _pair(a, b)  #:61  
+  def reach(values, depth, cap=CAP)  #:70  
+  def main(argv=None)  #:94  
+
 # bench/enum_score.py (223 lines)
   OPS = ...  #:26
   KS = ...  #:27
@@ -2108,6 +2118,11 @@ that needs the body.
   def test_the_random_baseline_scales_with_the_set_size()  #:46  
   def test_the_rank_law_inverts_its_own_recall()  #:52  
   def test_the_rank_law_predicts_the_smaller_k_of_a_measured_curve()  #:57  
+
+# tests/test_enum_real.py (32 lines)
+  def test_rows_reads_the_symbolic_corpus_layout(tmp_path)  #:6  
+  def test_nodes_counts_operators_and_leaves()  #:18  
+  def test_reach_finds_a_two_operation_value_and_grows()  #:25  
 
 # tests/test_enum_score.py (44 lines)
   class StubSp  #:9  

@@ -4893,3 +4893,40 @@ stored scales plus a dense low-rank patch; anything finer than `gamma` has to be
 Control: `--random` flips the same number of codes with random signs, for the same reason the delta
 patch needed one. It is not what decides this result - the first-order-flip arm already fails by 2.2
 nats - but the harness is built so the control is available.
+
+## Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help
+
+The synthetic arithmetic arm reached tool EM 0.990 because its answers are two operations over the
+question's own numbers. Real GSM8K stays at 0.000 after six templates, 27M tokens of GSM8K-shaped prose,
+symbolic distillation and a warm start. `bench/enum_real.py` measures the two quantities that decide
+whether any enumerator or search could replace the missing parse.
+
+Size of the gold expression, all 4,171 rows of `data/math/gsm8k_sym.txt`, operators plus leaves:
+
+| nodes | <= 3 | <= 5 | <= 7 | <= 9 | <= 12 |
+|---|---:|---:|---:|---:|---:|
+| share of golds | 0.112 | 0.443 | 0.677 | 0.810 | 0.894 |
+
+Median 7 nodes, max 45. So 89% of real solutions are deeper than the six-template corpora that were
+tried, and a two-node enumerator (what the synthetic arm's grammar amounts to) covers 11% of them.
+
+Reachability, the cheapest possible search: start from the distinct numbers in the question text and
+repeatedly combine values with `+ - * /`, counting the value set at each operation depth. 48 questions:
+
+| depth | gold reachable | median value set |
+|---|---:|---:|
+| 1 | 0.146 | 21 |
+| 2 | 0.562 | 910 |
+| 3 | 0.771 | 2,016,922 |
+
+The curve is the answer. Search over values does substitute for parsing at depth 2, where the candidate
+set is still under a thousand. One operation deeper it reaches 77% of golds, and the candidate set is
+two million values per question -- more than any scorer can order, and it still misses a quarter of the
+questions. Depth 4 was not run because the growth between depths 2 and 3 is 2,200x; the runtime, not the
+budget, is what stopped it (5m25s for 48 questions at depth 3).
+
+This is consistent with the other two measured walls: the retrieval floor of 0.015 EM on the symbolic
+corpus, and the candidate ranker keeping 13% of golds in the top 8 of 4,000 while never ranking one
+first (`bench/enum_rank.py`). A small model does not fail GSM8K for lack of candidate answers. It fails
+because the mapping from words to a seven-node tree is the thing that has to be learned, and no amount
+of search around the numbers supplies it.
