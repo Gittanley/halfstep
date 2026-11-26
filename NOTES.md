@@ -927,3 +927,7 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   0.75 5.2821 / 0.9 5.2591 / **1.0 5.4633 (+0.204 cliff)**. Interior optimum ~0.9; never run a=1.0
   as "the corner". knob_law on it FAILs (LOO 0.1479) with its control passing, which is the right
   kind of failure. Queued chain arms rewritten from a=1.0 to a=0.9 before they ran.
+- MECHANISM for the a=1.0 cliff: `ternary_boundary` divides k by mean(k), and mean(k) = 1+a(2p-1)
+  with p the bump fraction, so the peak multiplier is (1+a)/(1+a(2p-1)) -> 1/p at a=1. Measured on
+  921,600 coords: 2.82x at a=0.5, 12.1 at a=0.9, 31.7 at a=1.0 (s=0.05), 71.3 at (a=1, s=0.02).
+  The lever is a localised lr multiplier, so (a,s) must interact; additive plane holds only low a.

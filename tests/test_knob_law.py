@@ -74,3 +74,23 @@ def test_a_flat_target_does_not_produce_a_located_optimum():
     res = evaluate(x, y, ids, with_pysr=False)
     assert res["mae"]["quad"] > 0.5 * res["baseline"], "no signal must not read as a good fit"
     assert abs(res["optimum"]["quad"]["gain_vs_best_measured"]) < 0.05
+
+def test_boundary_gain_matches_the_arithmetic_internally_passed():
+    """The closed form must equal what torch computes, or it is not explaining the lever."""
+    import torch
+
+    from bench.qat_guard import boundary_gain
+    from trainer.qat import ternary_boundary
+
+    torch.manual_seed(0)
+    w = torch.randn(4, 4096, dtype=torch.float64)
+    a, s = 0.9, 0.05
+    r = torch.as_tensor(w.abs() / w.abs().mean(dim=1, keepdim=True))
+    g = torch.exp(-(((r - 0.5) / s) ** 2))
+    p = float(g.mean())
+    k = 1.0 + a * (2.0 * g - 1.0)
+    measured = float((k / k.mean()).max())
+    assert abs(boundary_gain(a, p) - measured) < 0.25 * measured
+    # A zero-sized bump is the limit where the multiplier is largest.
+    assert boundary_gain(1.0, 0.05) > 10.0
+    assert ternary_boundary(w.float(), a=a, s=s).shape == w.shape

@@ -14,6 +14,7 @@ where that rule is cheapest to keep.
 ---
 
 ## Tier 0 -- useful
+| 0.19 | boundary amplitude | the ternary boundary lever's peak gradient multiplier is `(1+a)/(1+a(2p-1))`, `p` = fraction of the row inside the bump, so `a -> 1` is a `1/p` localised lr spike (~23x at s=0.05) and not a shape change; verified against torch to 25% |
 
 | # | formula | status | file | what it decided |
 |---|---|---|---|---|

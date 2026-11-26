@@ -5829,3 +5829,33 @@ second column changes (`a` 0.131-0.982, `s` 0.014-0.292, corr(a, s) +0.13).
   `rule=grad` a point at `a = 0.9759` measured 5.1888 against 5.2853 at `a = 0.2306`, i.e. no cliff
   seen there yet. So the location is between 0.9 and 1.0 and may depend on the rule; the queued
   cliff table (`a 0.90/0.95/0.98/1.00` at s 0.05, rule adam, 700 steps) locates it.
+
+### Why the amplitude has a cliff: the row normalisation turns it into a localised learning-rate multiplier `(1+a)/(1+a(2p-1))`
+
+`trainer/qat.py::ternary_boundary` builds `k = 1 + a*(2g - 1)` and then divides by `mean(k)` to keep the
+mean gradient scale at 1. Inside the bump `g = 1`, outside `g = 0`, so with `p` the fraction of a row's
+weights inside the bump, `mean(k) = 1 + a*(2p - 1)` and `max(k) = 1 + a`. The lever is therefore not a
+shape change but a **localised learning-rate multiplier of `(1+a)/(1+a(2p-1))`**:
+
+| a | s | peak `max(k)/mean(k)` | fraction of coords above 10x |
+|---:|---:|---:|---:|
+| 0.50 | 0.05 | 2.82 | 0.0000 |
+| 0.70 | 0.05 | 4.94 | 0.0000 |
+| 0.90 | 0.05 | 12.12 | 0.0020 |
+| 0.95 | 0.05 | 17.73 | 0.0230 |
+| 0.98 | 0.05 | 24.19 | 0.0304 |
+| 1.00 | 0.05 | 31.68 | 0.0351 |
+| 1.00 | 0.02 | 71.29 | 0.0216 |
+
+(measured over the 921,600 coordinates of `data/ste_dump.npz`, gamma = per-tensor `mean|w|`, t = 0.5)
+
+- `a -> 1` makes the peak `1/p`, and `p` at `s = 0.05` is about 0.043, so the cliff at `a = 1.0` is a
+  ~23-30x burst on the 3.5% of coordinates nearest the threshold. It is a mechanical consequence of the
+  normalisation, not a statistical accident, and it is why `a = 1.0` costs 0.204 nats while `a = 0.9`
+  is the best point measured.
+- The formula predicts an INTERACTION the additive plane cannot carry: smaller `s` shrinks `p` and so
+  makes the peak worse, so `(a 0.9, s 0.02)` should beat `(a 0.9, s 0.05)` only up to the point where
+  its own amplification 15.2x outweighs it. The queued `s`-confirmation table measures exactly this.
+- `bench/qat_guard.py::boundary_gain(a, p)` is the closed form; `tests/test_knob_law.py` pins it against
+  the arithmetic torch actually performs (agreement within 25% of the measured peak, which is as tight as
+  a per-row `p` allows on a synthetic row).

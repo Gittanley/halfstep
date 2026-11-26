@@ -1597,9 +1597,10 @@ that needs the body.
   def _diag_row(step, loss, keys, masters, prev_codes)  #:52  
   def main(argv=None)  #:66  
 
-# bench/qat_guard.py (8 lines)
+# bench/qat_guard.py (19 lines)
   A_MAX = ...  #:3
   def boundary_ok(a: float) -> bool  #:6  
+  def boundary_gain(a: float, p: float) -> float  #:11  
 
 # bench/qat_lock.py (56 lines)
   def main()  #:22  
@@ -2558,13 +2559,14 @@ that needs the body.
   def test_a_constant_knob_is_untested_not_null()  #:42  
   def test_arms_needed_matches_the_power_formula()  #:54  
 
-# tests/test_knob_law.py (76 lines)
+# tests/test_knob_law.py (96 lines)
   def test_latin_hypercube_is_stratified_and_in_range()  #:10  
   def test_points_stay_inside_the_declared_ranges()  #:20  
   def test_a_dead_knob_is_refused_before_the_table_is_paid_for()  #:29  
   def test_an_out_of_range_boundary_is_refused_before_the_points_are_paid_for()  #:41  
   def test_the_quadratic_surface_finds_a_known_optimum()  #:49  
   def test_a_flat_target_does_not_produce_a_located_optimum()  #:66  
+  def test_boundary_gain_matches_the_arithmetic_internally_passed()  #:78  
 
 # tests/test_knob_table.py (24 lines)
   def test_every_record_carries_every_knob_and_dim()  #:4  

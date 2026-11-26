@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (929 lines, 116.7 KB)
+## NOTES.md (933 lines, 117.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5831 lines, 348.1 KB)
+## docs/MEASURED.md (5861 lines, 349.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -309,6 +309,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The boundary surface is a plane in two knobs, and the width `s` is worth as much as the amplitude `a`  #:5762
   Pooling the two 500-step tables gives the best estimate of the plane, and pooling across rules destroys it  #:5797
   The plane's corner is falsified: at 700 steps the amplitude has an interior optimum near 0.9 and a cliff at 1.  #:5811
+  Why the amplitude has a cliff: the row normalisation turns it into a localised learning-rate multiplier `(1+a)  #:5833
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -468,13 +469,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (122 lines, 19.2 KB)
+## docs/MATH.md (123 lines, 19.4 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:51
-  The boundary, stated once  #:74
-  The head of a ranker's recall curve has one parameter  #:91
-  The plateau is wider than any statistic that could replace the constant  #:106
+  Tier 1 -- trivia, and the seeds of better questions  #:52
+  The boundary, stated once  #:75
+  The head of a ranker's recall curve has one parameter  #:92
+  The plateau is wider than any statistic that could replace the constant  #:107
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)
