@@ -1891,6 +1891,15 @@ that needs the body.
   def decisions(rs=None, k=100, gate=0.05)  #:129  
   def main()  #:151  
 
+# bench/vram_law.py (169 lines)
+  OUT = ...  #:31
+  def measure(cfg, batch, seq, steps=3, dev="cuda")  #:34  
+  def terms(cfg, params, batch, seq)  #:53  
+  def fit(rows)  #:63  
+  def loo(rows)  #:72  
+  def endpoint(coef, params, d, layers, vocab, batch, seq)  #:83  
+  def main(argv=None)  #:88  
+
 # bench/windows.py (175 lines)
   KS = ...  #:25
   def window_means(curve, k, n=3)  #:28  
@@ -2684,6 +2693,13 @@ that needs the body.
   def test_prediction_improves_with_more_steps()  #:19  
   def test_paired_delta_at_200_steps_is_inside_the_gate_with_margin()  #:26  
   def test_the_target_is_the_tail_mean_not_the_last_value()  #:35  
+
+# tests/test_vram_law.py (48 lines)
+  def _cfg(vocab=8192, d=512, layers=8, depth=0)  #:8  
+  def test_the_line_recovers_coefficients_it_was_given()  #:12  
+  def test_a_batch_sweep_alone_cannot_separate_the_two_activation_columns()  #:21  
+  def test_the_endpoint_prediction_grows_with_batch_and_is_extrapolation_sized()  #:33  
+  def test_terms_count_params_activations_and_logits_separately()  #:41  
 
 # tests/test_windows.py (31 lines)
   def test_loo_recovers_a_linear_law(): # The intercept column must not be standardised: a constant column has sd 0 and # scaling it by 1/1e-12 injects float noise. Before that fix this MAE was 0.068.  #:6  

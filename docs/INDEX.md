@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (919 lines, 108.0 KB)
+## NOTES.md (920 lines, 108.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:890
   Rank law (measured 2026-11-26)  #:896
 
-## docs/MEASURED.md (4932 lines, 297.3 KB)
+## docs/MEASURED.md (4982 lines, 299.7 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -279,6 +279,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why  #:4810
   The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4869
   Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4897
+  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4934
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -309,7 +310,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (907 lines, 77.4 KB)
+## docs/PLAN.md (908 lines, 78.0 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -421,13 +422,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (116 lines, 15.9 KB)
+## docs/MATH.md (117 lines, 16.5 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:45
-  The boundary, stated once  #:68
-  The head of a ranker's recall curve has one parameter  #:85
-  The plateau is wider than any statistic that could replace the constant  #:100
+  Tier 1 -- trivia, and the seeds of better questions  #:46
+  The boundary, stated once  #:69
+  The head of a ranker's recall curve has one parameter  #:86
+  The plateau is wider than any statistic that could replace the constant  #:101
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

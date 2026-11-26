@@ -4930,3 +4930,53 @@ corpus, and the candidate ranker keeping 13% of golds in the top 8 of 4,000 whil
 first (`bench/enum_rank.py`). A small model does not fail GSM8K for lack of candidate answers. It fails
 because the mapping from words to a seven-node tree is the thing that has to be learned, and no amount
 of search around the numbers supplies it.
+
+## The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4
+
+Every capacity decision so far (Adam8, chunked CE, activation checkpointing, GQA) was made from one
+measured peak at a time, which prices a knob but never predicts a config that has not been run.
+`bench/vram_law.py` fits one line through ten measured peaks:
+
+```
+peak_MiB = 1.122e-05 * P  +  62.73 * A  +  14.91 * G  +  27.3
+           params           B*S*d*L/1e6   B*S*V/1e6
+
+i.e.  11.8 bytes per parameter  (weight, grad, Adam m and v)
+      65.8 bytes per activation element (one d-vector per token per layer)
+      15.6 bytes per logit           (logit, its gradient and the softmax temporaries)
+      27 MiB allocator floor
+```
+
+Fit on the seven plain arms (reference batch 2/4/8, small batch 2/4/8, micro batch 8, all with random
+token ids so only shapes matter): **in-sample max residual 3.7 MiB, leave-one-out max residual 13.5 MiB
+on peaks of 460-1,912 MiB, 0.7% of the largest**. The batch sweep alone could not have separated the
+last two columns - both are linear in batch - which is why the rung varies too; a test pins that.
+
+The measured value of each knob at reference batch 8 (same harness, so these are differences of real
+peaks, not of predictions):
+
+| knob | peak | saved |
+|---|---:|---:|
+| none | 1,911.9 MiB | - |
+| chunked CE | 1,455.9 | 456.0 |
+| activation checkpointing | 951.4 | 960.5 |
+| GQA `n_kv=2` | 1,841.3 | 70.6 |
+| chunked + checkpointed | 641.6 | 1,270.3 |
+
+Then the question T13.7 actually needs: the quota endpoint is 147,372,032 params, d 1024, 11 layers,
+vocab 8192. At context 512:
+
+| global batch | predicted peak | against 3,600 MiB usable |
+|---:|---:|---|
+| 2 | 2,529 MiB | fits |
+| 4 | 3,378 MiB | fits |
+| 8 | 5,075 MiB | does not fit |
+
+So the endpoint is trainable on this card, but only at global batch 4 without checkpointing - and the
+batch axis is measured to cost 0.0490 nats when it is halved at a fixed token budget, which is exactly
+the trade the ceiling arithmetic missed. Adding checkpointing (a 960 MiB saving here, and its cost is
+speed, not quality) buys the batch back.
+
+Stated limit: this is an extrapolation 1.7x past the largest measured parameter count and 2.7x past the
+largest activation term. The 0.7% residual is the error bar on the fitted range, not a guarantee
+outside it.
