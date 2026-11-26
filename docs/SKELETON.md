@@ -1551,6 +1551,16 @@ that needs the body.
   int c2 = __float2int_rn(...  #:99
   int main(...  #:109
 
+# bench/ready.py (105 lines)
+  SIGMAS = ...  #:20
+  GATE_RATIO = ...  #:21
+  def perturbable(params: list[torch.Tensor]) -> list[torch.Tensor]  #:24  
+  def noise_(params: list[torch.Tensor], sigma: float, gen: torch.Generator) -> list[torch.Tensor]  #:28  
+  def measure(forward, params, idx, sigmas=SIGMAS, seeds=3) -> list[tuple[float, float, float]]  #:39  
+  def shipped(dev="cuda", ctx=256, vocab_seed=7)  #:61  
+  def pythia(ctx=256, vocab_seed=7)  #:72  
+  def main() -> None  #:81  
+
 # bench/recipe_ab.py (66 lines)
   STEPS = ...  #:18
   DECAY_AT = ...  #:19

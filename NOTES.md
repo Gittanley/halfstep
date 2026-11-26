@@ -870,3 +870,4 @@ bench/mre_law.py::k_star -- optimal grid half-width 1.35..3.10 sigma for L 2..25
 bench/energy.py -- idle 23.5-24.4 W; int path 6.586 mJ/token total, 3.378 marginal, lever stack 6.680/3.775; 385M epoch = 0.36 kWh -- J/nat needs a loss rate, not quoted
 bench/kv_rank.py -- K 99% energy rank 10/64 (95% at rank 1), V 40/64; layer-0 K r=16 moves scores 0.13% -> K half cheap to try, V needs an arm -- next: K-only latent arm (40 min) if wanted
 bench/kv_rank.py bug -- .transpose(-3,-2).reshape(-1,hd) merged tokens into batch (reported K 50.5, V 25.5 = opposite conclusion); batched SVD slices with [:, :r] hit the batch dim -- keep t.reshape(-1, t.shape[-2], t.shape[-1])
+A10 closed FAIL: relative-weight-noise drift is 26-32x higher on the ternary artifact than on fp32 Pythia (flat over 0.2-10%, linear in sigma) and reverses at sigma 0.4 (shipped +5.0% NLL vs +12.2%) -- an architecture statistic, not a ternary readiness test. bench/ready.py.

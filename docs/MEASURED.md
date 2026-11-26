@@ -5318,3 +5318,37 @@ Two of my own bugs here, both silent:
   `s[..., :r, None]` broadcasts along the wrong axis. For a batched reconstruction it is
   `u[..., :, :r] * s[..., None, :r]` then `@ vh[..., :r, :]`, and a full-rank call must reproduce the
   input to 1e-5 before any truncation number is believed (`tests/test_kv_rank.py`).
+
+## A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic
+
+`bench/ready.py` perturbs every 2-D weight by `sigma` times its own row RMS, runs one forward, and
+reads the last token's logits and NLL. Same random 2 x 128 token batch per model, 3 seeds per sigma.
+Arms: the shipped artifact (29.6M, d 512, 8 blocks, ternary blocks) and fp32 Pythia-160M.
+
+| sigma | shipped logit drift | Pythia logit drift | ratio | shipped dNLL/base | Pythia dNLL/base |
+|---:|---:|---:|---:|---:|---:|
+| 0.002 | 0.00166 | 0.00006 | 26.7 | +0.00012 | -0.00010 |
+| 0.005 | 0.00414 | 0.00016 | 26.0 | +0.00030 | -0.00026 |
+| 0.010 | 0.00830 | 0.00031 | 26.8 | +0.00061 | -0.00061 |
+| 0.020 | 0.01663 | 0.00052 | 31.9 | +0.00126 | -0.00076 |
+| 0.050 | 0.04194 | 0.00148 | 28.3 | +0.00350 | -0.00095 |
+| 0.100 | 0.08522 | 0.00369 | 23.1 | +0.00817 | +0.00085 |
+| 0.200 | 0.17596 | 0.01270 | 13.9 | +0.02047 | +0.01407 |
+| 0.400 | 0.36761 | 0.05067 | 7.3 | +0.04972 | +0.12176 |
+
+The pre-declared gate - shipped drift `<= 0.3x` Pythia's at equal relative perturbation - fails at
+every sigma, and at the small sigmas the sign is the wrong way round: the ternary-trained model is
+26-32x MORE sensitive than the fp16 model, not less. Mechanism: the ratio is flat at 26-32 across two
+decades of sigma (drift is linear in sigma for both models), so what it measures is how many
+independent terms average the noise - a shallower, narrower model moves more per relative weight move.
+It is an architecture statistic, not a property of the code grid, and it cannot be repaired by
+normalising against depth: at sigma 0.4 - the scale the Pythia ternary experiment actually injected,
+a relative L2 of 0.39-0.42 - the ordering reverses and the ternary model is 2.4x the more robust
+(5.0% NLL against 12.2%).
+
+Two limits of the measurement recorded rather than glossed: the dNLL column is taken on random token
+ids at one position, so Pythia's slightly negative dNLL up to sigma 0.05 says the baseline is not a
+minimum on that input, and only one perturbation shape (row-RMS Gaussian) was tried.
+
+CLOSED. The diagnostic would have needed the large-noise regime to have any discriminative power, and
+there it is already known that a post-hoc ternary move destroys an fp16 checkpoint (PPL 26.8 -> 142,037).
