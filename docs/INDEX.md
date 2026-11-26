@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:890
   Rank law (measured 2026-11-26)  #:896
 
-## docs/MEASURED.md (4602 lines, 275.8 KB)
+## docs/MEASURED.md (4723 lines, 283.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -268,6 +268,10 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The low-rank delta patch passes its two missing controls  #:4521
   The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation  #:4546
   The quadratic model prices a given direction and cannot be optimised against  #:4577
+  Five structure finders on the 36 banked curves: two can see an effect, three cannot  #:4604
+  The correction: the curve DOES identify the arm, through one number  #:4641
+  How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar  #:4666
+  The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4700
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -387,7 +391,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   7. Meta: supervisors, symbolic search, tooling  #:119
   8. Second angles worth an actual run (ranked, with cost)  #:139
 
-## docs/PAPER.md (407 lines, 20.5 KB)
+## docs/PAPER.md (447 lines, 23.5 KB)
   Distilling a ternary training rule  #:1
   Abstract  #:11
   1. Scope and what this is not  #:49
@@ -406,14 +410,16 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   7. Related work  #:353
   8. Reproduction  #:363
   9. Artifact  #:378
+  9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
+  9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (112 lines, 13.5 KB)
+## docs/MATH.md (113 lines, 14.0 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:41
-  The boundary, stated once  #:64
-  The head of a ranker's recall curve has one parameter  #:81
-  The plateau is wider than any statistic that could replace the constant  #:96
+  Tier 1 -- trivia, and the seeds of better questions  #:42
+  The boundary, stated once  #:65
+  The head of a ranker's recall curve has one parameter  #:82
+  The plateau is wider than any statistic that could replace the constant  #:97
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

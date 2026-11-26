@@ -4662,3 +4662,62 @@ corr(first-200 mean, final val) is **+0.990**. The arm effect itself has sd 0.22
 -0.153..+0.700, so the early level is a complete arm-level summary. What no summary contains is the
 remaining within-arm and near-tie information, which is why the ridge LOO floor sits at 0.0137 rather
 than at zero.
+
+## How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar
+
+`bench/paired_power.py` measures the identifiability relation on the real valid set. Two artifacts
+(shipped vs the fitted scales) are scored on the SAME 262,144 tokens, so the per-token loss differences
+have their own sd, and the protocol standard error is that sd over sqrt(tokens).
+
+| quantity | value |
+|---|---:|
+| per-token sd of a single model's loss | 1.9443 |
+| per-token sd of the PAIRED difference | 0.1720 |
+| single-model per-batch mean sd | 0.13387 |
+| same sd if tokens were independent | 0.03038 |
+| unpaired se at 262,144 tokens | 0.01673 |
+| unpaired se at 512 batches (2,097,152 tokens) | 0.00592 |
+| paired se at 262,144 tokens, token level | 0.000336 |
+| paired se at 262,144 tokens, batch level (honest) | 0.000353 |
+| effective sample factor, unpaired | **19.4** |
+| effective sample factor, paired | **1.10** |
+
+Two laws fall out, and both are exact consequences of the numbers above rather than fits:
+
+1. **A document is worth 1/19.4 of a token.** Tokens inside a batch share a document, so a single file's
+   score has 19.4x fewer effective samples than its token count suggests. That is why the 512-batch
+   protocol carries se 0.0053 and not 0.0013.
+2. **Pairing cancels the document term.** The paired difference has an effective sample factor of 1.10,
+   i.e. essentially independent tokens, so the paired read is 0.01673/0.000353 = **47x finer** at the same
+   token count. Score differences are decided by the paired error bar, never by the per-file one.
+
+Tokens needed for a 2-sigma read, from `tokens = (2*sigma/delta)^2`: 0.1 nats = 13 tokens, 0.01 = 1,305,
+0.005 = 5,221, 0.001 = 130,521. Every ship decision in this project moved 0.0065 to 0.022 nats, which is
+6 to 20x the paired resolution at the standard protocol - none of them was sampling noise.
+`tests/test_paired_power.py` (2 tests) inverts the relation and checks that a correlated corpus raises the
+token cost above the iid bar.
+
+## The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot
+
+`bench/patch_delta.py --rank R --steps 400` against the fitted artifact (`model_ref_scales_d0.05_1500.npz`),
+each run refit from scratch, patched, written to its own file and rescored on 512 batches:
+
+| rank | patch MiB | score | delta vs the fitted file | verdict |
+|---:|---:|---:|---:|---|
+| 1 | 0.063 | 1.4815 | -0.0078 | PASS |
+| **2** | **0.125** | **1.4802** | **-0.0091** | **PASS, best** |
+| 3 | 0.188 | 1.4803 | -0.0090 | PASS |
+| 4 | 0.250 | 1.4804 | -0.0089 | PASS |
+| 8 | 0.500 | 1.4828 | -0.0065 | PASS |
+| 16 | 1.000 | 1.4896 | +0.0003 | FAIL |
+| 24 | 1.500 | 1.4977 | +0.0084 | FAIL |
+
+Reading: the first direction buys -0.0078 of the -0.0091 total, ranks 2 to 4 are a flat plateau within
+0.0002 nats, and from rank 8 upward the extra directions fit the 12.8M-token training draw and lose on the
+2.1M-token valid read - monotonically, until at rank 16 the patch no longer beats the free scale refit at
+all. So the objective is effectively one-dimensional and everything above rank 4 is overfitting to the
+fitting set.
+
+Best bytes-for-nats candidate: **rank 2, 1.4802 nats at 7.576 MiB**, which is 0.073 nats per MiB added.
+Against the shipped artifact that is -0.0248 nats for +0.125 MiB. Files kept: `model_ref_delta_r1.npz`,
+`_r2`, `_r3`, `_r4`, `_r16`, `_r24`.

@@ -1365,6 +1365,12 @@ that needs the body.
   def base243(q)  #:28  
   def main()  #:38  
 
+# bench/paired_power.py (103 lines)
+  def tok_losses(model, idx, y)  #:25  
+  def pair(src, a, b, dev, batches, batch=8, seq=512)  #:32  
+  def power(delta_tok, delta_batch, sd_a=None)  #:47  
+  def main()  #:79  
+
 # bench/patch_delta.py (250 lines)
   GATE = ...  #:34
   def targets(model)  #:37  
@@ -1376,6 +1382,31 @@ that needs the body.
   def model_for(path, args, dev)  #:145  
   def run_check(args, dev, valid, base, model)  #:160  
   def main(argv=None)  #:186  
+
+# bench/pattern_mine.py (498 lines)
+  RUNS = ...  #:38
+  OUT = ...  #:39
+  EARLY = ...  #:40
+  PERM = ...  #:41
+  def load()  #:44  
+  def arm_effect(runs, labels, ctrl)  #:54  
+  def zcurve(y, n=EARLY)  #:66  
+  def curve_feats(y, n=EARLY)  #:72  
+  def _nearest(X, y, i)  #:80  
+  def perm_p(stat, null)  #:86  
+  def identity(runs, labels, norm=True)  #:91  
+  def level_identity(runs, labels, windows=(25, 50, 100, 200, 400))  #:118  
+  def discord(runs, eff)  #:157  
+  def cluster(runs)  #:230  
+  def _ridge_loo(X, y, lam=1.0)  #:260  
+  def rules(runs, eff)  #:275  
+  def causal(runs, eff)  #:302  
+  def inject(runs, strength)  #:344  
+  DIAG_AGG = ...  #:359
+  def transactions(runs, eff, win_cut=-0.05)  #:362  
+  def apriori_rules(rows, min_support=0.15)  #:394  
+  def mine(runs, eff)  #:418  
+  def main(argv=None)  #:442  
 
 # bench/proposer_loop.py (340 lines)
   K = ...  #:38
@@ -2410,11 +2441,23 @@ that needs the body.
   def test_bitcos_round_trip_is_exact()  #:103  
   def test_bitcos_beats_two_bit_only_after_compression_on_sparse_rows()  #:116  
 
+# tests/test_paired_power.py (38 lines)
+  def test_the_token_count_reported_is_the_one_that_reaches_two_sigma()  #:11  
+  def test_a_correlated_corpus_costs_more_tokens_than_the_iid_bar_says(): # batches carry a shared offset, so the batch-level se is larger than the per-token bar pretends  #:25  
+
 # tests/test_patch_delta.py (57 lines)
   def test_quantise_keeps_the_low_rank_product_and_uses_int8()  #:8  
   def test_the_control_keeps_the_byte_budget_and_the_scale_but_not_the_product(tmp_path)  #:20  
   def test_write_adds_only_the_patch_keys(tmp_path)  #:35  
   def write_dict(path, packed)  #:51  
+
+# tests/test_pattern_mine.py (56 lines)
+  def test_curve_features_describe_level_and_shape_not_the_tail()  #:9  
+  def test_z_normalising_removes_the_level_that_identifies_an_arm()  #:17  
+  def test_nearest_returns_the_other_point_except_the_identity()  #:23  
+  def test_perm_p_is_one_when_the_statistic_is_typical()  #:29  
+  def test_apriori_finds_a_planted_antecedent()  #:35  
+  def test_transactions_mark_the_win_side_with_the_control_convention()  #:48  
 
 # tests/test_proposer.py (70 lines)
   def test_label_of_names_every_measured_level(): # a=0 is the plain rule; c only appears when it leaves the 0.1119 default  #:13  
