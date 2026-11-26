@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (875 lines, 110.5 KB)
+## NOTES.md (877 lines, 111.2 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
