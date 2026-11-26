@@ -909,3 +909,5 @@ Next lever is capacity/data volume, not format.
 - CG-Newton on HVPs (4 batches, 20 iters): predicted -0.0454, measured -0.0011 at 512 batches =
   40x mispriced, while the SAME instrument prices the Adam scale step to 6e-05. It follows
   surrogate low-curvature directions = sample noise. Pricing YES, optimising NO. Route CLOSED.
+- bench/diversity.py: distinct-n at 400 tokens has 1-2% headroom, so the 4-bit embedding (+0.0120 nats) is invisible to it at 8/16/64 samples (t +0.3 at n=64, sign not stable); the jitter control reads BETWEEN the two real files, so the instrument is out of range, not the damage absent. forward_cached is 3.89x faster than re-running the prefix when the input grows from a short prompt (6.7 s -> 1.7 s per 100 tokens).
+- Level law cross-checks on logs/results.jsonl (163 runs, 6 settings): 1-NN on the mean of the first 200 steps 0.5644 vs chance 0.3900, perm p 0.0020.

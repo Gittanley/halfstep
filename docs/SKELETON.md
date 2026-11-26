@@ -842,6 +842,16 @@ that needs the body.
   def train(model, steps, rung, seed, teacher=None, temp=2.0, alpha=0.5)  #:36  
   def main()  #:66  
 
+# bench/diversity.py (146 lines)
+  PROMPTS = ...  #:28
+  @torch.no_grad() def sample(model, sp, prompt, new_tokens, temperature, top_k, seed)  #:49  
+  @torch.no_grad() def sample_cached(model, sp, prompt, new_tokens, temperature, top_k, seed)  #:63  
+  def ngrams(tokens, n)  #:81  
+  def metrics(texts, sp)  #:85  
+  def boot(vals, n=2000, seed=0)  #:102  
+  def run(path, sp, new_tokens, temperature, top_k, seeds=1)  #:110  
+  def main()  #:124  
+
 # bench/dola.py (109 lines)
   def hiddens(model, idx)  #:27  
   def dola_logits(model, idx, early)  #:37  
@@ -2063,6 +2073,14 @@ that needs the body.
   def test_pred_stats_separate_a_one_hot_head_from_a_flat_one()  #:112  
   def test_trust_census_is_a_fraction_and_the_heavy_tail_is_wide()  #:122  
   def test_directed_step_shows_up_as_a_signed_flip_balance_and_per_group_dw()  #:138  
+
+# tests/test_diversity.py (45 lines)
+  class StubSp  #:8  
+    def encode(self, s, out_type=int)  #:11  
+  def test_ngrams_counts_windows()  #:16  
+  def test_a_repeating_text_is_less_diverse_than_a_varied_one()  #:21  
+  def test_novelty_is_measured_against_earlier_samples_only()  #:32  
+  def test_the_bootstrap_error_bar_shrinks_with_the_sample_count()  #:41  
 
 # tests/test_enum_math.py (51 lines)
   def test_size_of_counts_operators_and_not_the_leading_sign()  #:13  

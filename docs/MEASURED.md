@@ -4721,3 +4721,48 @@ fitting set.
 Best bytes-for-nats candidate: **rank 2, 1.4802 nats at 7.576 MiB**, which is 0.073 nats per MiB added.
 Against the shipped artifact that is -0.0248 nats for +0.125 MiB. Files kept: `model_ref_delta_r1.npz`,
 `_r2`, `_r3`, `_r4`, `_r16`, `_r24`.
+
+## The decoder metric that was supposed to catch compression damage has no resolution
+
+`bench/diversity.py` generates from an artifact and reports four per-sample statistics with a bootstrap
+standard error: distinct-3, distinct-5, the novel-4-gram fraction (4-grams never seen in an EARLIER sample,
+so it grows only with real variety), and zlib bits per token of the sample text (no estimator bias). Samples
+are paired by (prompt, seed) because the pairing removes prompt difficulty. 16 fixed TinyStory openers,
+top-k 50, temperature 0.9.
+
+Generation cost decided the sample count, so the cache was measured again in this setting: 100 tokens off
+the shipped artifact take 6.7 s with the prefix re-run every step and 1.7 s through `forward_cached`
+(prefill exact to 0.0, one cached step to 8.6e-06) = **3.89x**. That contradicts the earlier decode-speed
+negative, and the difference is the input: that bench fed a padded fixed window, which pays for the padding
+on every step, while this one grows a short prompt one token at a time.
+
+| samples | distinct-3 | distinct-5 | novel-4 | zlib bits/token |
+|---|---|---:|---:|---:|
+| 8 x 200 tokens, emb8 vs q4 | 0.9603 vs 0.9306 (looks like 2 sigma) | | | |
+| 16 x 400, paired diff (t) | +0.0137 (+1.1) | +0.0065 (+1.0) | +0.0096 (+0.9) | +0.18 (+0.6) |
+| 64 x 400, paired diff (t) | **+0.0015 (+0.3)** | **+0.0008 (+0.2)** | **-0.0037 (-0.5)** | **+0.03 (+0.2)** |
+
+The apparent separation at 8 samples does not survive; with four times the samples the direction does not
+even hold its sign. The reason is arithmetic, not sample size: at 400 tokens distinct-5 reads 0.978 of a
+maximum of 1.0 and distinct-3 reads 0.920, so the instrument's whole dynamic range is 1-2%, and the damage
+being looked for is a measured **+0.0120 nats** in score. The paired se at 64 samples is 0.0032, so this
+instrument could resolve a 0.6% change in variety and the 4-bit embedding produces less than 0.1%.
+
+The jitter control confirms the reading rather than contradicting it: `model_ref_jitter.npz` (every row
+scale moved by a random 1.23%, model unchanged, so it cannot be better) reads distinct-3 0.9407, between the
+shipped 0.9429 and the 4-bit 0.9391. An instrument that cannot separate a real 4-bit damage from a random
+scaling of the same size is behaving correctly for its resolution - and it means no decoder-side diversity
+claim is available at this scale in either direction.
+
+Consequence for the ship decision: the reason to prefer the 8-bit embedding over the 4-bit one is the paired
+score difference, **+0.0120 nats = 36x the paired resolution** of a 64-batch read, not any observed text
+degradation. The earlier greedy statements ("q4 distinct-3 0.872, repeats a 5-gram twice") are artifacts of
+greedy text and must not be quoted.
+
+## The level law cross-checks on a second, independent run database
+
+The 36-run finding that one number - the mean loss over the first 200 steps - identifies an arm was
+re-derived on `logs/results.jsonl`, a different database with different arms: 163 runs, 6 settings,
+1-NN on that single feature gives **accuracy 0.5644 against a class-frequency chance of 0.3900, permutation
+p 0.0020** over 500 label permutations. Lift 1.45x here against 4.67x on the 36-run set; the difference is
+class balance (one setting holds 54% of these runs), not a weaker channel.

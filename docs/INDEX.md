@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (911 lines, 106.1 KB)
+## NOTES.md (913 lines, 106.6 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:890
   Rank law (measured 2026-11-26)  #:896
 
-## docs/MEASURED.md (4723 lines, 283.9 KB)
+## docs/MEASURED.md (4768 lines, 287.2 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -272,6 +272,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The correction: the curve DOES identify the arm, through one number  #:4641
   How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar  #:4666
   The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4700
+  The decoder metric that was supposed to catch compression damage has no resolution  #:4725
+  The level law cross-checks on a second, independent run database  #:4762
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -302,7 +304,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (893 lines, 75.9 KB)
+## docs/PLAN.md (893 lines, 76.2 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -413,13 +415,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (113 lines, 14.0 KB)
+## docs/MATH.md (114 lines, 14.6 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:42
-  The boundary, stated once  #:65
-  The head of a ranker's recall curve has one parameter  #:82
-  The plateau is wider than any statistic that could replace the constant  #:97
+  Tier 1 -- trivia, and the seeds of better questions  #:43
+  The boundary, stated once  #:66
+  The head of a ranker's recall curve has one parameter  #:83
+  The plateau is wider than any statistic that could replace the constant  #:98
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)
