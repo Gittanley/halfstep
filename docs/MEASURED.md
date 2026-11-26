@@ -5807,3 +5807,25 @@ second column changes (`a` 0.131-0.982, `s` 0.014-0.292, corr(a, s) +0.13).
   holds the imputed default and the surviving variation is confounded with `rule`. Pooling is how
   the inverse problem loses a knob it has already measured, and it is why S2 failed while the
   designed sweep passed.
+
+### The plane's corner is falsified: at 700 steps the amplitude has an interior optimum near 0.9 and a cliff at 1.0
+
+`bench/knob_sweep --tag bnd_hi --at (a 0.25/0.5/0.75/0.9/1.0, s 0.05) --rule adam --seeds 2 --steps 700`
+(`logs/knob_sweep_a_curve.json`, 5 points, ~12 min, 140 s/point):
+
+| a | 0.25 | 0.50 | 0.75 | 0.90 | 1.00 |
+|---|---:|---:|---:|---:|---:|
+| val | 5.3443 | 5.3048 | 5.2821 | **5.2591** | 5.4633 |
+
+- The curve falls linearly from 0.25 to 0.90 (-0.130 per unit `a`) and then **rises 0.204 nats at
+  `a = 1.0`**. `bench/knob_law` returns VERDICT FAIL with a leave-one-point-out MAE of 0.1479 against
+  the 0.0100 gate while its control passes, because no quadratic tolerance of a corner can carry a
+  cliff; the fit is failing for the right reason.
+- Consequence: the plane of the two 500-step tables describes `a <= 0.9` only, and the corner
+  `(a 1.0, s 0.014)` that it proposed is **falsified**. The setting to test is `a = 0.9` with small
+  `s`, and `a = 1.0` must never be run as "the corner".
+- The cliff is not a property of the rule form alone: table 2's own `a = 0.9823` point read 5.5266
+  against 5.4458 at `a = 0.8945`, a +0.081 rise that the linear fit absorbed as noise, and under
+  `rule=grad` a point at `a = 0.9759` measured 5.1888 against 5.2853 at `a = 0.2306`, i.e. no cliff
+  seen there yet. So the location is between 0.9 and 1.0 and may depend on the rule; the queued
+  cliff table (`a 0.90/0.95/0.98/1.00` at s 0.05, rule adam, 700 steps) locates it.

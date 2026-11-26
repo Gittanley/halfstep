@@ -1179,6 +1179,12 @@ the measured box is `a = 1.0, s = 0.014`, and the shipped lever stack sits at `(
 predicted gain of moving to the corner, at the 500-step micro protocol where it was fitted, is
 **0.053 nats** (0.05 from `a`, 0.008 from `s`).
 
+**The corner is already falsified.** A 700-step a-curve (`logs/knob_sweep_a_curve.json`) falls
+monotonically to `a = 0.9` (5.2591) and then rises **0.204 nats at `a = 1.0`** (5.4633), so the
+amplitude has an interior optimum near 0.9 and a cliff above it. The setting that survives is
+**`a = 0.9` with small `s`**, and PLAN IX.8's confirmation arms were rewritten to 0.9 before any of
+them ran.
+
 It cannot be adopted on that number alone, for two measured reasons: a micro lever does not transfer
 at its micro size (`ramp_a` measured -0.0942 at micro against -0.0040 at the small rung, 24x
 smaller), and the surface was fitted under `rule=adam` while the stack ships `rule=grad`. The

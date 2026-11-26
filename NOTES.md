@@ -923,3 +923,7 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
 - Pooled 64-arm plane (both 500-step tables): `5.5343 - 0.1013*a + 0.2339*s`, resid sd 0.0116,
   t -17.8 / +12.4. Same two knobs inside the 156-row matrix across rules read t -0.18 / +0.05: a knob
   is only identified in a table where it is the only thing varying. Quote the pooled plane.
+- CORRECTION: the plane's corner is falsified. 700-step a-curve 0.25 5.3443 / 0.5 5.3048 /
+  0.75 5.2821 / 0.9 5.2591 / **1.0 5.4633 (+0.204 cliff)**. Interior optimum ~0.9; never run a=1.0
+  as "the corner". knob_law on it FAILs (LOO 0.1479) with its control passing, which is the right
+  kind of failure. Queued chain arms rewritten from a=1.0 to a=0.9 before they ran.

@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (925 lines, 116.3 KB)
+## NOTES.md (929 lines, 116.7 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5809 lines, 346.7 KB)
+## docs/MEASURED.md (5831 lines, 348.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -308,6 +308,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   A designed two-knob sweep prices one knob exactly and finds the other one dead  #:5735
   The boundary surface is a plane in two knobs, and the width `s` is worth as much as the amplitude `a`  #:5762
   Pooling the two 500-step tables gives the best estimate of the plane, and pooling across rules destroys it  #:5797
+  The plane's corner is falsified: at 700 steps the amplitude has an interior optimum near 0.9 and a cliff at 1.  #:5811
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -338,7 +339,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (1200 lines, 101.2 KB)
+## docs/PLAN.md (1206 lines, 101.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -432,7 +433,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   IX.6 What math discovery has to produce  #:1146
   IX.7 Status (what of this has landed)  #:1152
   IX.8 The setting the surface proposes, and what it must survive  #:1175
-  IX.9 Where the compute goes while the Kaggle quota is exhausted until Monday  #:1195
+  IX.9 Where the compute goes while the Kaggle quota is exhausted until Monday  #:1201
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
