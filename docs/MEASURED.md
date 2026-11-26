@@ -5143,6 +5143,23 @@ Rule: a saturation law needs at least five points spanning at least 4x in token 
 (doubling to 770M) is worth about 0.10 nats, not the ~0.01 the earlier epoch-2 estimate assumed. That is a
 12-hour local test or a 2-hour Kaggle run, and it is the cheapest remaining change that alters the artefact.
 
+## T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead
+
+Three runs of the same command (`reference`, `--int --qat acts --opt rule_grad --boundary 0.5 0.05`,
+batch 8, `--eval-every 0 --save-every 0`):
+
+| run | ms/step | tok/s | note |
+|---|---:|---:|---|
+| 400 steps, determinism OFF | 286.5-310.0 | 13,216-14,302 | run-to-run spread 8% |
+| 400 steps, determinism ON | 343.0 | 11,944 | 1.11-1.20x over OFF |
+| 3,000 steps, determinism ON | 376.1 | 10,890 | 1.10x over the 400-step run |
+| shipped 94,000-step run (12 h) | 429 | 9,538 | 1.14x over the 3,000-step rate |
+
+Eval is not a cost here: a run with `--eval-every 50` came out *faster* (114.6 s) than the same steps
+with eval off (124.0 s), so the 8% spread between runs swamps it. The remaining 1.14x is what a 12-hour
+sustained run costs on this box against a 3,000-step one, with the caveat that other benches shared the
+card during that 12-hour run. There is no loop overhead left to find.
+
 ## A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost
 
 `bench/speed_law.py` fits step time against the work that can be counted, measuring plain arms from 5.3M

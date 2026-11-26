@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5217 lines, 312.8 KB)
+## docs/MEASURED.md (5234 lines, 313.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -285,8 +285,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5036
   The width rule is right where the model lives and 19% wide where it does not  #:5076
   More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5103
-  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5146
-  The run loop costs 1.7x more than the step it wraps  #:5200
+  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5146
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5163
+  The run loop costs 1.7x more than the step it wraps  #:5217
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
