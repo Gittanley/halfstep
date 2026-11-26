@@ -22,6 +22,7 @@ import numpy as np
 from bench import control_cache
 from bench.knob_table import record
 from bench.noise_floor import heldout_batches
+from bench.qat_guard import boundary_ok
 from bench.rule_screen import RUNGS, run
 
 # Ranges are (lo, hi) in the knob's own units. Anchors are chosen so that lo or hi is a setting the
@@ -103,6 +104,10 @@ def sweep(args, cache, rung, eval_batches) -> list[dict]:
     pts = json.loads(args.at) if args.at else points(args.tag, args.points, args.seed)
     if not args.at:
         check_live(args.tag, args.rule)
+    bad = [q for q in pts if not boundary_ok(q.get("bnd_a", 0.5))]
+    if bad:
+        # trainer/qat.py::ternary_boundary raises above 1, and the points are paid for one at a time
+        raise ValueError("bnd_a must be in [0, 1] (the boundary multiplier turns negative above 1): %r" % (bad,))
     for i, kw in enumerate(pts):
         knobs = knobs_for(kw, args)
         t0 = time.perf_counter()

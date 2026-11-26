@@ -38,6 +38,14 @@ def test_a_dead_knob_is_refused_before_the_table_is_paid_for():
     check_live("bnd_s", "adam")
 
 
+def test_an_out_of_range_boundary_is_refused_before_the_points_are_paid_for():
+    """ternary_boundary raises above a=1, so a table that asks for 1.5 would die after its good points."""
+    from bench.qat_guard import boundary_ok
+
+    assert boundary_ok(0.5) and boundary_ok(1.0)
+    assert not boundary_ok(1.5)
+
+
 def test_the_quadratic_surface_finds_a_known_optimum():
     from bench.knob_law import evaluate, synthetic
 
