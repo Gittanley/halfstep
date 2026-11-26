@@ -64,7 +64,7 @@ def quad_model(model, base, ratio, batches, dev, step_of):
     ntok = sum(int(yb.numel()) for _, yb in batches)
     for xb, yb in batches:
         ones = {n: torch.ones_like(r, requires_grad=True) for n, r in ratio.items()}
-        w = {n: p * (ones[n].unsqueeze(1) if p.dim() == 2 else ones[n]) for n, p in base.items()}
+        w = {n: p * (ones[n].unsqueeze(1) if p.dim() == 2 else ones[n]) for n, p in base.items() if n in ones}
         xi = torch.as_tensor(xb, device=dev)
         yi = torch.as_tensor(yb, device=dev)
         with sdpa_kernel(SDPBackend.MATH):
@@ -76,7 +76,7 @@ def quad_model(model, base, ratio, batches, dev, step_of):
         lin += sum(float((g.detach() * dw[n]).sum()) for g, n in zip(grads, ones, strict=True))
         quad += sum(float((h.detach() * dw[n]).sum()) for h, n in zip(hv, ones, strict=True))
         del w, grads, hv, dot, loss, lo, ones
-    fit_weights = {n: p * (ratio[n].unsqueeze(1) if p.dim() == 2 else ratio[n]) for n, p in base.items()}
+    fit_weights = {n: p * (ratio[n].unsqueeze(1) if p.dim() == 2 else ratio[n]) for n, p in base.items() if n in ratio}
     measured = loss_of(model, fit_weights, batches, dev) - loss_of(model, base, batches, dev)
     return {"lin": lin, "quad": quad, "pred": lin + 0.5 * quad, "measured": measured}
 

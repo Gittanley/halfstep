@@ -1334,6 +1334,15 @@ that needs the body.
   def report(path, thresholds, stride, cap, m)  #:63  
   def main(argv=None)  #:73  
 
+# bench/newton_scales.py (163 lines)
+  def load(ship, dev)  #:26  
+  def rows_weights(base, names, delta)  #:35  
+  def batch_loss(model, w, xb, yb, dev)  #:43  
+  def eval_loss_weights(model, w, batches, dev)  #:50  
+  def grad_and_hvp(model, base, names, batches, dev, vec)  #:63  
+  def cg(model, base, names, batches, dev, damp, iters)  #:85  
+  def main(argv=None)  #:115  
+
 # bench/noise_floor.py (119 lines)
   def one(rung, shard_dir, steps, seed, tail=50, device="cuda", eval_batches=None)  #:34  
   def summarise(rows, tail)  #:52  
@@ -2374,6 +2383,10 @@ that needs the body.
   def test_mtp_adds_exactly_one_block_and_no_artifact_bytes(tmp_path)  #:10  
   def dataclasses_replace(cfg, **kw)  #:26  
   def test_mtp_block_gets_gradient_and_does_not_leak_across_forwards()  #:32  
+
+# tests/test_newton_scales.py (32 lines)
+  def _setup(seed=0)  #:12  
+  def test_cg_lowers_the_loss_and_its_prediction_is_in_the_right_ballpark()  #:23  
 
 # tests/test_opt8.py (56 lines)
   def _run(seed=0, steps=20)  #:13  

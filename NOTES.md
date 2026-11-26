@@ -906,3 +906,6 @@ Next lever is capacity/data volume, not format.
 - HVP prices the scale refit exactly: pred -0.01549 vs measured -0.01555 (16 batches), shuffled
   control +0.03314. lin alone 1.84x too big, curvature cancels 47.9% -> the diagonal Fisher bound
   was never its approximation. Tests pin the small-perturbation regime and its break at 60%.
+- CG-Newton on HVPs (4 batches, 20 iters): predicted -0.0454, measured -0.0011 at 512 batches =
+  40x mispriced, while the SAME instrument prices the Adam scale step to 6e-05. It follows
+  surrogate low-curvature directions = sample noise. Pricing YES, optimising NO. Route CLOSED.

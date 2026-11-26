@@ -4573,3 +4573,30 @@ is the same 512-batch-protocol loss on both artifacts over the same batches.
 - Consequence for the artifact work: any candidate perturbation - a scale refit, a delta patch, an
   embedding bit allocation - can now be priced **before** its file is written, in about ten minutes on
   the local card. That is lever 2 of `docs/PLAN.md`, closed as a capability.
+
+## The quadratic model prices a given direction and cannot be optimised against
+
+`bench/newton_scales.py` runs conjugate gradients on HVPs at the shipped point (45,568 row scales: 36,864
+block rows + the 8,192-row embedding + 512 positions), 4 valid batches per HVP, damping 1.0, 20
+iterations, clamp +-5%, then scores at the 512-batch protocol.
+
+| step | |delta| max | lin | quad | predicted dL | measured dL (512 batches) |
+|---|---:|---:|---:|---:|---:|
+| shipped -> fitted scales (Adam, 1500 steps) | 0.0500 | -0.02865 | +0.02632 | -0.01549 | **-0.01555** |
+| shipped -> CG-Newton | 0.0212 | -0.05338 | +0.01600 | -0.04538 | **-0.00113** |
+
+- The SAME instrument, on the SAME model and the SAME four batches, reproduces a given direction's cost to
+  6e-05 and misprices an optimised direction by a factor of **40**. The difference is not the size of the
+  step: the Newton step is half the fitted step's amplitude and is inside the clamp.
+- Mechanism: CG does not follow the gradient, it follows the SURROGATE's lowest-curvature directions. On
+  16,384 tokens those directions are sample noise - they cost almost nothing in the quadratic and almost
+  nothing is gained in the true loss. The shipped->fitted direction, by contrast, was fitted by a
+  first-order method on the real loss, so its curvature is real.
+- Consequence, recorded as the boundary of the instrument: an HVP prices a candidate perturbation
+  (`docs/MEASURED.md`, "The scale-refit gain is priced exactly by an HVP"); it does not find one. Any
+  second-order step needs a Hessian estimated on as many tokens as the decision is made over, which at
+  2,097,152 tokens is 128x the cost measured here.
+- The artifact `model_ref_newton.npz` is written but is DOMINATED (1.5039 against the shipped 1.5050 and
+  against the fitted 1.4893) and is not a ship candidate. `bench/newton_scales.py` stays as the harness
+  that measures this, with `tests/test_newton_scales.py` pinning that a CG step lowers the loss on the
+  batches it was built from.
