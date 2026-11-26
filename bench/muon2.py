@@ -164,6 +164,10 @@ ARMS = (
      "boundary": None},
     {"name": "muon_wide5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "refit5_wide",
      "boundary": None},
+    {"name": "muon_refit4_r2", "opt": "muon", "steps": 4, "reuse": 2, "lr": 1.0, "coefs": "refit4",
+     "boundary": None},
+    {"name": "muon_refit4_r4", "opt": "muon", "steps": 4, "reuse": 4, "lr": 1.0, "coefs": "refit4",
+     "boundary": None},
 )
 
 
