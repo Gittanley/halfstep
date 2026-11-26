@@ -5482,3 +5482,29 @@ self CUDA time per 3 steps: `_IntLinearBackward` 63.4 ms (96 calls, launch-bound
 `_IntLinear` 23.6, `dp4a_gemm_kernel` 20.0, `dp4a_dx_kernel` 19.7, `qacts_rows4_kernel` 9.0 (198 calls),
 `qfixed_rows_multi_kernel` 7.7 and `qmax_rows_multi_kernel` 6.1 (192 calls each) — the quantiser trio
 and `_IntLinearBackward` are the next block, at ~50 ms per step together.
+
+### After the optimiser kernel the step has two walls, GPU and CPU, at the same height
+
+Same harness (`_tmp/prof_step.py`, `_tmp/prof2.py`), idle card: `train_step` 205.6-206.0 ms, forward
+45.8-46.0 ms, backward 150.1 ms, and the profiler's own sums over three steps read **sum self CUDA
+391.7 ms/step against sum self CPU 197.4 ms/step**. The CUDA sum is inflated by double counting
+(`_IntLinear` / `_IntLinearBackward` absorb the time of kernels launched through ctypes, which kineto
+cannot correlate, while the same kernels also appear under their own names), so the trustworthy figure
+is the phase split: the GPU is busy ~196 ms of a 206 ms step. The CPU is busy ~197 ms of the same step.
+The two are the same height, which is the finding: from here, a kernel-only win is capped by the Python
+side and a Python-only win is capped by the kernels.
+
+Per step, on the GPU: `_IntLinearBackward` scope 63.6 ms (32 calls), mem-efficient attention backward
+45.9 + its cutlass kernel 45.9 (24 calls, sm_75, not improvable without sm_80), `dp4a_dw_kernel` 25.3,
+`_IntLinear` scope 23.7, `dp4a_gemm_kernel` 20.2, `dp4a_dx_kernel` 19.9, `qacts_rows4_kernel` 9.4 (66
+calls), `qmax_rows_multi` 6.1 + `qfixed_rows_multi` 7.6 (64 calls each), `rule_step_kernel4` 4.9 (68),
+`gelu_backward` 4.7, `gelu` 3.2, layer-norm backward 4.6, `_IntLinear8` 3.2 + 4.0 backward.
+
+### `--compile` is 1.53x slower on the int path and changes the loss it reaches
+
+Two 200-step reference runs, batch 8, `--int --qat acts --opt rule_grad --boundary 0.5 0.05
+--no-deterministic --eval-every 0`, same seed: eager **42.1 s, 19,456 tok/s, loss 9.1399 -> 7.8258,
+peak 1,970 MiB**; `--compile` (`torch.compile(model, mode="reduce-overhead")`) **64.5 s, 12,698 tok/s,
+loss 9.1400 -> 3.9777, peak 1,939 MiB**. The compiled run is slower and reaches at step 100 a loss
+(4.14) the eager run only reaches near step 250, i.e. the graph is not the same arithmetic: inductor
+graph-breaks around the ctypes int kernels and their QAT wrappers. Do not use `--compile` on `--int`.

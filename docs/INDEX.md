@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5484 lines, 329.5 KB)
+## docs/MEASURED.md (5510 lines, 331.4 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -295,6 +295,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Does K3 stack with GQA (n_kv = 2)?  #:5383
   Why int8 KV is free: the measured chain from quantiser to loss  #:5418
   The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5452
+  After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5486
+  `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5503
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
