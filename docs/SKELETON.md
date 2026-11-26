@@ -1524,6 +1524,17 @@ that needs the body.
   def run(dw_mode, peak, data, seed=0)  #:31  
   def main()  #:45  
 
+# bench/refit_codes.py (168 lines)
+  GATE = ...  #:36
+  def ternary_codes(w)  #:40  
+  def ranked_flips(g, code)  #:52  
+  def random_flips(code, k, gen)  #:69  
+  def set_weights(rows, gammas, book)  #:81  
+  def loss_of(model, xb, yb)  #:86  
+  def batches_of(shard_dir, steps, batch=BATCH, seq=SEQ, seed=99)  #:91  
+  def refit(model, train_dir, steps, frac, dev, random=False, seed=0, log_every=50, shrink=2)  #:98  
+  def main(argv=None)  #:138  
+
 # bench/repair_masters.py (77 lines)
   DEV = ...  #:18
   def fresh()  #:21  
@@ -2516,6 +2527,12 @@ that needs the body.
 # tests/test_quant_law.py (23 lines)
   def _dump(tmp_path, corr)  #:9  
   @pytest.mark.parametrize("corr", [0.9, 0.0]) def test_squared_correlation_is_recovered(tmp_path, corr)  #:20  
+
+# tests/test_refit_codes.py (45 lines)
+  def test_codes_and_gamma_reconstruct_a_sparse_row(): # What the artifact stores: gamma already carries the row mean, zeros included, so the same row # has one nonzero code in three. Recovering codes from the weight must not move them.  #:6  
+  def test_ranked_flips_orders_the_budget_by_gradient_and_moves_against_it()  #:15  
+  def test_a_code_already_at_the_improving_sign_is_not_counted_as_movable()  #:29  
+  def test_random_flips_change_exactly_k_codes_per_row()  #:39  
 
 # tests/test_rotate.py (93 lines)
   def _tiny(rot=True, norm="rms")  #:19  

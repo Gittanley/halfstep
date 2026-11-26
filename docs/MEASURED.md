@@ -4865,3 +4865,31 @@ batch stays 8, the batch that was measured optimal at a fixed token budget. On 2
 steps x 4,096 tokens = 385M tokens at 27,963 tok/s, about 3.8 wall-hours. Pushing
 `kaggle/kernel/cfg_v25.json` as configured (global 16) would be dominated by the shipped file; it must
 be edited to global batch 8 before it is spent.
+
+## The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse
+
+The scale refit moved 45,568 stored numbers and bought 0.0158 nats for 0 bytes. The codes underneath
+those scales were never refitted, and a code is stored in 2 bits, so flipping one changes no byte of
+the file either. `bench/refit_codes.py` tests that: W_rj = gamma_r * c_rj with c in {-1, 0, 1}, so the
+first-order improving move for entry j is delta = -sign(g_rj), ranked by |g_rj|.
+
+Two runs from `model_ref_scales_d0.05_1500.npz` (base 1.4703 nats on 32 batches):
+
+| arm | steps | codes moved | batch loss | val |
+|---|---:|---|---:|---:|
+| first-order flips, no acceptance test, frac 0.01 | 20 | ~5 per row | 10.73 -> 7.52 | **9.3423** (+7.8720) |
+| backtracking line search in flips-per-row, frac 0.004 | 30 | 26/30 steps kept | 4.1567 -> 3.5704 | **3.6715** (+2.2012) |
+
+The line search makes the step monotone on its own batch and the held-out loss still explodes, so this
+is not a step-size accident.
+
+The reason is arithmetic and needs no GPU. The correction that is known to help is the fitted rank-2
+delta patch, whose weights move by `mean|dW| = 0.001793` (rms 0.002542). One code move changes a weight
+by the row scale `gamma`, and across the 32 block matrices `mean gamma = 0.041964`: **the smallest
+possible code move is 23.4x the correction that helps** (per-matrix 14.7x to 37.7x). A 2-bit code is
+not a fine adjustment; it is a jump of a whole row scale. Post-hoc repair of this model ends at the
+stored scales plus a dense low-rank patch; anything finer than `gamma` has to be stored as bytes.
+
+Control: `--random` flips the same number of codes with random signs, for the same reason the delta
+patch needed one. It is not what decides this result - the first-order-flip arm already fails by 2.2
+nats - but the harness is built so the control is available.

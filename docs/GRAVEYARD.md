@@ -153,3 +153,5 @@ Kept deliberately short: these are the only re-tries the graveyard justifies.
    zero bytes (PLAN T1.1, `bench/fit_scales.py`).
 6. **Vocab 4096 (T10.3), ~1 h build + 1 arm.** The only untested tokenizer direction.
 7. **RoPE, one arm.** Only if a longer context is wanted; it buys context, not quality.
+
+| refit the ternary codes post hoc (2-bit grid, zero bytes) | flips move a weight by `gamma` = 0.041964 mean, the correction that helps is mean|dW| = 0.001793 -> 23.4x too coarse; with a line search val 1.4703 -> 3.6715 while batch loss falls | only reachable during QAT, where `gamma` is trained together with the codes |
