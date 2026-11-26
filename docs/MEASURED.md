@@ -5758,3 +5758,38 @@ identify a knob. A designed sweep can: 16 Latin-hypercube points over two knobs,
 - On the enlarged matrix (195 rows) `bench/knob_fit.py` extrapolates to unseen `a` 6x better
   (leave-out `a != 0.5` holdout 0.5853 -> 0.0976 baseline, ridge 0.0995, tree 0.0969) and still
   misses the 0.008-nat gate: the sweep buys one knob, not the inverse problem.
+
+## The boundary surface is a plane in two knobs, and the width `s` is worth as much as the amplitude `a`
+
+`bench/knob_sweep --tag bnd_s --points 16 --seeds 2 --steps 500` (micro/wt2, rule adam, 5.4284 ->
+5.5532 over the box, 32 arms, 27.7 min at ~102 s/point). Protocol identical to table 1; only the
+second column changes (`a` 0.131-0.982, `s` 0.014-0.292, corr(a, s) +0.13).
+
+- **The surface is additive linear in both knobs, no interaction:**
+  `loss = 5.5211 - 0.0732*a + 0.2199*s`, residual sd **0.0096** against a within-point seed gap of
+  0.0084, so the plane explains everything above seed noise. `t(a) -7.17`, `t(s) +6.93` (16 point
+  means, 13 dof). Over each knob's measured range the two effects are the same size: **-0.0624 for
+  `a`, +0.0611 for `s`**.
+- **Smaller `s` is better.** Nobody had priced this: the adopted lever stack ships `s = 0.05` as a
+  hardcoded constant, and the whole `s` grid 0.014-0.292 moves the loss by 0.061 nats, which at the
+  small rung (gate ~0.05) is worth as much as the `a` lever that was tuned.
+- The plane's argmin inside the measured box is `(a = 0.982, s = 0.014)` at 5.4524 predicted; the
+  best measured point was `(0.8945, 0.0394)` at 5.4458. `knob_law` picks the same corner (quad and
+  pysr argmin `(0.9823, 0.0143)`), and the quadratic just misses its own gate at leave-one-point-out
+  MAE **0.0103** vs 0.0100 as a consequence of 16 points and seed noise, not of curvature (the
+  residual sd above is already at the noise floor).
+- **The amplitude slope does NOT reproduce between two tables of the same protocol.** Table 1
+  (s fixed at 0.05, 32 arms) measures `a` at **-0.1290** per unit; table 2 with `s` co-varying
+  measures **-0.0732**. Both are tight fits (residual sd 0.0043 and 0.0096), both agree on the sign
+  and both put the optimum at the top of the box, but the size differs by 1.8x. So quote the `a`
+  lever as **0.5 -> 1.0 buys 0.035-0.065 nats**, never a single slope, and do not compare levels
+  across tables.
+- Mechanism, measured on the real weight distribution (per-tensor `|w| / mean|w|`, 921,600 coords of
+  `data/ste_dump.npz`): the fraction of coordinates inside the gradient bump is 0.017 / 0.043 / 0.085
+  / 0.128 / 0.212 / 0.254 at `s = 0.02 / 0.05 / 0.10 / 0.15 / 0.25 / 0.30`, and the **`|g|` mass
+  inside the bump equals the coordinate fraction to three decimals** (0.017 / 0.040 / 0.081 / 0.124 /
+  0.202 / 0.242), with mean `|g|` identical inside and outside. So the bump does not select a
+  gradient-rich subset; it redistributes an unchanged gradient mass onto the coordinates nearest the
+  switching threshold, and `k / mean(k)` keeps the total scale fixed. That is why `a` cannot be
+  replaced by a learning-rate change (the lr 1.2 control measured +0.0020) and why the knob is
+  bounded at 1 (`ternary_boundary` raises above it).
