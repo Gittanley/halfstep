@@ -1318,3 +1318,26 @@ reason each is still open:
 
 Each is a derivation attempt, not a run; the cost is CPU time and the gate is "does it predict a number
 already measured, better than the ridge".
+
+### X.5 Muon, second pass (m18633): the coefficient triple and the step count are one object
+
+v1 verdict stood: -0.1877 nats (sd 0.0027) at equal STEPS, 23% slower per step, tie at equal WALL CLOCK.
+Second pass splits "can it be improved" into two measurable halves and prices both.
+
+**Free maths first (`bench/ns_poly.py`, cost: seconds of CPU).** Per singular value the Newton-Schulz step is
+`f(s) = a s + b s^3 + c s^5`, so quality depends on `(a, b, c)` AND the step count together. Stock
+(3.4445, -4.7750, 2.0315): band 0.9656 / 0.8816 / 0.5999 / 0.3182 / 0.3182 at 1..5 steps - the fifth
+iteration is dead. Refit per step count: 4 steps 0.1206, 5 steps 0.0290, and 61% of directions land within 1%
+of a unit singular value against 2% for stock. A four-step refit therefore costs 80% of the stock five-step
+chain and is 2.6x tighter. Dropping the quintic term (2 matmuls/iteration) needs a sign-flipped `a` and stalls
+at band 0.6281, so that cheaper family is closed.
+
+**Equal-wall-clock table (`bench/muon2.py`, ~45 min GPU, micro/wt2, 240 s per arm-seed).** Arms: `adam`,
+`muon_stock5`, `muon_refit4`, `muon_refit5`, `muon_refit5_half`. Reported as nats at the same number of seconds,
+because that is the axis v1 tied on.
+
+**Fusion is not the lever.** The NS chain is 5 x (3 matmuls) per 2-D weight = 170 kernels, but the fused rule
+kernel already showed launch count is not the wall: `train_step` is 204 ms with GPU-busy 196 and CPU-busy 197,
+and the cost of NS is arithmetic, not launches. A batched cuBLAS call would save the launch count and none of
+the MACs. What changes the arithmetic is the refit (fewer, better iterations), which is why it is the arm that
+matters.

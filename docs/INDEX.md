@@ -349,7 +349,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (1320 lines, 109.6 KB)
+## docs/PLAN.md (1343 lines, 112.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -449,6 +449,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   X.2 What "improve everything" can and cannot mean  #:1268
   X.3 The corner audit: which algebraic simplifications are free  #:1282
   X.4 The formula program: what is left, and what shape of answer is possible  #:1303
+  X.5 Muon, second pass (m18633): the coefficient triple and the step count are one object  #:1322
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
