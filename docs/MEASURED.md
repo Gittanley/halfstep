@@ -5890,3 +5890,105 @@ this is an in-sample comparison of functional forms):
   cannot be replaced by a statistic narrower than its plateau) fails here even though `G` is derived
   exactly rather than fitted: `G` is exact for one coordinate's multiplier and the arm's outcome is not
   a function of that one number.
+
+## The ternary boundary is one hump in one scalar, and full amplitude is a cliff
+
+Four tables, all micro/wt2, 2 seeds, `bank` off, best-of-2-seed point means:
+
+| table | swept | result |
+|---|---|---|
+| `logs/knob_sweep_a_curve.json` | `a` at `s=0.05`, 700 steps | 0.25 5.3443, 0.50 5.3048, 0.75 5.2821, 0.90 5.2591, **1.00 5.4633** |
+| `logs/knob_sweep_cliff.json` | `a` near 1, 700 steps | 0.90 5.2591, **0.95 5.2495**, 0.98 5.2566, **1.00 5.4633** |
+| `logs/knob_sweep_gain.json` | equal-`G` points, 700 steps | (0.80, 0.02) 5.2841, (0.84, 0.05) 5.2676, (0.92, 0.10) 5.2743, (0.92, 0.05) 5.2551 |
+| `logs/knob_sweep_s_confirm.json` | `s` at `a=0.9`, 700 steps, rule grad | s 0.20 5.2476, **0.05 5.2034**, 0.02 5.2300, 0.01 5.2446 |
+| `logs/knob_sweep_a_curve200.json` | `a` at `s=0.05`, 200 steps | 0.25 6.0226, 0.50 5.9761, 0.75 5.9323, 0.90 5.9068, **1.00 6.2127** |
+
+Read against the amplification `G` from `bench/qat_guard.py::boundary_gain`, every arm in the 700-step
+tables lands on ONE curve: adam `G 1.63 5.3443 | 2.79 5.3048 | 5.70 5.2821 | 11.28 5.2591 | 15.96
+5.2495 | 20.96 5.2566 | 26.33 5.4633`; grad at `a=0.9` `G 5.10 5.2476 | 11.28 5.2034 | 14.93 5.2300 |
+16.74 5.2446`. One hump, optimum `G` between 11 and 16, and a cliff above about 21. Grad is 0.03 nats
+better than adam at the same `G`.
+
+- The three equal-`G` points at `G ~ 8` agree to 0.0165, which is 2x the within-point seed gap (0.0084),
+  so at the optimum a SINGLE SCALAR orders the arms. It is not exact: in the steep left of the box the
+  spread at fixed `G` reached 0.05, and the interaction `t(a*s) = +2.54` says the width carries its own
+  (smaller) main effect. `G` is a good one-variable summary near the optimum, not a law of the surface.
+- The `s` sweep reverses the plane's extrapolation. The 500-step plane said smaller `s` is always
+  better (monotone `+0.2199*s`); at 700 steps under `rule=grad`, `s=0.05` beats `s=0.02` by 0.027 and
+  `s=0.01` by 0.041. Both extremes overshoot `G`: `s=0.01` puts `a=0.9` at `G=16.7`, past the optimum.
+- **The `a` ordering does not move with horizon.** 200, 500 and 700 steps give the same monotone fall
+  toward `a ~ 0.9-0.95` and the same cliff at `1.0`. The earlier "the optimum moves with horizon"
+  reading came from comparing a 200-step set collected with `acts=True` against 500-step arms without
+  it: two protocols and two step counts. Matched-protocol 200-step a-curve now says otherwise.
+- **Full amplitude is the cliff, not a corner.** `a=1.0` costs +0.204 at 700 steps and +0.306 at 200.
+  In `trainer/qat.py::ternary_boundary` the multiplier at `|w|/gamma = 0` is exactly `(1+a)/(1-a)`
+  going to infinity at `a=1`, so the last grid step before the pole is where the damage appears.
+
+### `grad_c` is a dead knob under the rule that uses it
+
+`logs/knob_sweep_gradc700.json` (rule grad, 16 LHS points x 2 seeds, 700 steps, 37.9 min): the plane
+`val = 5.3300 - 0.0219*c - 0.1195*a - 0.1631*c*a` with `t(c) = -0.25`, `t(a) = -2.06`,
+`t(c*a) = -0.99`, residual sd 0.0189. Over `c` in 0..0.5 with `a` held anywhere, `c` moves nothing:
+the 0.03-0.08 nats the cross-rule matrix attributed to `grad_c` was the boundary moving with it. The
+residual is 2x the adam plane's 0.0096 because this box reaches `G = 20.1`, where the hump turns over
+and a linear term cannot follow it.
+
+### The interior optimum survives a bigger rung, and one arm pair settles it
+
+`logs/a_small.json` (wt2, small rung, 1,335 steps, 2 seeds, paired against the cached adam control
+inside `bench/rule_screen.py`): `a=0.5` mean steps-to-target 976, paired -0.1051 (se 0.0008);
+`a=0.95` mean 860, paired -0.1219 (se 0.0181). The interior optimum is 0.017 better than the shipped
+setting and is not worse within one se, so the micro ordering does not invert at 180x the parameters.
+TinyStories at the same rung is the adoption test and is running: `logs/a_ts_small.json`,
+`(a 0.5, 0.95)` x 2 seeds x 3,000 steps, cached adam control 2.2191, `a=0.5` 2.1330.
+
+## Power is a property of the effect shape, not of the tool
+
+Every null in this repo was read with a model that was never shown a known positive. `bench/tool_controls.py`
+(commit `T23.3`) closes that: n=36, k=6 fixed design, 8 seeds, 19 permutations (the fewest that can resolve
+p <= 0.05), alpha 0.05, five effect shapes of 0.15 units against 0.10 noise.
+
+| tool | null FPR | linear | interaction | step | nonlinear | verdict |
+|---|---:|---:|---:|---:|---:|---|
+| ridge | 0.00 | **1.00** | **0.00** | 0.25 | 0.88 | blind spot: interaction |
+| ridge2 | 0.12 | 0.88 | 0.88 | 0.25 | 0.62 | sees every shape |
+| tree | 0.12 | 0.88 | 0.50 | 0.38 | 0.75 | sees every shape |
+| gam | 0.00 | **1.00** | **0.00** | 0.25 | 0.88 | blind spot: interaction |
+| kridge | 0.00 | 0.00 | 0.62 | 0.00 | 0.00 | blind spot: linear, step, nonlinear |
+| knn_level | 0.00 | 0.00 | 0.25 | 0.12 | 0.12 | blind spot: linear |
+| corr_best | 0.00 | 1.00 | 0.38 | 0.62 | 1.00 | no false positives at k=6 |
+
+No tool has an inflated null (worst 0.12 at 8 seeds = one seed of 19 permutations), so no earlier null is
+invalid for false-positive reasons. The failure mode is the other one: **an additively specified model has
+exactly zero power on a pure interaction while scoring 1.00 on a linear effect**, and the "best" nonlinear
+tool here (`kridge`) has zero power on the linear shape. So a tool's verdict says which shapes it can see,
+and a null from `ridge`/`gam` rules out additive effects only. The multiple-comparison shortcut
+(`corr_best`, max |corr| over 6 features) did NOT inflate the false-positive rate at k=6, which is the
+opposite of the trap it was built to price.
+
+**Cost is part of the verdict.** One timed fit each: `ridge` 0.001 s, `ridge2` 0.000, `tree` 0.729,
+`gam` 0.035, `kridge` 0.002, `knn_level` 0.001, `corr_best` 0.001, **`rulefit` 8.468**. At the minimum
+19-permutation resolution and 5 shapes, RuleFit costs 19 x 5 x 8 x 8.468 = 5,580 s = 93 min for one tool,
+so it is excluded on price and printed with its price rather than run at a resolution that cannot resolve
+p. The suite now times one call of every tool, prints the estimate, and refuses to launch above
+`BUDGET_S = 900` s; the adopted run used 489 s of 900.
+
+### The blind spot was not hiding anything
+
+The follow-up the table demands (`bench/tel_pairs.py`): the same leave-one-ARM-out question as the
+telemetry write-ups, but over a pre-declared set of eight physical aggregates (`x_hi`, `sr`, `gtail`,
+`p_ent`, `fb`, `flip`, `dw_spread`, `h_std0`, chosen from the stories, not from the target) with the 28
+pairwise products added.
+
+| lam | additive | + pairs |
+|---:|---:|---:|
+| 0.1 | **0.0806** | 0.4543 |
+| 1.0 | 0.0837 | 0.2721 |
+| 10 | 0.0860 | 0.1260 |
+| 100 | 0.1165 | **0.0914** |
+
+The pairwise model only wins once it is regularised so hard it is nearly the additive model, and its best
+(0.0914) is worse than the additive model's best (0.0806) at n=36 on 12 arms. So the interaction channel
+is not what the telemetry null missed: the additive reading stands, and the ceiling is n, not the model
+class. This is the same conclusion as the RuleFit/`kridge` comparison on the raw 123 channels, arrived at
+with a tool whose interaction power is measured rather than assumed.

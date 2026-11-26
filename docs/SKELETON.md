@@ -2002,6 +2002,14 @@ that needs the body.
   def _inject_effect(runs)  #:240  
   def main(argv=None)  #:247  
 
+# bench/tel_pairs.py (100 lines)
+  AGG = ...  #:21
+  def load(path: str) -> list[dict]  #:33  
+  def expand(X: np.ndarray, pairs: bool) -> np.ndarray  #:53  
+  def ridge_fit(Z: np.ndarray, y: np.ndarray, lam: float) -> np.ndarray  #:60  
+  def arm_loo(runs: list[dict], pairs: bool, lam: float = 1.0) -> float  #:65  
+  def main(argv=None) -> int  #:81  
+
 # bench/tel_tests.py (216 lines)
   OUT = ...  #:16
   def runs(path)  #:19  
@@ -2052,6 +2060,33 @@ that needs the body.
   def loo(rows)  #:69  
   def per_doubling(p, d)  #:78  
   def main(_argv=None)  #:84  
+
+# bench/tool_controls.py (223 lines)
+  SEEDS = ...  #:25
+  PERMS = ...  #:26
+  ALPHA = ...  #:27
+  BUDGET_S = ...  #:28
+  def synth(effect: str, n: int = N, k: int = K, seed: int = 0) -> tuple[np.ndarray, np.ndarray]  #:31  
+  def _ridge(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> np.ndarray  #:51  
+  def _loo(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> float  #:55  
+  def _standard(x: np.ndarray) -> np.ndarray  #:62  
+  def fit_ridge(x: np.ndarray, y: np.ndarray) -> float  #:67  
+  def fit_ridge2(x: np.ndarray, y: np.ndarray) -> float  #:71  
+  def fit_tree(x: np.ndarray, y: np.ndarray) -> float  #:78  
+  def fit_rulefit(x: np.ndarray, y: np.ndarray) -> float  #:87  
+  def fit_gam(x: np.ndarray, y: np.ndarray) -> float  #:96  
+  def fit_kridge(x: np.ndarray, y: np.ndarray) -> float  #:105  
+  def fit_knn_level(x: np.ndarray, y: np.ndarray) -> float  #:118  
+  def fit_corr_best(x: np.ndarray, y: np.ndarray) -> float  #:128  
+  TOOLS = ...  #:134
+  HEAVY = ...  #:145
+  EFFECTS = ...  #:146
+  def perm_p(fit, x: np.ndarray, y: np.ndarray, perms: int = PERMS, seed: int = 0) -> float  #:149  
+  def rate(effect: str, tool: str, seeds: int = SEEDS) -> float  #:157  
+  def cost(fit, x: np.ndarray, y: np.ndarray) -> float  #:162  
+  def estimate(tools=tuple(TOOLS), effects=EFFECTS, seeds: int = SEEDS, perms: int = PERMS) -> dict  #:169  
+  def table(effects=EFFECTS, tools=tuple(TOOLS), seeds: int = SEEDS) -> dict  #:178  
+  def main(argv=None) -> None  #:186  
 
 # bench/train_bpe.py (81 lines)
   def train(corpus, vocab_size=8192, sample_bytes=200_000_000, out_prefix="data/tokenizer/ts8k")  #:21  

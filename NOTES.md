@@ -935,3 +935,6 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   `a+s+a*s` 0.0077 (below the 0.0084 seed gap), with t(s) +0.19 (null) and t(a*s) +2.54. So
   `dval/ds = 0.016+0.294*a`; the additive plane's s term was the interaction. bench/gain_curve.py
   maps (a,s,p,G,val); tests/test_gain_curve.py 3 tests.
+
+bench/tool_controls.py:489s of a 900s budget: ridge/gam power 1.00 linear but 0.00 interaction, ridge2 0.88/0.88, kridge 0.00 linear yet 0.62 interaction => power is shape-specific, so a ridge null rules out additive effects only; rulefit 8.47 s/fit = 5,580 s at the minimum 19-perm resolution => excluded on price.
+bench/tel_pairs.py:36 runs / 12 arms / 8 pre-declared aggregates: leave-one-ARM-out additive 0.0806 best vs +28 pairs 0.0914 best => the interaction channel was NOT hiding a telemetry signal; ceiling is n, not model class.

@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (937 lines, 117.4 KB)
+## NOTES.md (940 lines, 118.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5892 lines, 351.9 KB)
+## docs/MEASURED.md (5994 lines, 358.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -311,6 +311,11 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The plane's corner is falsified: at 700 steps the amplitude has an interior optimum near 0.9 and a cliff at 1.  #:5811
   Why the amplitude has a cliff: the row normalisation turns it into a localised learning-rate multiplier `(1+a)  #:5833
   The boundary lever is not one scalar: the amplification explains less than the two knobs  #:5863
+  The ternary boundary is one hump in one scalar, and full amplitude is a cliff  #:5894
+  `grad_c` is a dead knob under the rule that uses it  #:5927
+  The interior optimum survives a bigger rung, and one arm pair settles it  #:5936
+  Power is a property of the effect shape, not of the tool  #:5945
+  The blind spot was not hiding anything  #:5976
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -341,7 +346,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (1214 lines, 102.2 KB)
+## docs/PLAN.md (1219 lines, 102.8 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -435,7 +440,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   IX.6 What math discovery has to produce  #:1146
   IX.7 Status (what of this has landed)  #:1152
   IX.8 The setting the surface proposes, and what it must survive  #:1175
-  IX.9 Where the compute goes while the Kaggle quota is exhausted until Monday  #:1209
+  IX.9 Where the compute goes while the Kaggle quota is exhausted until Monday  #:1214
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
@@ -470,13 +475,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (123 lines, 19.4 KB)
+## docs/MATH.md (125 lines, 20.3 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:52
-  The boundary, stated once  #:75
-  The head of a ranker's recall curve has one parameter  #:92
-  The plateau is wider than any statistic that could replace the constant  #:107
+  Tier 1 -- trivia, and the seeds of better questions  #:54
+  The boundary, stated once  #:77
+  The head of a ranker's recall curve has one parameter  #:94
+  The plateau is wider than any statistic that could replace the constant  #:109
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

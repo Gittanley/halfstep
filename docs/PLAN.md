@@ -1187,22 +1187,27 @@ arms must therefore vary `a` at fixed `s` rather than treating `s` as an indepen
 `logs/knob_sweep_s_confirm.json` (a=0.9, s 0.01/0.02/0.05/0.20) and `logs/knob_sweep_gain.json` (three
 equal-`G` pairs plus one high-`G` control) do.
 
-**The corner is already falsified.** A 700-step a-curve (`logs/knob_sweep_a_curve.json`) falls
-monotonically to `a = 0.9` (5.2591) and then rises **0.204 nats at `a = 1.0`** (5.4633), so the
-amplitude has an interior optimum near 0.9 and a cliff above it. The setting that survives is
-**`a = 0.9` with small `s`**, and PLAN IX.8's confirmation arms were rewritten to 0.9 before any of
-them ran.
+**The corner is falsified, and the surface is one hump in one scalar.** A 700-step a-curve
+(`logs/knob_sweep_a_curve.json`) falls monotonically to `a = 0.9` (5.2591) and then rises **0.204
+nats at `a = 1.0`** (5.4633); the cliff table puts the optimum at `a = 0.95` (5.2495). Read against
+the amplification `G` from `bench/qat_guard.py::boundary_gain`, every 700-step arm from three tables
+lands on one curve with an optimum between `G` 11 and 16 and a cliff above 21, and `rule=grad` is
+0.03 better than adam at the same `G`. The three equal-`G` arms agree to 0.0165 (2x the seed gap),
+so near the optimum one scalar orders the arms; it is not exact (a 0.05 spread at fixed `G` in the
+steep left of the box, interaction `t(a*s) +2.54`).
 
-It cannot be adopted on that number alone, for two measured reasons: a micro lever does not transfer
-at its micro size (`ramp_a` measured -0.0942 at micro against -0.0040 at the small rung, 24x
-smaller), and the surface was fitted under `rule=adam` while the stack ships `rule=grad`. The
-confirmation is two cheap arms, both queued:
+**What the confirmations changed.** Under the shipped rule, `s = 0.05` beats `s = 0.02` by 0.027 and
+`s = 0.01` by 0.041, because both narrower widths push `a = 0.9` past the optimum `G`; so the plane's
+"smaller `s` is better" was an artefact of staying on the low side of the hump. `grad_c` is a dead
+knob under `rule=grad` in 0..0.5 (`t -0.25`, interaction `t -0.99`, 32 arms): the 0.03-0.08 nats the
+cross-rule matrix gave it was the boundary moving with it. The `a` ordering and the cliff are
+identical at 200, 500 and 700 steps on a matched protocol, so there is no horizon drift to anneal.
 
-- **micro under the shipped rule**: `(a 1.0, s 0.01/0.02/0.05/0.15)` x 2 seeds x 700 steps, ~20 min.
-  Tests whether the plane's `s` slope survives a different rule.
-- **small rung, the adoption test**: `(a 1.0, s 0.02)` against `(a 1.0, s 0.05)` under `rule=grad`,
-  1,335 steps x 2 seeds, ~28 min. That rung's gate is 0.10 nats, so the question is whether at least
-  a quarter of the micro effect transfers.
+At the wt2 small rung (1,335 steps, 2 seeds) `a=0.95` measures -0.1219 (se 0.0181) against -0.1051
+(se 0.0008) for `a=0.5`: 0.017 better, inside one se, so the micro ordering does not invert at 180x
+the parameters. **The setting that survives is `(a 0.95, s 0.05)`**, and the adoption test is the
+TinyStories small arm already running: `logs/a_ts_small.json`, `(a 0.5, 0.95)` x 2 seeds x 3,000
+steps, cached adam control 2.2191.
 - **D4** for every formula: its domain of validity, stated. Extrapolation outside that domain is a
   claim, not a result.
 
