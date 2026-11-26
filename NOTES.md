@@ -920,3 +920,6 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   -0.0732) so quote 0.5 -> 1.0 as 0.035-0.065 nats. Bump holds a constant |g| MASS (|g| inside ==
   outside), it moves scale onto near-threshold coords; not a learning-rate change. Next: confirm
   (a 1.0, s 0.02) against (a 1.0, s 0.05) at 700 steps.
+- Pooled 64-arm plane (both 500-step tables): `5.5343 - 0.1013*a + 0.2339*s`, resid sd 0.0116,
+  t -17.8 / +12.4. Same two knobs inside the 156-row matrix across rules read t -0.18 / +0.05: a knob
+  is only identified in a table where it is the only thing varying. Quote the pooled plane.

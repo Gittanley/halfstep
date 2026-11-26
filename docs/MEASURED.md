@@ -5793,3 +5793,17 @@ second column changes (`a` 0.131-0.982, `s` 0.014-0.292, corr(a, s) +0.13).
   switching threshold, and `k / mean(k)` keeps the total scale fixed. That is why `a` cannot be
   replaced by a learning-rate change (the lr 1.2 control measured +0.0020) and why the knob is
   bounded at 1 (`ternary_boundary` raises above it).
+
+### Pooling the two 500-step tables gives the best estimate of the plane, and pooling across rules destroys it
+
+- The 64 arms of the two designed tables (rule adam, 500 steps, micro/wt2, only the boundary
+  varying) fitted together: `loss = 5.5343 - 0.1013*a + 0.2339*s`, residual sd 0.0116,
+  `t(a) -17.8`, `t(s) +12.4`. So the pooled slope on `a` is **-0.101**, between the two per-table
+  values (-0.129 and -0.073), and `s` reproduces at **+0.234** against +0.220 per table. This is the
+  number to quote for the surface.
+- The same two knobs inside the pooled 156-row matrix of every banked run (`bench/knob_fit.py`,
+  `rule` one-hot, everything else imputed) read **`bnd_a` t = -0.18 and `bnd_s` t = +0.05**: 7-sigma
+  effects inside their own table are invisible in the pooled matrix, because almost every row there
+  holds the imputed default and the surviving variation is confounded with `rule`. Pooling is how
+  the inverse problem loses a knob it has already measured, and it is why S2 failed while the
+  designed sweep passed.
