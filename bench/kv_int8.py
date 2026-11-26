@@ -10,13 +10,16 @@ nats paired AND at least -50% KV bytes.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 
 import torch
 
 from bench.paired_power import pair, power
 from bench.score import model_cfg
+from trainer.configs import get
 from trainer.data import Shards
 from trainer.export import load_compressed
+from trainer.loop import load_ckpt
 from trainer.model import TinyLM
 
 ART = "model_ref_codes.npz"
@@ -69,11 +72,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--batches", type=int, default=8)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--ckpt", default=None, help="training checkpoint to test instead of the shipped artifact")
+    ap.add_argument("--n-kv", type=int, default=2, help="KV heads for --ckpt (n_kv=2 is GQA)")
     args = ap.parse_args()
 
-    cfg = model_cfg(ART, argparse.Namespace(layers=0, depth=0, share_attn=False, n_kv=0))
-    model = TinyLM(cfg).to(args.device).eval()
-    load_compressed(ART, model)
+    if args.ckpt:
+        cfg = dataclasses.replace(get("reference").model, n_kv=args.n_kv)
+        model = TinyLM(cfg).to(args.device).eval()
+        load_ckpt(args.ckpt, model)
+        print(f"ckpt {args.ckpt} params {sum(p.numel() for p in model.parameters())}")
+    else:
+        cfg = model_cfg(ART, argparse.Namespace(layers=0, depth=0, share_attn=False, n_kv=0))
+        model = TinyLM(cfg).to(args.device).eval()
+        load_compressed(ART, model)
     src = Shards("data/shards_valid")
     hd, kv = cfg.d // cfg.heads, cfg.n_kv or cfg.heads
 

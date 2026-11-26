@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5381 lines, 323.1 KB)
+## docs/MEASURED.md (5416 lines, 324.9 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -292,6 +292,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V  #:5274
   A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic  #:5322
   K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5356
+  Does K3 stack with GQA (n_kv = 2)?  #:5383
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

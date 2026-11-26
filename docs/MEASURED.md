@@ -5379,3 +5379,38 @@ alone, so the harness has to be shown to move.
 The asymmetry against A9 is the point of running it: the KV cache is not low-rank in V (99% energy
 needs median rank 40 of 64), but it is nearly free at 1 byte per element, so the decorrelation A9
 failed to find was not needed - int8 storage solves the same problem without a basis.
+
+### Does K3 stack with GQA (n_kv = 2)?
+
+Bytes stack multiplicatively because the two levers act on different factors. Per token per layer,
+`2 * kv_heads * (head_dim * bytes + 4)` with head_dim 64:
+
+| config | bytes/token/layer | 512-token cache, 8 layers | vs fp32 n_kv 8 |
+|---|---:|---:|---:|
+| fp32, n_kv 8 (shipped) | 4,160 | 17.04 MB | 1.0x |
+| int8, n_kv 8 | 1,088 | 4.46 MB | 3.8x |
+| fp32, n_kv 2 | 1,040 | 4.26 MB | 4.0x |
+| int8, n_kv 2 | 272 | 1.11 MB | 15.3x |
+| int4, n_kv 2 | 144 | 0.59 MB | 28.9x |
+
+Quality does not stack by argument, so it was re-measured on a checkpoint that already has GQA:
+`kaggle/out/ck.pt` (v24, n_kv 2, 26,493,952 params), same harness, 32 held-out batches of 512 tokens.
+
+| arm | n_kv 8 (shipped artifact) | n_kv 2 (v24 ckpt) |
+|---|---:|---:|
+| k8 | +0.000008 | +0.000014 |
+| v8 | +0.000002 | +0.000216 |
+| kv8 | +0.000033 | +0.000172 |
+| kv4 | +0.002729 | -0.012826 (se 0.002999) |
+| kv3 | +0.018582 | +0.049497 |
+| kv1 control | +0.346113 | +0.009745 (se 0.021955) |
+
+int8 KV is free under GQA as well, so the two levers compose: 15.3x fewer cache bytes for no measurable
+quality. What does NOT transfer is the sensitivity ladder. On the v24 checkpoint 4-bit KV measures
+0.0128 nats BETTER than unquantised, 3-bit costs 2.7x more than on the shipped model, and the 1-bit
+control does not resolve at all - its attention is built at a different scale, so a bit-width
+comparison is only valid within one checkpoint. Read: the int8 result is robust, the 4-bit and 3-bit
+frontier is per-model and must be re-measured on whatever ships.
+
+The coherent-error worry (one KV head serving 4 query heads reuses the same quantisation error) is not
+visible: +0.000172 against +0.000033 is a factor of five on two numbers both 300x below the gate.
