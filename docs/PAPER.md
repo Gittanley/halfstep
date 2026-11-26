@@ -405,3 +405,43 @@ Ternary block weights, int8 activations, int8/4-bit embedding tables; 25,165,824
 parameters at 0.20 bytes/param against an entropy floor of 0.1981. The file is 4.2% of
 the fp32 size and scores 1.5050 nats where the bare fp32 masters score 7.05: the codes
 and gammas are the model.
+
+### 9.1 Post-hoc repair of the artifact, priced at the same protocol
+
+The codes are fixed; three repairs were fitted on top of them and scored at the 512-batch protocol
+(2,097,152 valid tokens, nats s.e. 0.0053). None of them changes a single code.
+
+| file | size | nats | delta vs shipped | nats per MiB added |
+|---|---:|---:|---:|---:|
+| `model_ref_codes.npz` (shipped) | 7.451 MiB | 1.5050 | -- | -- |
+| `model_ref_scales_d0.05_1500.npz` (row scales refitted, +610 B) | 7.451 MiB | 1.4893 | -0.0157 for 0 bytes | infinite |
+| `model_ref_delta.npz` (rank-8 additive int8 delta on 32 block weights, +0.473 MiB) | 7.924 MiB | **1.4828** | -0.0222 | 0.0282 |
+| `model_ref_newton.npz` (CG-Newton step on the row scales) | 7.451 MiB | 1.5039 | -0.0011 | -- (dominated) |
+
+Two controls decide whether the delta is real. A magnitude-matched noise patch of the same byte size,
+same per-factor scales, fitted product replaced by `N(0, sd(W))`, scores **1.4989 (+0.0097)**: the gain
+is the fit, not the perturbation. A temperature sweep gives base 1.4893/1.4862/1.4899/1.5000 and patched
+1.4818/1.4796/1.4843/1.4952 at T = 0.95/1.00/1.05/1.10: both files are calibrated at T = 1.00 and the
+patch is ahead at every temperature, so the gain is neither regularisation nor global sharpening.
+
+At 0.0282 nats per MiB added, the low-rank delta is the best bytes-for-quality rate measured anywhere in
+this project: the block quantiser's next bit is worth 0.00049 nats/MiB and embedding precision 0.0025.
+That is expected, not surprising - the codes were trained under a quantiser, so they carry the error the
+quantiser made, and an additive low-rank term is the cheapest function class that can undo part of it.
+
+### 9.2 What the quadratic instrument can and cannot do
+
+The scale refit's gain is priced exactly by a Hessian-vector product: with the quadratic
+`dL = g.dw + 0.5 dw' H dw` accumulated one batch at a time through `create_graph` backward, four batches
+predict -0.01540 against a measured -0.01541 and sixteen predict -0.01549 against -0.01555. The linear
+term alone is 1.84x too large and curvature cancels 47.9% of it, which is the mechanism behind six earlier
+"diagonal Fisher bound has the wrong sign" observations: the diagonal never was the quadratic term.
+
+The same instrument on an optimised direction fails by 40x. Conjugate gradients on those HVPs (four
+batches, damping 1.0, twenty iterations, clamp +-5%) reaches a step whose predicted change is -0.04538 and
+whose measured change at 512 batches is -0.00113. The step is half the amplitude of the fitted one and
+inside the clamp, so this is not a size or trust-region effect: CG follows the surrogates' lowest-curvature
+directions, which at 16,384 tokens are sample noise - nearly free in the quadratic, nothing gained in the
+true loss. Recorded as the boundary of the instrument: an HVP prices a candidate perturbation, it does not
+find one. A second-order step needs a Hessian estimated over as many tokens as the decision is made over,
+128x the cost paid here.

@@ -4600,3 +4600,65 @@ iterations, clamp +-5%, then scores at the 512-batch protocol.
   against the fitted 1.4893) and is not a ship candidate. `bench/newton_scales.py` stays as the harness
   that measures this, with `tests/test_newton_scales.py` pinning that a CG step lowers the loss on the
   batches it was built from.
+
+## Five structure finders on the 36 banked curves: two can see an effect, three cannot
+
+`bench/pattern_mine.py` runs the five suggested pattern methods on `logs/diag_gym_all.json` (12 arms x 3
+seeds x 700 steps, control = adam mean val 5.40227; target = arm mean minus control). Every method is
+first handed a POSITIVE CONTROL: `--inject S` writes a known arm effect into the curve (fading out by
+step 400) and scales the val with it. A method that cannot see an effect it was handed has a VOID null.
+
+| method | real data | injected effect, S=1 / 2 / 4 | reading |
+|---|---|---|---|
+| 1-NN, raw early curve, LOO | acc 0.167, 2.00x chance, p 0.059 | 0.222 (2.67x, p 0.012) / 0.222 (p 0.010) / 0.278 (3.33x, p 0.002) | passes at every injection, misses the pre-declared 2x+p<0.05 gate on real data: the arms differ LESS than a smooth level shift of the same size |
+| 1-NN, z-normalised curve | acc 0.139, 1.67x, p 0.096 | 0.278 (p 0.002) at S=4 | z-normalising deletes LEVEL, and level is the signal - the wrong representation for this question |
+| matrix profile (stumpy), discord HEIGHT | arm-level rho **-0.944**, p **0.0005** (n=12) | rho 0.30, p 0.35 | height is a ROUGHNESS channel the smooth injection does not create, so the injected null says nothing about it; the real arm-level correlation stands on its own permutation |
+| matrix profile, discord LOCATION | 0 of 12 arms agree within +-25 steps | 1 of 12 | location is noise; do not quote it |
+| UMAP + HDBSCAN | AR 0.098, 3 clusters, 6 noise, every cluster spans arms | AR 0.047 at S=4 | VOID: cannot cluster arms even when handed the effect |
+| PC (causal-learn) | 0 edges into the effect (shuffled target: 2) | 5 edges, 0 into the effect | VOID at n=36 |
+| RuleFit (imodels) vs ridge on the same 8 features | 0.0239 vs 0.0149 = 1.6x WORSE | 0.0220 vs 0.452 = 20x BETTER | the method is valid, but the real relationship is LINEAR, so the rule class loses |
+| Apriori (mlxtend) | 3,185 rules, best lift 4.0 at support 0.167 (6 runs) | - | null: the shuffled-label max lift is also 4.0 (median and p95), so a 36-row table cannot beat its own shuffle |
+
+Two findings worth keeping:
+
+1. **The discord height is a real telemetry channel.** Ridge LOO on the eight curve features is 0.0149;
+   adding `early_max` (max minus median of the matrix profile over the first 200 steps) is **0.0137**, an
+   8% improvement, with the shuffle control at 0.0154 and the discord alone at 0.1353 against 0.1317 for
+   predicting the mean. The SIGN is negative: arms whose early curve has the larger local discord end
+   lower, which is what a rule that takes bigger effective steps early should look like.
+2. **Location is noise, height is signal.** No arm repeats its discord step across seeds (0/12 within
+   +-25 steps), so "where the run diverged" is not an arm property; "how rough the first 200 steps are"
+   is.
+
+Constraint found while building: the three knob dummies make the correlation matrix singular, so
+`causal-learn` needs `indep_test="chisq"` on quantile bins (`fisherz` raises
+`ValueError: Data correlation matrix is singular. Cannot run fisherz test.`). UMAP warns that
+`compatibility_layout` is unset and `n_jobs` is forced to 1 when `random_state` is set.
+
+`tests/test_pattern_mine.py` (6 tests) pins the feature layout, the z-normalisation blindness, the 1-NN
+tie-break, `perm_p`, a PLANTED apriori rule and the win/nowin convention.
+
+### The correction: the curve DOES identify the arm, through one number
+
+The 200-dimension 1-NN above (2.00x, p 0.059) is the wrong instrument. `bench.pattern_mine.py level` runs
+1-NN on a SINGLE feature, the mean loss over a prefix, and sweeps the window:
+
+| window | arm accuracy | lift over chance | permutation p |
+|---:|---:|---:|---:|
+| 25 | 0.111 | 1.33x | 0.214 |
+| 50 | 0.083 | 1.00x | 0.337 |
+| 100 | 0.167 | 2.00x | 0.036 |
+| **200** | **0.389** | **4.67x** | **0.0020** |
+| 400 | 0.306 | 3.67x | - |
+
+Excluding the two easiest arms (`aug_p3`, `clip`) it is still 0.333 over 10 arms. So the arm is readable
+from its early curve at 4.7x chance with p 0.002, and the same data passed to a 200-dimensional 1-NN
+degrades to 2.0x. The level is the channel; dimensionality is the enemy - the same lesson as
+`bench/advisor.py`, where 15 aggregate features (LOO 0.0144) beat 192 raw diagnostic features (0.0246).
+
+Why the level carries that much: between-arm sd of the first-200-step mean is 0.18957 against a
+within-arm (seed) sd of 0.01686, a ratio of **11.24x**; for the final val the ratio is 19.82x, and
+corr(first-200 mean, final val) is **+0.990**. The arm effect itself has sd 0.2292 over the range
+-0.153..+0.700, so the early level is a complete arm-level summary. What no summary contains is the
+remaining within-arm and near-tie information, which is why the ridge LOO floor sits at 0.0137 rather
+than at zero.
