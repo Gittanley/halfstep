@@ -6072,3 +6072,24 @@ NS2 0.508, NS3 0.577, stock NS5 0.710, i.e. even five stock steps are a coarse p
 
 `bench/muon2.py` therefore carries three coefficient sets and compares them at equal WALL CLOCK, the axis Muon
 lost on in v1 (-0.1877 nats at equal steps, 23% slower per step, tie at equal time).
+
+### Muon's overhead is MACs at the exact shape of the model, and no cheap polar exists
+
+`bench/muon_cost.py` prices the chain from the shape alone, with `aa = x x^T` costing `r^2 c`, `aa@aa` `r^3` and
+the final product `r^2 c` per iteration:
+
+| rung | 2-D chain, five iterations | share of a training step's MACs |
+|---|---:|---:|
+| micro | 9.4 G-MAC | 7.2% |
+| small | 47.6 G-MAC | 13.9% |
+| reference | 150.3 G-MAC | **20.6%** |
+
+The reference share matches the +23% step time measured for Muon v1, so the whole overhead is arithmetic and a
+fused or batched implementation can save launches and none of the MACs. Four refit iterations cost 80% of that
+(16.5% of a step) and land a band 2.6x tighter than the five stock ones.
+
+**A sketched polar does not work.** Projecting `g` to a `k x k` sketch (`Q g^T P^T`), running the chain there and
+lifting back (`Q^T u P`) gives a direction with cosine 0.000 to the exact polar factor at k = 32, 64 and 128 on
+real checkpoints (`ck.pt-090000.pt`, weights scaled to `sigma_max = 1`), against 0.60-0.88 for ONE NS iteration
+and 0.91-0.99 for three. The polar factor has full rank and fills the row and column spaces of `g`, so no
+low-dimensional sketch can represent it: the cheap-approximate-polar family is closed.

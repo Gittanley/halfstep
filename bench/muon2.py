@@ -40,6 +40,8 @@ COEFS = {
     "stock": (A, B, C),
     "refit4": (3.1874, -4.4350, 2.1379),
     "refit5": (2.6734, -3.2237, 1.5486),
+    # fitted on s in [3e-3, 1] because 3.9% of the real weight spectrum sits below 0.01 sigma_max
+    "refit5_wide": (3.2096, -4.4112, 2.0839),
 }
 
 
@@ -159,6 +161,8 @@ ARMS = (
     {"name": "muon_refit4", "opt": "muon", "steps": 4, "reuse": 1, "lr": 1.0, "coefs": "refit4", "boundary": None},
     {"name": "muon_refit5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "refit5", "boundary": None},
     {"name": "muon_refit5_half", "opt": "muon", "steps": 5, "reuse": 1, "lr": 0.5, "coefs": "refit5",
+     "boundary": None},
+    {"name": "muon_wide5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "refit5_wide",
      "boundary": None},
 )
 

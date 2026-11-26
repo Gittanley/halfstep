@@ -1516,17 +1516,26 @@ that needs the body.
   def k_star(levels, ks=None)  #:74  
   def main(_argv=None)  #:82  
 
-# bench/muon2.py (213 lines)
+# bench/muon2.py (217 lines)
   COEFS = ...  #:39
-  def newton_schulz(g, steps=5, coefs=None)  #:46  
-  class Muon2(torch.optim.Optimizer)  #:60  
-    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999), steps=5, reuse=1, coefs="stock")  #:63  
-    @torch.no_grad() def step(self)  #:72  
-  def decayed(seed=0, n=512, decay=0.9)  #:99  
-  def orthogonality(steps, mat=None)  #:108  
-  def run(budget_s, seed, rung_name, train, valid, device, arm)  #:118  
-  ARMS = ...  #:156
-  def main()  #:166  
+  def newton_schulz(g, steps=5, coefs=None)  #:48  
+  class Muon2(torch.optim.Optimizer)  #:62  
+    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999), steps=5, reuse=1, coefs="stock")  #:65  
+    @torch.no_grad() def step(self)  #:74  
+  def decayed(seed=0, n=512, decay=0.9)  #:101  
+  def orthogonality(steps, mat=None)  #:110  
+  def run(budget_s, seed, rung_name, train, valid, device, arm)  #:120  
+  ARMS = ...  #:158
+  def main()  #:170  
+
+# bench/muon_cost.py (93 lines)
+  STOCK = ...  #:18
+  def shapes(cfg)  #:21  
+  def macs_per_iter(r, c)  #:27  
+  def model_macs(cfg, steps)  #:32  
+  def train_macs(cfg, batch=8, seq=512)  #:37  
+  def time_chain(cfg, steps, device="cuda", reps=5)  #:42  
+  def main()  #:68  
 
 # bench/near_dup_rate.py (84 lines)
   def scan(path, threshold, stride, cap, m)  #:20  
