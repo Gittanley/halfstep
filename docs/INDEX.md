@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (913 lines, 106.6 KB)
+## NOTES.md (915 lines, 107.0 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:297
   2026-11-21 perf, continued  #:364
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:890
   Rank law (measured 2026-11-26)  #:896
 
-## docs/MEASURED.md (4768 lines, 287.2 KB)
+## docs/MEASURED.md (4809 lines, 290.0 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -274,6 +274,8 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4700
   The decoder metric that was supposed to catch compression damage has no resolution  #:4725
   The level law cross-checks on a second, independent run database  #:4762
+  The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect  #:4770
+  The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence  #:4797
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1

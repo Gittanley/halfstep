@@ -211,7 +211,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (301 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (308 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:28
   def _layer_state(layer)  #:31  
   def _has_ternary(layer)  #:46  
@@ -224,8 +224,8 @@ that needs the body.
   def _size(path)  #:137  
   def _int_table(name, w, bits, arrays, int8_names, scale=None)  #:141  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
   def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False)  #:166  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def read_cfg(path)  #:247  The ModelCfg a save_compressed file was written from, or None for a file that predates it.
-  def load_compressed(path, into)  #:255  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+  def read_cfg(path)  #:254  The ModelCfg a save_compressed file was written from, or None for a file that predates it.
+  def load_compressed(path, into)  #:262  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
@@ -2124,7 +2124,7 @@ that needs the body.
     def encode(self, text, out_type=int)  #:23  
   def test_retrieval_skips_a_distance_that_would_cut_the_fact_off()  #:32  
 
-# tests/test_export.py (284 lines)
+# tests/test_export.py (306 lines)
   def trained(tmp_path, fmt="fp16")  #:19  
   def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:31  
   @pytest.mark.parametrize("fmt", [f for f in FORMATS if f != "fp16"]) def test_every_format_round_trips(tmp_path, fmt)  #:46  
@@ -2141,6 +2141,7 @@ that needs the body.
   def test_exporting_a_loaded_artifact_is_exact(tmp_path)  #:240  
   def test_the_saved_file_carries_the_structure_depth_sharing_leaves_no_shapes_for(tmp_path)  #:262  
   def test_a_file_without_a_config_record_returns_none(tmp_path)  #:279  
+  def test_a_model_wearing_its_qat_wrappers_exports_the_same_compact_file(tmp_path)  #:287  
 
 # tests/test_fit_scales.py (90 lines)
   PROBE = ...  #:10

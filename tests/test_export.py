@@ -282,3 +282,25 @@ def test_a_file_without_a_config_record_returns_none(tmp_path):
     path = str(tmp_path / "bare.npz")
     np.savez_compressed(path, **{"meta_ternary": np.array([], dtype="U8")})
     assert read_cfg(path) is None
+
+
+def test_a_model_wearing_its_qat_wrappers_exports_the_same_compact_file(tmp_path):
+    """The quantisation wrappers hold the same Parameter object but are not `nn.Linear`, so an
+    `isinstance` test against Linear matched nothing and every block weight was stored as fp16:
+    measured 42.3 MiB against 5.55 on the reference model, silent. Detection is duck-typed instead."""
+    from trainer.configs import get
+    from trainer.export import save_compressed
+    from trainer.model import TinyLM
+    from trainer.qat import apply_qat
+
+    cfg = replace(get("micro").model, layers=2, depth=3, share_attn=True, n_kv=2)
+    plain = TinyLM(cfg)
+    wrapped = TinyLM(cfg)
+    wrapped.load_state_dict(plain.state_dict())
+    assert apply_qat(wrapped, "token", boundary=(0.5, 0.05)) > 0
+    a, b = str(tmp_path / "plain.npz"), str(tmp_path / "wrapped.npz")
+    save_compressed(plain, a)
+    save_compressed(wrapped, b)
+    assert os.path.getsize(a) == os.path.getsize(b)
+    with np.load(b) as z:
+        assert "blocks.0.q.weight|gamma" in z.files

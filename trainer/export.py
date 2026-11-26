@@ -186,7 +186,14 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos
     row norm instead of Fisher does NOT work (+0.0120, back to 4-bit quality), so the mask is computed
     from held-out batches and stored in the file rather than being derivable from the weights.
     """
-    tern = {n for n, m in model.named_modules() if isinstance(m, torch.nn.Linear)}
+    # Duck-typed, not isinstance(nn.Linear): a model still wearing its QAT wrappers holds the same
+    # Parameters but the wrapper is not a Linear, and every block would be stored as fp16 (42.3 MiB
+    # against 5.55 for this model). Embeddings are excluded; they take the integer-table branch.
+    tern = {
+        n
+        for n, m in model.named_modules()
+        if not isinstance(m, torch.nn.Embedding) and isinstance(getattr(m, "weight", None), torch.nn.Parameter)
+    }
     arrays, names, int8_names, aliases, bitcos_names = {}, [], [], [], []
     hi_rows = None
     # Depth sharing aliases block weights under several names. Store each storage once and record the

@@ -4766,3 +4766,44 @@ re-derived on `logs/results.jsonl`, a different database with different arms: 16
 1-NN on that single feature gives **accuracy 0.5644 against a class-frequency chance of 0.3900, permutation
 p 0.0020** over 500 label permutations. Lift 1.45x here against 4.67x on the 36-run set; the difference is
 class balance (one setting holds 54% of these runs), not a weaker channel.
+
+## The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect
+
+v24 (kernel `ratormouse/floatops-tinystories-qat`, version 24) was the reference rung with GQA:
+26,493,952 params, 72,000 steps x 8,192 tokens = 589,824,000 tokens (1.52 passes), `qat acts`,
+`opt rule_grad`, `boundary 0.5 0.05`, `--int`, 2xT4 DDP, activation checkpointing. It finished in
+21,092.8 s at 27,963 tok/s, peak VRAM 1,101 MiB, train loss 9.1456 -> 1.8066.
+
+| artifact | bytes | emb | blocks | nats (512 batches) | BPB |
+|---|---:|---|---|---:|---:|
+| shipped `model_ref_codes.npz` | 7.451 MiB | mix30 2.63 MiB | 6.03 MiB | **1.5050 +-0.0053** | 0.5159 |
+| v24, uniform int8 embedding | 8.102 MiB | 4.03 MiB | 5.28 MiB | **1.7731 +-0.0057** | 0.6079 |
+
++0.268 nats with 1.53x the training tokens, i.e. strictly dominated. The levers are not the
+explanation: the earlier Kaggle baseline (v16, no `opt`, no `boundary`, no `n_kv`) reads step 24,000
+loss 2.0551 against the local shipped run's 1.9117 at the same step, and its own artifact was
+dominated as well. Both Kaggle runs sit roughly 0.4 nats behind locally at equal tokens.
+
+Local vs Kaggle loss at equal token counts (local is 4,096 tokens/step, Kaggle is 8,192):
+98M tokens local 1.9117 vs Kaggle 2.1940 | 197M 1.5887 vs 2.1715 | 393M 1.4284 (step 93,400) vs
+1.8743. Single-batch loss is noisy by itself (the local log swings 1.5887 at step 48,000 to 1.8437 at
+60,000), so the scored artifact, not the curve, is the evidence.
+
+Consequence recorded: do not push `kaggle/kernel/cfg_v25.json` (47,000 steps). The next Kaggle
+spend has to be an ATTRIBUTION run - the local recipe exactly, batch 8, no levers, `qat acts`,
+12,000 steps = 98M tokens, about 1.5 h wall and 1.5 quota-h - scored with
+`python -m bench.score <file> --batches 512`. Until that lands near 1.6-1.7 nats, quota buys nothing.
+
+## The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence
+
+`apply_qat(m, "token", boundary=(0.5, 0.05))` followed by `save_compressed` wrote 42.3 MiB for a
+model whose ternary blocks are 5.55 MiB. `trainer/export.py` built its ternary-name set with
+`isinstance(m, torch.nn.Linear)`, but `QATLinear`/`QATActLinear` (`trainer/qat.py:193`, `:261`) are
+`nn.Module` wrappers that hold the same `nn.Parameter`, so no block name matched and every 2-D
+weight fell through to the fp16 branch. The fix is duck-typed detection that excludes embeddings;
+wrapped and unwrapped exports of one checkpoint now both give 8.102 MiB, pinned by
+`tests/test_export.py::test_a_model_wearing_its_qat_wrappers_exports_the_same_compact_file`.
+
+Also checked rather than assumed: `trainer/qat.py:77 ternary_boundary`'s forward is exactly
+`ternary_ste`'s (gamma = mean|w|, t = 0.5), so the boundary moves gradients only and the exporter
+needs no boundary parameter.
