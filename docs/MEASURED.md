@@ -5731,3 +5731,30 @@ VERDICT: FAIL against the 0.008-nat prediction gate (best 0.2123), with the cont
 inverse problem is now posed and instrumented, but the banked rows cannot answer it. A surrogate
 needs a designed sweep (Part IX.4 S1): ~11 rows per knob value on the knobs that matter, one knob at a
 time, not more arms on the rules.
+
+## A designed two-knob sweep prices one knob exactly and finds the other one dead
+
+Motivation: the banked design matrix holds 2 rows per varied knob value where the measured
+seed noise (sd 0.0092) needs 11 for a 0.008-nat gate, so no sweep of the historical rows can
+identify a knob. A designed sweep can: 16 Latin-hypercube points over two knobs, 2 seeds each,
+500 steps, micro rung on WikiText-2, rule=adam, deterministic. Cost 27.2 min for 32 arms.
+
+- **`grad_c` was a dead knob in this design.** `RuleAdamW` reads `c` only when the rule is
+  `grad` or `aug`, so all 32 arms measured `bnd_a` alone; 32 arms x 101 s bought one dimension.
+  `bench/knob_sweep.py::check_live` now refuses that combination, and the 32 rows had `grad_c`
+  cleared to null so the inverse fit is not biased toward "c does nothing".
+- **The live knob is linear.** `loss = 5.5609 - 0.1290 * a` over a in 0.114..0.976, leave-one-
+  point-out MAE **0.0057** (mean-of-others baseline 0.0310), corr -0.981, spread 0.1288 against a
+  within-point seed gap of 0.0084 (15x). PySR finds the same line at 0.0062; the quadratic 0.0063;
+  the GAM 0.1401 (it smooths a straight line into a curve and pays for it); lightgbm 0.0118.
+- **The ordering in `a` does not drift with training time.** Regressing the stored train curves
+  on `a` at fixed steps gives a negative slope at every checkpoint: step 51 -0.238 | 101 -0.205 |
+  201 -0.178 | 301 -0.170 | 401 -0.170 | 500 -0.168, and the best point is a >= 0.90 throughout.
+- The earlier reading that the optimum moves with horizon came from comparing a 200-step arm set
+  collected with `acts=True` (where a=1.0 scored 6.1905, worst of its box) against these 500-step
+  arms. Two protocols, two step counts, so the difference is not attributable yet; a matched
+  200-step table on the same protocol is queued to settle it. Do not quote a horizon shift before
+  that table exists.
+- On the enlarged matrix (195 rows) `bench/knob_fit.py` extrapolates to unseen `a` 6x better
+  (leave-out `a != 0.5` holdout 0.5853 -> 0.0976 baseline, ridge 0.0995, tree 0.0969) and still
+  misses the 0.008-nat gate: the sweep buys one knob, not the inverse problem.

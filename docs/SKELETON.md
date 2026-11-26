@@ -1196,6 +1196,35 @@ that needs the body.
   def run(path: str = "logs/arms.jsonl") -> dict  #:184  
   def main() -> None  #:217  
 
+# bench/knob_law.py (258 lines)
+  GATE_PREDICT = ...  #:24
+  GATE_LOCATE = ...  #:25
+  def load(path: str) -> tuple[np.ndarray, np.ndarray, list[str], list[dict]]  #:28  
+  def _poly(x: np.ndarray) -> np.ndarray  #:47  
+  def fit_quad(x: np.ndarray, y: np.ndarray, lam: float = 1e-6) -> np.ndarray  #:57  
+  def pred_quad(beta: np.ndarray, x: np.ndarray, ref: np.ndarray) -> np.ndarray  #:64  
+  def fit_gam(x: np.ndarray, y: np.ndarray)  #:76  
+  def fit_tree(x: np.ndarray, y: np.ndarray)  #:82  
+  def fit_pysr(x: np.ndarray, y: np.ndarray, seed: int = 0)  #:90  
+  def surfaces(x: np.ndarray, y: np.ndarray, seed: int = 0) -> dict  #:109  
+  def _grid(x: np.ndarray, n: int = 40) -> np.ndarray  #:131  
+  def evaluate(x: np.ndarray, y: np.ndarray, point_ids: np.ndarray, seed: int = 0, with_pysr: bool = True) -> dict  #:137  
+  def synthetic(n_points: int = 16, seeds: int = 2, seed: int = 0, bump: float = 0.15)  #:203  
+  def main()  #:214  
+
+# bench/knob_sweep.py (193 lines)
+  PAIRS = ...  #:29
+  FIXED_A = ...  #:35
+  FIXED_S = ...  #:36
+  def lhs(n: int, k: int, seed: int = 0) -> np.ndarray  #:39  
+  def points(tag: str, n: int, seed: int = 0) -> list[dict]  #:48  
+  def knobs_for(kw: dict, args) -> dict  #:62  
+  DEAD_KNOBS = ...  #:87
+  def check_live(tag: str, rule: str) -> None  #:90  
+  def sweep(args, cache, rung, eval_batches) -> list[dict]  #:100  
+  def append(rows: list[dict], path: str = "logs/arms.jsonl") -> int  #:151  
+  def main()  #:163  
+
 # bench/knob_table.py (262 lines)
   KNOBS = ...  #:18
   DIMS = ...  #:38
@@ -2524,6 +2553,13 @@ that needs the body.
   def test_a_known_knob_effect_is_recovered_from_synthetic_targets()  #:33  
   def test_a_constant_knob_is_untested_not_null()  #:42  
   def test_arms_needed_matches_the_power_formula()  #:54  
+
+# tests/test_knob_law.py (68 lines)
+  def test_latin_hypercube_is_stratified_and_in_range()  #:10  
+  def test_points_stay_inside_the_declared_ranges()  #:20  
+  def test_a_dead_knob_is_refused_before_the_table_is_paid_for()  #:29  
+  def test_the_quadratic_surface_finds_a_known_optimum()  #:41  
+  def test_a_flat_target_does_not_produce_a_located_optimum()  #:58  
 
 # tests/test_knob_table.py (24 lines)
   def test_every_record_carries_every_knob_and_dim()  #:4  
