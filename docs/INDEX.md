@@ -486,13 +486,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (126 lines, 20.8 KB)
+## docs/MATH.md (128 lines, 21.6 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:54
-  The boundary, stated once  #:77
-  The head of a ranker's recall curve has one parameter  #:94
-  The plateau is wider than any statistic that could replace the constant  #:109
+  Tier 1 -- trivia, and the seeds of better questions  #:56
+  The boundary, stated once  #:79
+  The head of a ranker's recall curve has one parameter  #:96
+  The plateau is wider than any statistic that could replace the constant  #:111
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

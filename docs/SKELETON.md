@@ -1516,7 +1516,7 @@ that needs the body.
   def k_star(levels, ks=None)  #:74  
   def main(_argv=None)  #:82  
 
-# bench/muon2.py (217 lines)
+# bench/muon2.py (221 lines)
   COEFS = ...  #:39
   def newton_schulz(g, steps=5, coefs=None)  #:48  
   class Muon2(torch.optim.Optimizer)  #:62  
@@ -1526,7 +1526,7 @@ that needs the body.
   def orthogonality(steps, mat=None)  #:110  
   def run(budget_s, seed, rung_name, train, valid, device, arm)  #:120  
   ARMS = ...  #:158
-  def main()  #:170  
+  def main()  #:174  
 
 # bench/muon_cost.py (93 lines)
   STOCK = ...  #:18
@@ -2816,6 +2816,10 @@ that needs the body.
   def test_mtp_adds_exactly_one_block_and_no_artifact_bytes(tmp_path)  #:10  
   def dataclasses_replace(cfg, **kw)  #:26  
   def test_mtp_block_gets_gradient_and_does_not_leak_across_forwards()  #:32  
+
+# tests/test_muon2.py (30 lines)
+  def test_reuse_recycles_the_direction_and_fresh_recomputes_it()  #:8  
+  def test_wide_coefficients_are_steeper_than_stock_on_the_real_tail()  #:26  
 
 # tests/test_newton_scales.py (32 lines)
   def _setup(seed=0)  #:12  
