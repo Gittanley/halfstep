@@ -5352,3 +5352,30 @@ minimum on that input, and only one perturbation shape (row-RMS Gaussian) was tr
 
 CLOSED. The diagnostic would have needed the large-noise regime to have any discriminative power, and
 there it is already known that a post-hoc ternary move destroys an fp16 checkpoint (PPL 26.8 -> 142,037).
+
+## K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close
+
+`bench/kv_int8.py` snaps K and/or V to a symmetric grid with one scale per (batch, head, position),
+applied over head_dim, right after each block's projection, and reads the paired nats difference
+against the unquantised forward on 8 identical held-out batches of 512 tokens (262,144 tokens).
+Artifact `model_ref_codes.npz`, n_kv 8, head_dim 64, 8 blocks. Bytes per token per layer include one
+4-byte scale per token and cost 4,160 at fp32.
+
+| arm | levels | delta nats | se (batch) | bytes/token/layer | saved | gate |
+|---|---:|---:|---:|---:|---:|---|
+| k8 | 127 | +0.000008 | 0.000025 | 1,088 | -74% | PASS |
+| v8 | 127 | +0.000002 | 0.000016 | 1,088 | -74% | PASS |
+| kv8 | 127 | +0.000033 | 0.000020 | 1,088 | -74% | PASS |
+| kv4 | 7 | +0.002729 | 0.000521 | 576 | -86% | PASS |
+| kv3 | 3 | +0.018582 | 0.001130 | 448 | -89% | FAIL |
+| kv1 (control) | 1 | +0.346113 | 0.006450 | 320 | -92% | - |
+
+int8 KV is free: +0.000033 nats, 61x below the +0.01 gate, for 74% of the cache bytes. Four bits
+costs +0.0027 and still passes; three bits costs +0.0186 and misses. The 1-bit control at +0.346
+nats is there because the first version of this harness printed an exact zero on every 8-bit arm - a
+patched attention path that does nothing and a perfect quantiser are indistinguishable from the delta
+alone, so the harness has to be shown to move.
+
+The asymmetry against A9 is the point of running it: the KV cache is not low-rank in V (99% energy
+needs median rank 40 of 64), but it is nearly free at 1 byte per element, so the decorrelation A9
+failed to find was not needed - int8 storage solves the same problem without a basis.

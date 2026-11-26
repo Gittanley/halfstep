@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (873 lines, 110.0 KB)
+## NOTES.md (874 lines, 110.3 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5354 lines, 321.4 KB)
+## docs/MEASURED.md (5381 lines, 323.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -291,6 +291,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The run loop costs 1.7x more than the step it wraps  #:5256
   A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V  #:5274
   A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic  #:5322
+  K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5356
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -321,7 +322,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (910 lines, 79.8 KB)
+## docs/PLAN.md (910 lines, 80.0 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21

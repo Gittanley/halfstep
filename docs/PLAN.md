@@ -417,7 +417,7 @@ substitute for coverage, and coverage needs either capacity or annotation that d
 |---|---|---|---|---|
 | K1 | **KV ledger** in the serving path: bytes/token and total at n_kv = 8/4/2/1 and b = 16/8/4, from the same code that builds the cache | T0 | 20 min CPU | numbers match the formula and the measured allocator delta |
 | K2 | **Cache speedup curve**: tok/s and ms/step against prompt length 128/256/512, cached and uncached, one process per measurement | T1 | 15 min GPU | reported as a curve; the conclusion is known but the curve is what makes "launch-bound" quotable |
-| K3 | **int8 KV**: per-token absmax on K and V, score nats at 512 context | T2 | 40 min GPU | `<= +0.01` nats paired AND -50% KV bytes |
+| K3 | **int8 KV**: per-token absmax on K and V, score nats at 512 context | T2 | 40 min GPU | `<= +0.01` nats paired AND -50% KV bytes | CLOSED PASS (`bench/kv_int8.py`): kv8 +0.000033 nats at -74% bytes, kv4 +0.002729 at -86% (both pass), kv3 +0.0186 fails; 1-bit control +0.346 |
 | K4 | **4-bit KV** with the same protocol | T3 | 60 min GPU | `<= +0.03` nats; below 4 bits stays class C in Part III until measured |
 | K5 | **KV eviction / sliding window** | T5 | - | worthless at 512 context; only exists past RoPE (T2.5) |
 | K6 | **Fixed-buffer decode loop**, the only real decode lever | T4.1 | part of the fused step | end-to-end decode tok/s, token-identical to eager, faithful step within 1e-5 |

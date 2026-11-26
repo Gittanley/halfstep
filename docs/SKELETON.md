@@ -1168,6 +1168,16 @@ that needs the body.
   def timed(fn, model, idx, steps, repeats=3)  #:40  
   def main(argv=None)  #:53  
 
+# bench/kv_int8.py (104 lines)
+  ART = ...  #:22
+  GATE = ...  #:23
+  def q_absmax(t: torch.Tensor, levels: int = 127) -> torch.Tensor  #:26  
+  class QuantKV(torch.nn.Module)  #:32  
+    def __init__(self, model: TinyLM, k: bool = True, v: bool = True, levels: int = 127)  #:35  
+    def forward(self, idx)  #:40  
+  def kv_bytes(heads: int, hd: int, bytes_per: float) -> int  #:63  
+  def main() -> None  #:68  
+
 # bench/kv_rank.py (89 lines)
   ART = ...  #:24
   def rank_for(sv: torch.Tensor, energy: float) -> torch.Tensor  #:27  
@@ -2436,6 +2446,11 @@ that needs the body.
   def test_cached_generation_reproduces_greedy_text()  #:26  
   def test_static_cache_matches_the_uncached_forward()  #:46  
   def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path()  #:63  
+
+# tests/test_kv_int8.py (42 lines)
+  def test_quantiser_error_respects_the_absmax_bound()  #:14  
+  def test_the_patch_reaches_the_attention_and_coarser_grids_move_it_more()  #:23  
+  def test_kv_bytes_is_monotone_and_counts_the_per_token_scale()  #:39  
 
 # tests/test_kv_rank.py (16 lines)
   def test_full_rank_truncation_is_the_identity()  #:6  
