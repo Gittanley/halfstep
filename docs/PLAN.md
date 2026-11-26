@@ -170,6 +170,14 @@ threshold, one micro arm. Gate: `<= -0.05` nats paired, else the corpus stays.
 
 Everything here is Kaggle quota, because 3.1 h of quota is 3-4 days of local wall clock.
 
+### T3.0 Every Kaggle kernel runs `--batch 4` per rank (global batch 8) -- mandatory
+`--batch` is per process, so the two runs already spent used a global batch of 16 and each scored
+0.27 nats behind the local file at 1.52x the tokens (Kaggle v24 artifact 1.7731 vs shipped 1.5050,
+`docs/MEASURED.md`). The local control reproduces it with no Kaggle involved: the same recipe at
+`--batch 16` reads val 2.3057 at 32.8M tokens where the batch-8 baseline is ~2.06, i.e. +0.25 nats
+and 35% slower. Global 8 on 2xT4 is 94,000 steps x 4,096 tok = 385M tokens, about 3.8 wall-hours, and
+`kaggle/kernel/cfg_v25.json` must be edited to it before it is pushed.
+
 ### T3.1 Combo retrain (T10.2) -- 3.1 h, the only item that changes the artifact
 `{"layers": 4, "depth": 8, "share_attn": true}` = 13,902,848 params (-53.1%), projected 5.81 MiB at
 emb8 (3.72 at emb4). Measured backing: loop4 alone is +0.0191 nats and -11% step time; shared

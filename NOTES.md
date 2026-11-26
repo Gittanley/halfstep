@@ -913,3 +913,5 @@ Next lever is capacity/data volume, not format.
 - Level law cross-checks on logs/results.jsonl (163 runs, 6 settings): 1-NN on the mean of the first 200 steps 0.5644 vs chance 0.3900, perm p 0.0020.
 kaggle v24 (26.5M, 72k steps, 590M tok): scored 1.7731 nats = +0.268 vs shipped, dominated; v16 baseline is also ~0.4 behind locally -> next kaggle spend is an attribution run (local recipe, 12k steps, 1.5 quota-h), not cfg_v25.
 trainer/export.py: tern set was isinstance(nn.Linear) -> a QAT-wrapped model exported every block as fp16 (42.3 vs 5.55 MiB); now duck-typed, test added.
+trainer/train.py:215 -- --batch is per process: gpus 2 + batch 8 = global 16, which is the Kaggle deficit (v24 artifact 1.7731 vs shipped 1.5050) -- Kaggle kernels must pass --batch 4
+trainer/export.py --865ad4a: the ternary set was isinstance(nn.Linear), so a QAT-wrapped model shipped fp16 (42.3 vs 8.102 MiB) -- print a file size in any export script before trusting it

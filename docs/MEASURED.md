@@ -4807,3 +4807,61 @@ wrapped and unwrapped exports of one checkpoint now both give 8.102 MiB, pinned 
 Also checked rather than assumed: `trainer/qat.py:77 ternary_boundary`'s forward is exactly
 `ternary_ste`'s (gamma = mean|w|, t = 0.5), so the boundary moves gradients only and the exporter
 needs no boundary parameter.
+## The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why
+
+Two runs on the same shards and the same reference config disagree by much more than any lever is
+worth. The Kaggle artifact (`kaggle/out/ck.pt`, 26,493,952 params with `n_kv 2`, 589,824,000 tokens =
+1.52 passes) exports to 8.102 MiB and scores **1.7731 nats +- 0.0057, ppl 5.889, 0.6079 BPB** against
+the shipped 1.5050. Every explanation that can be read off the code was checked and dismissed:
+
+- Not stale code. `python -m kaggle datasets download ratormouse/floatops-code` and a file-by-file
+  comparison against the working tree leaves only `trainer/export.py` and `trainer/steopt.py`, and the
+  `steopt.py` difference is formatting plus a resume guard. The kernel log's "opt rule_grad" also
+  proves the upload carried `trainer/steopt.py`.
+- Not the recipe. The older v16 run (`qat none`, loop4, no rule, no boundary) is equally behind: at
+  16.4M / 32.8M / 49.2M tokens it reads 2.5508 / 2.2841 / 2.1869 while the local batch-8 run reads
+  2.1652 at 20.5M and 1.9884 at 41M.
+- Not LR-phase. The deficit is already there at 16M tokens and stays flat: per UPDATE it is a stable
+  +0.18 (local 25,000 steps 1.8332 vs Kaggle 24,000 steps 2.0164; local 50,000 1.6958 vs Kaggle
+  48,000 1.8728).
+- Not an LR scaling bug. `trainer/train.py:215`: `--batch` is per process, so `gpus 2 --batch 8` is a
+  global batch of 16. Nothing scales LR by world size, and `trainer/sources.py:67 class WorldSource`
+  draws `batch_size * world` on rank 0, broadcasts and splits, so the two ranks see unique data. The
+  only variable that differs from the shipped run is the global batch.
+
+Equal-token validation (32 held-out batches of 8x512, QAT applied; the fp32 masters read 6.5-6.9
+without it, as always):
+
+| tokens | local, batch 8, no levers | Kaggle v24, global 16, levers | Kaggle v16, global 16, no QAT |
+|---:|---:|---:|---:|
+| 16.4M | (~2.25 interpolated) | | 2.5508 |
+| 20.5M | 2.1652 | | |
+| 32.8M | | | 2.2841 |
+| 41M | 1.9884 | | |
+| 49.2M | | | 2.1869 |
+| 82M | 1.8678 | | |
+| 98M / 102M | 1.8332 (102M) | 2.1353 (98M) | |
+| 123M | 1.8031 | | |
+| 184M | 1.7200 | | |
+| 197M / 205M | 1.6958 (205M) | 2.0164 (197M) | |
+| 368M | 1.4914 | | |
+| 393M | | 1.8728 | |
+
+The local control that closes it: the Kaggle recipe itself (`--int --qat acts --opt rule_grad
+--boundary 0.5 0.05`) at `--batch 16` on this card, 3,000 steps = 49.2M tokens, `_tmp/b16.log`:
+
+| step | tokens | val |
+|---:|---:|---:|
+| 1,000 | 16.4M | 2.7656 |
+| 2,000 | 32.8M | 2.3057 |
+
+At 32.8M tokens the batch-8 no-lever baseline is ~2.06 by interpolation, so batch 16 costs about
+**+0.25 nats even while carrying the -0.11 lever stack**. The deficit reproduces on the local card.
+Batch 16 is also 35% slower here (6,224 vs 9,538 tok/s) and needs 1,600 MiB against 2,078 because the
+run used `--act-ckpt`.
+
+Consequence, stated as a rule for the next Kaggle kernel: pass **`--batch 4`** per rank so the global
+batch stays 8, the batch that was measured optimal at a fixed token budget. On 2xT4 that is 94,000
+steps x 4,096 tokens = 385M tokens at 27,963 tok/s, about 3.8 wall-hours. Pushing
+`kaggle/kernel/cfg_v25.json` as configured (global 16) would be dominated by the shipped file; it must
+be edited to global batch 8 before it is spent.
