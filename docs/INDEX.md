@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (866 lines, 108.5 KB)
+## NOTES.md (867 lines, 108.8 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5058 lines, 303.8 KB)
+## docs/MEASURED.md (5101 lines, 306.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -280,8 +280,9 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4869
   Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4897
   The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4934
-  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:4987
-  The run loop costs 1.7x more than the step it wraps  #:5041
+  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:4987
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5030
+  The run loop costs 1.7x more than the step it wraps  #:5084
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -312,7 +313,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (909 lines, 78.7 KB)
+## docs/PLAN.md (910 lines, 79.3 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -424,13 +425,13 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (118 lines, 17.2 KB)
+## docs/MATH.md (119 lines, 17.7 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
-  Tier 1 -- trivia, and the seeds of better questions  #:47
-  The boundary, stated once  #:70
-  The head of a ranker's recall curve has one parameter  #:87
-  The plateau is wider than any statistic that could replace the constant  #:102
+  Tier 1 -- trivia, and the seeds of better questions  #:48
+  The boundary, stated once  #:71
+  The head of a ranker's recall curve has one parameter  #:88
+  The plateau is wider than any statistic that could replace the constant  #:103
 
 ## docs/superpowers/plans/2026-11-19-bitnet-integer-training.md (163 lines, 10.8 KB)
   (history; outline omitted - grep the file if you need it)

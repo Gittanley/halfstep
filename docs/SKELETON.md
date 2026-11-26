@@ -1879,6 +1879,16 @@ that needs the body.
   TINYSTORIES_HINTS = ...  #:109
   def find_tinystories(root=".")  #:116  
 
+# bench/tokens_law.py (112 lines)
+  SERIES = ...  #:23
+  ANNEALED = ...  #:35
+  def _design(d, b)  #:38  
+  def fit(rows)  #:42  
+  def predict(p, d)  #:64  
+  def loo(rows)  #:69  
+  def per_doubling(p, d)  #:78  
+  def main(_argv=None)  #:84  
+
 # bench/train_bpe.py (81 lines)
   def train(corpus, vocab_size=8192, sample_bytes=200_000_000, out_prefix="data/tokenizer/ts8k")  #:21  
   def measure(sp, corpus, offset_bytes, length_bytes)  #:42  
@@ -2689,6 +2699,12 @@ that needs the body.
   def test_count_corpus_walks_directories()  #:71  
   def test_screen_refuses_to_expand_silently()  #:78  
   def test_absent_tinystories_is_reported_as_absent()  #:83  
+
+# tests/test_tokens_law.py (37 lines)
+  def test_a_planted_saturating_curve_is_recovered()  #:8  
+  def test_the_doubling_value_is_negative_and_shrinks_with_tokens()  #:16  
+  def test_leave_one_out_flags_a_point_that_leaves_the_law()  #:23  
+  def test_three_points_do_not_identify_the_law()  #:33  
 
 # tests/test_train_flags.py (76 lines)
   def _parse(argv)  #:14  

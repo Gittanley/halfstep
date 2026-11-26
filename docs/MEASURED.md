@@ -4984,6 +4984,49 @@ activation term, so this is a short extrapolation from a line whose worst leave-
 It is still an extrapolation: the honest claim is batch 4 fits, batch 8 does not, and the separation
 between them is 1,700 MiB, far outside the residual.
 
+## More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever
+
+`bench/tokens_law.py` fits `nats(D) = c + a * D^-b` (D in millions of tokens) by scanning `b` with a
+linear least-squares solve for `(a, c)` at each value. Fitted to the local reference-rung series (batch 8,
+no levers, mid-run validation on one run's checkpoints, 20.5M to 205M tokens):
+
+```
+nats = 0.6134 + 2.4417 * D^-0.1514
+```
+
+In-sample max residual 0.0166 nats. Leave-one-out: 20.5M -0.0469, 41M +0.0273, 82M -0.0023, 102M -0.0102,
+123M -0.0143, 184M +0.0032, 205M +0.0176 - so the law predicts a held-out point to **0.018 nats above
+82M tokens** and to 0.047 at the smallest point.
+
+What that prices, and this is the useful part:
+
+| tokens | value of one more doubling |
+|---:|---:|
+| 100M | -0.128 |
+| 200M | -0.115 |
+| 400M | -0.103 |
+| 1B | -0.090 |
+| 3B | -0.076 |
+
+The curve flattens slowly: an exponent of 0.151 in token count means tripling the compute still buys more
+than 0.075 nats, which is why the artefact's number moves so little per GPU-hour and why an epoch is a weak
+lever relative to a better recipe.
+
+**The LR anneal is not on this curve, and it is larger than the lever stack.** The same run's
+end-of-schedule point (368M tokens, 1.4914) sits 0.120 nats below what the mid-run law predicts (1.6116).
+The whole measured lever stack (`rule_grad` + tight ternary boundary) is worth 0.11 nats on TinyStories and
+0.15 on wt2, so the last third of the learning-rate schedule is worth about as much as every other recipe
+change combined. Anything that reports mid-run validation as a run's quality is overstating it by ~0.12.
+
+**Three points do not identify this law.** Run over the Kaggle v24 series (98M, 197M, 393M) the same fit
+lands on `b = 0.001` with `c = -186.96, a = 189.97` - the asymptote and the scale cancel, and leave-one-out
+error is 0.17 nats. Removing one of three points moves the fitted asymptote by more than its own value.
+Rule: a saturation law needs at least five points spanning at least 4x in token count.
+
+**A prediction, not a measurement:** at the shipped run's 385M tokens the law says a second epoch
+(doubling to 770M) is worth about 0.10 nats, not the ~0.01 the earlier epoch-2 estimate assumed. That is a
+12-hour local test or a 2-hour Kaggle run, and it is the cheapest remaining change that alters the artefact.
+
 ## A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost
 
 `bench/speed_law.py` fits step time against the work that can be counted, measuring plain arms from 5.3M
