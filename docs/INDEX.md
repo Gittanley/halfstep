@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (940 lines, 118.0 KB)
+## NOTES.md (944 lines, 119.1 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -85,7 +85,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   2026-11-26 -- int+fused-rule stall: the int8 HEAD cache, not the kernel  #:880
   2026-11-26 -- batch-16 penalty re-measured after the head-cache fix: +0.083 nats, not +0.25  #:893
 
-## docs/MEASURED.md (5994 lines, 358.9 KB)
+## docs/MEASURED.md (6017 lines, 360.4 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -316,6 +316,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   The interior optimum survives a bigger rung, and one arm pair settles it  #:5936
   Power is a property of the effect shape, not of the tool  #:5945
   The blind spot was not hiding anything  #:5976
+  Cutting corners on the ternary hot path: two are free, and the square root is not one of them  #:5996
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -346,7 +347,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (1219 lines, 102.8 KB)
+## docs/PLAN.md (1320 lines, 109.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21
@@ -441,6 +442,11 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   IX.7 Status (what of this has landed)  #:1152
   IX.8 The setting the surface proposes, and what it must survive  #:1175
   IX.9 Where the compute goes while the Kaggle quota is exhausted until Monday  #:1214
+  Part X -- MegaAlgo: one recipe from the measured levers, and the corner audit (m18512)  #:1231
+  X.1 The recipe, in the order the levers were measured  #:1242
+  X.2 What "improve everything" can and cannot mean  #:1268
+  X.3 The corner audit: which algebraic simplifications are free  #:1282
+  X.4 The formula program: what is left, and what shape of answer is possible  #:1303
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1

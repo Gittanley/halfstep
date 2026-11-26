@@ -234,6 +234,21 @@ that needs the body.
   def read_cfg(path)  #:254  The ModelCfg a save_compressed file was written from, or None for a file that predates it.
   def load_compressed(path, into)  #:262  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
+# trainer/gctrl.py (91 lines) -- Hold the ternary boundary's gradient amplification `G` fixed while the bump mass drifts.
+  A_MAX = ...  #:21
+  G_TARGET = ...  #:22
+  G_MAX = ...  #:23
+  S_DEFAULT = ...  #:24
+  T = ...  #:25
+  def g_of(a, p)  #:28  Mean row multiplier for amplitude `a` and bump mass `p`.
+  def solve_a(p, target=G_TARGET)  #:33  Inverse of `g_of` in `a`; None when no non-negative `a` reaches `target`.
+  def bump_mass(w, s=S_DEFAULT, t=T)  #:41  Fraction of a weight matrix inside the bump, with the same per-row gamma the surrogate uses.
+  def live_mass(model, s=S_DEFAULT, t=T, limit=8)  #:48  Mean bump mass over the first `limit` wrapped weights: one estimate, not a full sweep.
+  class GCtrl  #:63  Set every wrapped layer's boundary amplitude so the row-mean multiplier stays inside the band.
+    def __init__(self, s=S_DEFAULT, target=G_TARGET, g_max=G_MAX, a_max=A_MAX, every=25)  #:66  
+    def amplitude(self, p)  #:73  Largest amplitude whose amplification is <= max(target, measured band) and <= a_max.
+    def update(self, model)  #:83  Rewrite the boundary tuples in place. Returns (a, p, G) for the caller to log.
+
 # trainer/gpulock.py (43 lines) -- One GPU job per machine.
   LOCK = ...  #:13
   _HELD = ...  #:14
@@ -437,34 +452,34 @@ that needs the body.
   def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:151  
   def unpack_lut_word(byte_value: int) -> np.ndarray  #:156  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
-# trainer/qat.py (318 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
+# trainer/qat.py (319 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:23  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
   def ternary_ste(w, t=0.5)  #:56  gamma * round(w / gamma) on the forward pass, identity on the backward pass.
   def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5)  #:77  Ternary forward, boundary-aware straight-through gradient.
-  def ternary_ef(w, err)  #:109  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
-  def absmax_ste(w, bits=4)  #:128  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
-  class QATEmbedding(nn.Module)  #:142  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
-    def __init__(self, emb, levels=3, bits=None)  #:149  
-    def quantised(self)  #:160  
-    def forward(self, idx)  #:165  
-  class FactorEmbedding(nn.Module)  #:170  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
-    def __init__(self, emb, rank)  #:178  
-    def quantised(self)  #:186  
-    def forward(self, idx)  #:189  
-  class QATLinear(nn.Module)  #:193  nn.Linear whose weight is ternarised each forward pass.
-    def __init__(self, lin, levels=3, ef=False, boundary=None, thresh=0.5)  #:200  
-    def quantised(self)  #:219  The weights this layer uses. With `ef` the residual carries between steps.
-    def forward(self, x)  #:235  
-  class ActQuant  #:239  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
-    def __init__(self, granularity="token")  #:247  
-    def __call__(self, x)  #:252  
-  class QATActLinear(QATLinear)  #:261  Ternary weight, int8 activation, both straight-through.
-    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None, thresh=0.5)  #:264  
-    def forward(self, x)  #:268  
-  def factorise_embedding(model, rank)  #:272  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
-  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None, boundary=None, thresh=0.5)  #:282  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
-  def code_snapshot(model)  #:303  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
-  def code_change_rate(before, after)  #:310  Fraction of ternary entries whose code differs between two snapshots.
+  def ternary_ef(w, err)  #:110  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
+  def absmax_ste(w, bits=4)  #:129  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
+  class QATEmbedding(nn.Module)  #:143  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
+    def __init__(self, emb, levels=3, bits=None)  #:150  
+    def quantised(self)  #:161  
+    def forward(self, idx)  #:166  
+  class FactorEmbedding(nn.Module)  #:171  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
+    def __init__(self, emb, rank)  #:179  
+    def quantised(self)  #:187  
+    def forward(self, idx)  #:190  
+  class QATLinear(nn.Module)  #:194  nn.Linear whose weight is ternarised each forward pass.
+    def __init__(self, lin, levels=3, ef=False, boundary=None, thresh=0.5)  #:201  
+    def quantised(self)  #:220  The weights this layer uses. With `ef` the residual carries between steps.
+    def forward(self, x)  #:236  
+  class ActQuant  #:240  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
+    def __init__(self, granularity="token")  #:248  
+    def __call__(self, x)  #:253  
+  class QATActLinear(QATLinear)  #:262  Ternary weight, int8 activation, both straight-through.
+    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None, thresh=0.5)  #:265  
+    def forward(self, x)  #:269  
+  def factorise_embedding(model, rank)  #:273  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
+  def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None, boundary=None, thresh=0.5)  #:283  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
+  def code_snapshot(model)  #:304  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
+  def code_change_rate(before, after)  #:311  Fraction of ternary entries whose code differs between two snapshots.
 
 # trainer/quant.py (59 lines) -- trainer/quant.py -- int8 activations + guards that stop silent overflow.
   ACT_MAX = ...  #:4
@@ -968,6 +983,21 @@ that needs the body.
   def human_sample(path, count, limit_words=150)  #:264  
   def text_metrics(model, sp, texts, human, device, label)  #:277  
   def main(argv=None)  #:289  
+
+# bench/exact_simplify.py (132 lines)
+  DUMP = ...  #:16
+  ROWS = ...  #:20
+  def load()  #:23  
+  def bump(w, s=S, t=T)  #:30  
+  def rel(a, b)  #:36  
+  def ulp64(a, b)  #:40  
+  def case_normaliser(w)  #:45  
+  def case_bias(g, m, v, step=100)  #:54  
+  def case_gamma_reuse(w)  #:68  
+  def case_drop_q(g, m, v, step=100)  #:76  
+  def case_linear_sqrt(g, m, v, step=100)  #:89  
+  def case_tri(w, s=S, t=T)  #:99  
+  def main()  #:112  
 
 # bench/exp_search.py (162 lines)
   SHIPPED = ...  #:28
@@ -1742,15 +1772,16 @@ that needs the body.
   def peak(c=C, b=B, a=1.0)  #:45  
   def main()  #:53  
 
-# bench/rule_screen.py (363 lines)
-  RUNGS = ...  #:33
-  RULES = ...  #:34
-  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, split=False, )  #:37  
-  def steps_to(curve, target)  #:132  
-  def _rung(args)  #:139  
-  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)  #:144  
-  def _summary(res, args)  #:193  
-  def main()  #:216  
+# bench/rule_screen.py (389 lines)
+  RUNGS = ...  #:34
+  RULES = ...  #:35
+  def run( rung, seed, steps, rule, train_dir, eval_batches, device, lr_scale=1.0, grad_c=None, thresh=0.5, qat_on=True, grad_b=None, boundary=None, diag_every=None, acts=False, band=0.25, sketch_k=0, split=False, g_target=None, g_s=0.05, )  #:38  
+  def steps_to(curve, target)  #:143  
+  def _rung(args)  #:150  
+  def _gctrl_arms(args)  #:155  
+  def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_target=None)  #:163  
+  def _summary(res, args)  #:214  
+  def main()  #:237  
 
 # bench/run_codec.py (50 lines)
   def main()  #:16  
@@ -2376,6 +2407,11 @@ that needs the body.
     def encode(self, text, out_type=int)  #:23  
   def test_retrieval_skips_a_distance_that_would_cut_the_fact_off()  #:32  
 
+# tests/test_exact_simplify.py (42 lines)
+  def _blocks(n=4096, rows=64, seed=0)  #:15  
+  def test_the_identities_are_exact_on_synthetic_data()  #:24  
+  def test_the_priced_cases_report_a_fraction_not_a_verdict()  #:34  
+
 # tests/test_export.py (306 lines)
   def trained(tmp_path, fmt="fp16")  #:19  
   def test_fp16_round_trip_reproduces_the_masters_within_fp16_rounding(tmp_path)  #:31  
@@ -2406,6 +2442,12 @@ that needs the body.
   def test_bump_fraction_grows_with_the_width_and_stays_in_range()  #:8  
   def test_gain_grows_with_the_amplitude_and_falls_with_the_width()  #:15  
   def test_the_measured_reduction_is_not_one_variable()  #:22  
+
+# tests/test_gctrl.py (49 lines)
+  def test_solve_a_inverts_the_amplification()  #:11  
+  def test_the_caps_bind_where_no_amplitude_reaches_the_target()  #:18  
+  def test_update_moves_the_amplitude_and_not_the_forward_value()  #:29  
+  def test_bump_mass_is_the_fraction_inside_the_bump()  #:45  
 
 # tests/test_gemm_dp4a.py (47 lines)
   ROOT = ...  #:9

@@ -88,9 +88,10 @@ def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5):
                          "negative and the row normalisation flips its sign" % (a,))
     gamma = w.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
     rr = w.detach() / gamma
-    codes = torch.where(rr.abs() < t, torch.zeros_like(rr), torch.sign(rr))
+    # the bump radius IS |rr| (one division, not two: bench/exact_simplify.py E3 measures it exact)
+    r = rr.abs()
+    codes = torch.where(r < t, torch.zeros_like(rr), torch.sign(rr))
     qd = codes * gamma
-    r = w.detach().abs() / gamma
     u = ((r - t) / s).abs()
     if shape == "tri":
         # exp-free: same bump, one subtract and one clamp. Costs 2.5x less than the Gaussian here.

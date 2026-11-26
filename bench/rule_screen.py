@@ -25,6 +25,7 @@ from trainer.diag import pred_stats as diag_pred
 from trainer.diag import resid_stats as diag_resid
 from trainer.diag import sample as diag_sample
 from trainer.eval import eval_loss, heldout_batches
+from trainer.gctrl import GCtrl
 from trainer.loop import TrainCfg, lr_at, train_step
 from trainer.model import TinyLM
 from trainer.qat import apply_qat
@@ -53,6 +54,8 @@ def run(
     band=0.25,
     sketch_k=0,
     split=False,
+    g_target=None,
+    g_s=0.05,
 ):
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -60,6 +63,9 @@ def run(
     # ternary weights, int8 acts: the rule acts on STE gradients. `boundary` swaps only the backward curve
     if qat_on:
         apply_qat(model, acts="token", boundary=boundary, thresh=thresh)
+    # a boundary controller: hold the row-mean gradient amplification G fixed while the bump mass drifts
+    ctrl = GCtrl(s=g_s, target=g_target) if g_target else None
+    ghist = []
     cfg = rung.train
     cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps, "lr": cfg.lr * lr_scale})
     opt = RuleAdamW(
@@ -80,6 +86,9 @@ def run(
             g["lr"] = lr_at(step, cfg)
         x, y = shards.batch(cfg.batch_size, cfg.seq_len, gen)
         out = train_step(model, opt, (torch.from_numpy(x), torch.from_numpy(y)), cfg)
+        if ctrl is not None and step % ctrl.every == 0:
+            ga, gp, gg = ctrl.update(model)
+            ghist.append((step, ga, gp, gg))
         curve.append(out["loss"])
         if diag_every and step % diag_every == 0:
             # per-token loss on diag steps only: one extra forward, amortised over diag_every steps
@@ -124,6 +133,8 @@ def run(
         half = len(eval_batches) // 2
         out["val_a"] = eval_loss(model, eval_batches[:half], device)
         out["val_b"] = eval_loss(model, eval_batches[half:], device)
+    if ctrl is not None:
+        out["g_hist"] = ghist
     if diag_every:
         out["diag"] = diag
     return out
@@ -141,7 +152,15 @@ def _rung(args):
     return r if args.vocab is None else configs.with_vocab(r, args.vocab)
 
 
-def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
+def _gctrl_arms(args):
+    """The controller's own arm: starts at the default boundary and moves `a` from there."""
+    if not args.g_ctrl:
+        return []
+    return [(f"{r}_gctrl{args.g_ctrl:g}", (0.5, args.g_ctrl_s, "gauss"), r, None, args.thresh[0])
+            for r in args.rules]
+
+
+def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_target=None):
     """Train every seed of one arm, or reuse it. Reuse is exact only because main() enables determinism."""
     rows, reused = [], 0
     for s in range(args.seeds):
@@ -183,6 +202,8 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache):
             diag_every=args.diag_every,
             sketch_k=args.sketch,
             acts=args.acts,
+            g_target=g_target,
+            g_s=args.g_ctrl_s,
         )
         if args.cache:
             control_cache.put(cache, sig, row, args.cache)
@@ -233,6 +254,9 @@ def main():
         help="coefficient of g per arm; one arm per value (T14.3 used 0.1119)",
     )
     ap.add_argument("--grad-b", type=float, default=None, help="scale of g inside the sqrt of the grad rule")
+    ap.add_argument("--g-ctrl", type=float, default=0.0,
+                    help="boundary controller: hold the row-mean amplification G at this value (0 = off)")
+    ap.add_argument("--g-ctrl-s", type=float, default=0.05, help="bump width the controller monitors")
     ap.add_argument(
         "--boundary",
         nargs="+",
@@ -334,10 +358,12 @@ def main():
         for r in args.rules
         for c in args.grad_c
     ]
+    arms += _gctrl_arms(args)
     cache = control_cache.load(args.cache) if args.cache and not args.fresh else {}
     reused = 0
     for label, boundary, rule, grad_c, thresh in arms:
-        rows, r = _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache)
+        g_target = args.g_ctrl if "_gctrl" in label else None
+        rows, r = _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_target)
         res[label] = rows
         reused += r
         vals = [row["val"] for row in rows]

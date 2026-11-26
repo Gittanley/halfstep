@@ -1217,3 +1217,104 @@ CPU only, and it is the right phase for it: T23.1 design matrix from every exist
 S2/S3, T23.3 the positive-control suite for all thirteen packages (this alone decides which tools
 were wrongly retired). GPU later, one arm at a time and only on request: the S5 confirming runs,
 MTP at the reference rung (32 min), asymmetric K8/V4 (20 min).
+
+**T23.3 DONE** (`bench/tool_controls.py`, `logs/tool_controls.json`, 489 s of a 900 s budget it
+computes and refuses to exceed). Power per effect shape, 8 seeds, 19 permutations: ridge 0.00 on an
+interaction while 1.00 on a linear effect, ridge+products 0.88/0.88, kernel ridge 0.62 interaction
+and 0.00 linear. So the tools are not ranked by quality but by shape, and every earlier ridge null
+is evidence against ADDITIVE relations only. `bench/tel_pairs.py` then re-asked the telemetry
+question with 28 products over eight pre-declared aggregates: leave-one-ARM-out additive 0.0806 best
+against 0.0914 for the best pairwise model, so that blind spot was hiding no channel and the ceiling
+there is the number of arms. RuleFit is excluded on price (8.47 s per fit = 93 min at the resolution
+that can resolve p <= 0.05), not on quality.
+
+## Part X -- MegaAlgo: one recipe from the measured levers, and the corner audit (m18512)
+
+The user's request (m18512) has two halves: (a) derive as many closed forms as the training process
+admits, then (b) build one "MegaAlgo" that improves **every** axis -- speed, nats, training VRAM,
+artifact bytes -- on the current stack, and (c) treat the stack itself as the object to examine, so that
+corners which cost nothing get cut ("we can remove somewhere on square root without losing anything").
+
+Nothing in Part X is new behaviour. Every lever in X.1 is already measured and every number has its
+protocol in `docs/MEASURED.md`; the part is a composition order, an inventory of what is NOT yet in the
+recipe, and the audit in X.3 that decided which algebraic corners are free.
+
+### X.1 The recipe, in the order the levers were measured
+
+| axis | lever | measured gain / cost | state |
+|---|---|---|---|
+| nats | update rule `aug` (`u = (mh + c*g)/(sqrt(vh) + 1e-8)`, c=0.1119) | -0.0851 micro/wt2, -0.0896 wt2 small, -0.1035 wt2 reference | ships |
+| speed | fused rule kernel `trainer/csrc/rule_step.cu` | step 280.8 -> 204.3 ms (1.37x), launches 5,488 -> 1,095 | ships |
+| nats | GQA `n_kv=2` | -0.0114 TinyStories small, -12.5% params, 0-1.5% step | ships |
+| params | depth sharing `layers=4, depth=8` (loop4) | -42.5% params, -11% step, +0.0191 nats at reference | candidate |
+| nats | boundary `(a, s)` direction change | -0.0861 TinyStories small at a=0.5; a=0.95 DIVERGES there | a=0.5 only |
+| speed | int8 path (`--int`) | 2x tokens/s, head cache keyed on the fused-kernel epoch | ships |
+| VRAM | activation checkpointing | 2,078 -> 952 MiB (-54%), 429 -> 565 ms | optional |
+| bytes | ternary codes + fitted scales | 7.451 MiB free; -0.0091 nats (rank-2 delta) or -0.0205 (scales) | user decision |
+| bytes | int8 embedding + int8 positional table | 12.68 -> 8.86 MiB for 0.0001 nats at reference | ships |
+| nats | batch 8, never 16 | +0.083 nats at equal tokens for global 16 | rule T3.0 |
+| nats | determinism off | -0.0115 level shift, no quality claim | cache key only |
+
+Composition order that keeps the walls equal: rule + fused kernel first (both walls drop together),
+then `--int` (drops the GPU wall, CPU wall unchanged), then checkpointing only if VRAM is the binding
+constraint. Depth sharing is the one lever that changes the artifact, so it is a ship decision, not a
+speed decision.
+
+Still missing from the recipe, in cost order: `torch.compile` on the float path only (1.155x, rejected on
+the int path at 1.53x slower); a hand-written decode loop with fixed buffers (the only decode speed path
+that measured stable); a fused transformer step with attention backward (~1,500 lines, 1.23-1.61x
+headroom, the only remaining large speed lever).
+
+### X.2 What "improve everything" can and cannot mean
+
+The four axes are not independent, and the measurements say which pairs trade:
+
+- VRAM <-> speed is the only true trade measured (checkpointing: -54% VRAM for +32% step).
+- bytes <-> nats is nearly free down to 8-bit tables and then stops (4-bit embedding +0.0120 nats,
+  3-bit +0.0759, 2-bit +2.9009).
+- params <-> nats is favourable for depth sharing at reference scale and unfavourable for width.
+- speed <-> nats has one free win (the rule), one free win (the fused kernel), and then nothing: the
+  step is at 90% of what cuBLAS fp32 reaches on this card, and both walls are equal.
+
+So MegaAlgo improves every axis except in the two places where the measurements say an axis must be
+paid for, and the recipe states the price rather than hiding it.
+
+### X.3 The corner audit: which algebraic simplifications are free
+
+`bench/exact_simplify.py` evaluates each candidate pair on the 921,600 real coordinates of
+`data/ste_dump.npz` and grades it EXACT (<= 2 float64 ulp), FREE (an exact identity, reordered under
+float32), or PRICED (a measured error). Run: `python -m bench.exact_simplify`.
+
+| case | result |
+|---|---|
+| E1 normaliser from `mean(g)` instead of `mean(k)` | EXACT (1.0 ulp) |
+| E2 bias corrections fold into one scalar per step | FREE (rel 4.6e-12, 5 orders under float32 eps) |
+| E3 the bump radius IS `abs(w/gamma)` | EXACT (0.0 ulp) -- applied in `trainer/qat.py` |
+| E4 drop `(g/b)^2` under the sqrt | **PRICED, rejected**: free for 0.28% of coords, >1% error for 47.2% |
+| E5 first-order sqrt expansion `sqrt(v)(1+q/2v)` | PRICED: `q/v` is unbounded where `v -> 0` |
+| E6 triangular bump instead of gaussian | PRICED: max abs diff 0.318 (only 3.5e-5 of coords exceed 1e-2) |
+
+The square-root corner the user asked about is E4 and E5, and both are rejected by measurement: the
+`(g/b)^2` term is exactly the term that carries the rule's direction, and `v` reaches zero often enough
+that no expansion in `q/v` exists uniformly. E2 is the free win instead: the fused kernel should not
+divide by `(1-b1^t)` and `(1-b2^t)` per element at all, because both fold into one scalar multiplied
+into the step size.
+
+### X.4 The formula program: what is left, and what shape of answer is possible
+
+`docs/MATH.md` separates what is counted from what is measured. The remaining derivations, with the
+reason each is still open:
+
+1. A rank-1 law for the loss surface in the boundary knobs. Measured: one hump in
+   `G = (1+a)/(1+a(2p-1))`, optimum 11-16, cliff above ~21. Open: why the hump sits exactly there (the
+   pole at `a=1` explains the cliff, not the interior optimum).
+2. `p` as a function of training time. Measured: `p(s)` is stable to 3 decimals inside a run at fixed
+   width. Open: the law by which a corpus sets `p`, which is what makes `a=0.95` safe on wt2 and
+   divergent on TinyStories.
+3. A pricing law for a perturbation that does not need an HVP. Measured: the quadratic form is exact to
+   4e-03, and CG-Newton on it is 40x mispriced -- so the instrument prices, it does not search.
+4. The one that would change what ships: a zero-byte repair finer than `gamma`. Closed by arithmetic
+   (grid 23.4x too coarse), so only bytes can buy it.
+
+Each is a derivation attempt, not a run; the cost is CPU time and the gate is "does it predict a number
+already measured, better than the ridge".

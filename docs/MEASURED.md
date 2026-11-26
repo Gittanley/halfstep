@@ -5992,3 +5992,26 @@ The pairwise model only wins once it is regularised so hard it is nearly the add
 is not what the telemetry null missed: the additive reading stands, and the ceiling is n, not the model
 class. This is the same conclusion as the RuleFit/`kridge` comparison on the raw 123 channels, arrived at
 with a tool whose interaction power is measured rather than assumed.
+
+## Cutting corners on the ternary hot path: two are free, and the square root is not one of them
+
+`bench/exact_simplify.py` (protocol: `python -m bench.exact_simplify`, 921,600 real coordinates from
+`data/ste_dump.npz`, float64 reference, verdict EXACT at <= 2 ulp, FREE when the identity only
+reorders under float32, PRICED otherwise):
+
+| case | max rel | max ulp | verdict |
+|---|---:|---:|---|
+| E1 normaliser from `mean(g)`, not from `mean(k)` | 2.2e-16 | 1.0 | EXACT |
+| E2 bias corrections fold into one scalar per step | 4.6e-12 | 31212 | FREE |
+| E3 the bump radius is `abs(w/gamma)` | 0 | 0 | EXACT |
+| E4 drop `(g/b)^2` under the sqrt | free 0.28% of coords, >1% error 47.2% | | PRICED, rejected |
+| E5 first-order sqrt expansion | unbounded (`q/v` where `v -> 0`) | | PRICED, rejected |
+| E6 triangular bump instead of gaussian | abs diff 0.318 | | PRICED |
+
+E2 is the useful one: `(mh + c*g)/sqrt(vh + (g/b)^2)` with `mh = m/(1-b1^t)`, `vh = v/(1-b2^t)` equals
+`sqrt(1-b2^t)/(1-b1^t) * (m + c*(1-b1^t)*g)/sqrt(v + (1-b2^t)*(g/b)^2)`, so a kernel can drop both
+per-element bias divisions and multiply one scalar into the step size. E3 is applied in
+`trainer/qat.py::ternary_boundary` (one division instead of two, exact). The user's hypothesis "we can
+remove somewhere on the square root without losing anything" is false for the term that matters: the
+`(g/b)^2` under the root is what carries the rule's direction, and it changes more than 1% of the update
+for 47% of coordinates.
