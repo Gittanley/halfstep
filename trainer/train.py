@@ -195,6 +195,11 @@ def _parser():
     )
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--resume", default=None)
+    ap.add_argument(
+        "--fresh-opt",
+        action="store_true",
+        help="load --resume weights but discard its optimizer moments (they can be denormal after DDP)",
+    )
     ap.add_argument("--save", default=None)
     ap.add_argument("--device", default=None, help="default: cuda when available")
     ap.add_argument(
@@ -304,9 +309,14 @@ def main(argv=None):
     torch.manual_seed(0)
     model = _build_model(args, rung, dev)
     if args.qat != "none":
-        n = apply_qat(model, None if args.qat == "weights" else "token",
-                      embed=args.qat_emb4, emb_bits=4 if args.qat_emb4 else None,
-                      boundary=tuple(args.boundary) if args.boundary else None, thresh=args.thresh)
+        n = apply_qat(
+            model,
+            None if args.qat == "weights" else "token",
+            embed=args.qat_emb4,
+            emb_bits=4 if args.qat_emb4 else None,
+            boundary=tuple(args.boundary) if args.boundary else None,
+            thresh=args.thresh,
+        )
         extra = ", boundary a=%g s=%g" % tuple(args.boundary) if args.boundary else ""
         print("qat: %s (%d modules)%s%s" % (args.qat, n, ", embedding at 4 bits" if args.qat_emb4 else "", extra))
     shards = Shards(args.shards)
@@ -319,7 +329,7 @@ def main(argv=None):
 
     start = 0
     if args.resume:
-        start, _ = load_ckpt(args.resume, model, opt, source=source)
+        start, _ = load_ckpt(args.resume, model, None if args.fresh_opt else opt, source=source)
         print("resumed at step %d" % start)
 
     if rank == 0:

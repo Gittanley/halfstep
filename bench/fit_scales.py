@@ -29,7 +29,7 @@ import torch
 from trainer.configs import get
 from trainer.data import Shards
 from trainer.eval import eval_loss, heldout_batches
-from trainer.export import load_compressed
+from trainer.export import load_compressed, read_cfg
 from trainer.model import TinyLM
 
 BATCH, SEQ = 8, 512
@@ -76,9 +76,11 @@ def patch_npz(src, dst, scales_by_name):
     """
     z = np.load(src)
     arrays = {k: z[k] for k in z.files}
-    hi = np.zeros(arrays["emb.weight|scale"].shape[0] + arrays["emb.weight.hi|scale"].shape[0], dtype=bool) if (
-        "emb.weight.hi|scale" in arrays
-    ) else None
+    hi = (
+        np.zeros(arrays["emb.weight|scale"].shape[0] + arrays["emb.weight.hi|scale"].shape[0], dtype=bool)
+        if ("emb.weight.hi|scale" in arrays)
+        else None
+    )
     if hi is not None:
         hi[arrays["meta_emb_hi"].astype(np.int64)] = True
     for name, s in scales_by_name:
@@ -162,7 +164,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = TinyLM(get("reference").model)
+    model = TinyLM(read_cfg(args.ckpt) or get("reference").model)
     load_compressed(args.ckpt, model)
     model.to(dev).eval()
     valid = heldout_batches(args.valid, args.batches, BATCH, SEQ)
