@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5234 lines, 313.8 KB)
+## docs/MEASURED.md (5273 lines, 316.1 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -181,113 +181,114 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2286
   Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2305
   The packing floor is one measured number, and it is flat  #:2335
-  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2348
-  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2369
-  One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2392
-  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2428
-  Symbolic search on a measured target (T11.6, 2026-11-23)  #:2456
-  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2490
-  The step dumped as numpy math (2026-11-23)  #:2520
-  Replacing a function instead of rewriting it (2026-11-23)  #:2559
-  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2575
-  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2597
-  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2624
-  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2650
-  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2674
-  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2701
-  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2725
-  Can run metadata project nats? No, and the control says why (2026-11-24)  #:2748
-  An arm's own curve predicts its endpoint; its metadata does not (2026-11-24)  #:2784
-  The rule and the boundary surrogate at the reference rung (T15.6b, 2026-11-24)  #:2827
-  A surrogate can propose settings; the first proposal it made was wrong (2026-11-24)  #:2859
-  Merging trained blocks after the fact destroys the model (T17.1, 2026-11-24)  #:2905
-  The paired-delta proposer is a null; the curve-conditioned one is not (2026-11-24)  #:2926
-  Both gradient-side rules transfer to natural text (2026-11-24)  #:2949
-  Kaggle v18: 2 epochs at global batch 16 loses to 1 epoch at batch 8 (2026-11-24)  #:2971
-  The live proposer loop (`bench/proposer_loop.py`)  #:2993
-  DoLa early-exit contrast: dead on this model (`bench/dola.py`)  #:3035
-  Closed-loop controller falsifier (T14.10)  #:3055
-  RHO-1 token masking (SLM)  #:3075
-  Enriched diag features: raw width overfits, summaries win (T14.9)  #:3085
-  The update rule is exactly recoverable (replay of `data/ste_dump.npz`)  #:3106
-  Engine comparison on the same dump  #:3138
-  Time-varying boundary amplitude does not transfer to the small rung  #:3171
-  The searched update rule trains better at micro (T14.13)  #:3188
-  The chooser is a two-term extrapolation law (T14.14)  #:3226
-  The boundary bump is depth-invariant (T18.1)  #:3252
-  The flip-rate law (T18.2)  #:3275
-  The searched rule, in closed form (T18.3)  #:3295
-  The ternary dead zone: MSE says 0.9, val says 0.5 (T21.1)  #:3374
-  `aug` is not a quantisation effect (T21.2)  #:3396
-  Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3413
-  The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3445
-  The screening protocol, measured (methodology)  #:3461
-  Reusing the control: what reproducibility actually costs (methodology)  #:3484
-  Bounded in-run telemetry: a sketch instead of a stream (T22.1, built and measured)  #:3516
-  The curve law is a power law, not an exponential (M10.2, measured, CPU only)  #:3567
-  A3: the assumption-free reference -- the model is not a good compressor (measured)  #:3595
-  M10.1 result: the sketch is capability, not signal (measured, 18-run re-collect)  #:3619
-  Activation telemetry: the one channel that was genuinely missing (built)  #:3648
-  The telemetry block: trust census, confidence, update size, flip balance (built, not yet judged)  #:3662
-  A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)  #:3681
-  A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)  #:3694
-  M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)  #:3707
-  A4: the curve is a power law, but a fitted shape is a worse early read than the ridge (measured, closed)  #:3720
-  Telemetry (M10) at 12 arms: the channels rank the arms and carry nothing beyond the harness read  #:3734
-  A5 curvature probe: a one-step quadratic cannot see why the gradient term helps (closed)  #:3767
-  M6 selection check: half the valid set decides the same way as all of it (PASS)  #:3776
-  A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)  #:3780
-  The rule and the code boundary are separately additive, and together they are the largest micro win banked  #:3797
-  The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung  #:3801
-  The boundary width is a wikitext-2 result; on TinyStories the width does not matter  #:3824
-  The levers reach the real trainer and the Kaggle kernel  #:3842
-  The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3853
-  The stack does not fade with horizon at a fixed rung  #:3871
-  Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3890
-  T11.5: the deployed scales can be refit, and it is free (measured)  #:3916
-  Tokenizer vocabulary 4096 at equal steps (T2.4, measured)  #:3959
-  T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong  #:3979
-  GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:3993
-  GSM8K floor of the shipped artifact (T22.1, measured)  #:4009
-  The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4030
-  The fp32 control at the same size: ternary is not why the arithmetic fails  #:4082
-  GSM8K-shaped data: the tool grammar transfers inside the generator, never to human questions  #:4102
-  Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)  #:4139
-  The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)  #:4186
-  Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall  #:4214
-  Part III class B: four of the six derivable claims survive, two do not (measured)  #:4244
-  Every symbolic-regression engine class asks the same question and gets the same answer: our constants are not   #:4280
-  What each engine class can do here  #:4287
-  The RIES control is the decisive measurement  #:4311
-  The exhaustive enumerator finds approximations and no laws  #:4327
-  Reading  #:4360
-  Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)  #:4373
-  The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4411
-  A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)  #:4446
-  The recall curve of a candidate ranker is one-parameter in its head (measured)  #:4465
-  Scoring the candidates with the model: a 1.5x reranker, not a solver  #:4493
-  The low-rank delta patch passes its two missing controls  #:4534
-  The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation  #:4559
-  The quadratic model prices a given direction and cannot be optimised against  #:4590
-  Five structure finders on the 36 banked curves: two can see an effect, three cannot  #:4617
-  The correction: the curve DOES identify the arm, through one number  #:4654
-  How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar  #:4679
-  The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4713
-  The decoder metric that was supposed to catch compression damage has no resolution  #:4738
-  The level law cross-checks on a second, independent run database  #:4775
-  The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect  #:4783
-  The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence  #:4810
-  The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why  #:4823
-  The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4882
-  Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4910
-  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4947
-  What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:5000
-  The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5036
-  The width rule is right where the model lives and 19% wide where it does not  #:5076
-  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5103
-  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5146
-  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5163
-  The run loop costs 1.7x more than the step it wraps  #:5217
+  Lever 5 closed: the surrogate that ranks already exists and fails in the regime that needs it  #:2348
+  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2387
+  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2408
+  One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2431
+  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2467
+  Symbolic search on a measured target (T11.6, 2026-11-23)  #:2495
+  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2529
+  The step dumped as numpy math (2026-11-23)  #:2559
+  Replacing a function instead of rewriting it (2026-11-23)  #:2598
+  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2614
+  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2636
+  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2663
+  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2689
+  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2713
+  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2740
+  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2764
+  Can run metadata project nats? No, and the control says why (2026-11-24)  #:2787
+  An arm's own curve predicts its endpoint; its metadata does not (2026-11-24)  #:2823
+  The rule and the boundary surrogate at the reference rung (T15.6b, 2026-11-24)  #:2866
+  A surrogate can propose settings; the first proposal it made was wrong (2026-11-24)  #:2898
+  Merging trained blocks after the fact destroys the model (T17.1, 2026-11-24)  #:2944
+  The paired-delta proposer is a null; the curve-conditioned one is not (2026-11-24)  #:2965
+  Both gradient-side rules transfer to natural text (2026-11-24)  #:2988
+  Kaggle v18: 2 epochs at global batch 16 loses to 1 epoch at batch 8 (2026-11-24)  #:3010
+  The live proposer loop (`bench/proposer_loop.py`)  #:3032
+  DoLa early-exit contrast: dead on this model (`bench/dola.py`)  #:3074
+  Closed-loop controller falsifier (T14.10)  #:3094
+  RHO-1 token masking (SLM)  #:3114
+  Enriched diag features: raw width overfits, summaries win (T14.9)  #:3124
+  The update rule is exactly recoverable (replay of `data/ste_dump.npz`)  #:3145
+  Engine comparison on the same dump  #:3177
+  Time-varying boundary amplitude does not transfer to the small rung  #:3210
+  The searched update rule trains better at micro (T14.13)  #:3227
+  The chooser is a two-term extrapolation law (T14.14)  #:3265
+  The boundary bump is depth-invariant (T18.1)  #:3291
+  The flip-rate law (T18.2)  #:3314
+  The searched rule, in closed form (T18.3)  #:3334
+  The ternary dead zone: MSE says 0.9, val says 0.5 (T21.1)  #:3413
+  `aug` is not a quantisation effect (T21.2)  #:3435
+  Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3452
+  The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3484
+  The screening protocol, measured (methodology)  #:3500
+  Reusing the control: what reproducibility actually costs (methodology)  #:3523
+  Bounded in-run telemetry: a sketch instead of a stream (T22.1, built and measured)  #:3555
+  The curve law is a power law, not an exponential (M10.2, measured, CPU only)  #:3606
+  A3: the assumption-free reference -- the model is not a good compressor (measured)  #:3634
+  M10.1 result: the sketch is capability, not signal (measured, 18-run re-collect)  #:3658
+  Activation telemetry: the one channel that was genuinely missing (built)  #:3687
+  The telemetry block: trust census, confidence, update size, flip balance (built, not yet judged)  #:3701
+  A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)  #:3720
+  A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)  #:3733
+  M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)  #:3746
+  A4: the curve is a power law, but a fitted shape is a worse early read than the ridge (measured, closed)  #:3759
+  Telemetry (M10) at 12 arms: the channels rank the arms and carry nothing beyond the harness read  #:3773
+  A5 curvature probe: a one-step quadratic cannot see why the gradient term helps (closed)  #:3806
+  M6 selection check: half the valid set decides the same way as all of it (PASS)  #:3815
+  A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)  #:3819
+  The rule and the code boundary are separately additive, and together they are the largest micro win banked  #:3836
+  The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung  #:3840
+  The boundary width is a wikitext-2 result; on TinyStories the width does not matter  #:3863
+  The levers reach the real trainer and the Kaggle kernel  #:3881
+  The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3892
+  The stack does not fade with horizon at a fixed rung  #:3910
+  Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3929
+  T11.5: the deployed scales can be refit, and it is free (measured)  #:3955
+  Tokenizer vocabulary 4096 at equal steps (T2.4, measured)  #:3998
+  T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong  #:4018
+  GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:4032
+  GSM8K floor of the shipped artifact (T22.1, measured)  #:4048
+  The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4069
+  The fp32 control at the same size: ternary is not why the arithmetic fails  #:4121
+  GSM8K-shaped data: the tool grammar transfers inside the generator, never to human questions  #:4141
+  Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)  #:4178
+  The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)  #:4225
+  Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall  #:4253
+  Part III class B: four of the six derivable claims survive, two do not (measured)  #:4283
+  Every symbolic-regression engine class asks the same question and gets the same answer: our constants are not   #:4319
+  What each engine class can do here  #:4326
+  The RIES control is the decisive measurement  #:4350
+  The exhaustive enumerator finds approximations and no laws  #:4366
+  Reading  #:4399
+  Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)  #:4412
+  The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4450
+  A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)  #:4485
+  The recall curve of a candidate ranker is one-parameter in its head (measured)  #:4504
+  Scoring the candidates with the model: a 1.5x reranker, not a solver  #:4532
+  The low-rank delta patch passes its two missing controls  #:4573
+  The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation  #:4598
+  The quadratic model prices a given direction and cannot be optimised against  #:4629
+  Five structure finders on the 36 banked curves: two can see an effect, three cannot  #:4656
+  The correction: the curve DOES identify the arm, through one number  #:4693
+  How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar  #:4718
+  The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4752
+  The decoder metric that was supposed to catch compression damage has no resolution  #:4777
+  The level law cross-checks on a second, independent run database  #:4814
+  The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect  #:4822
+  The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence  #:4849
+  The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why  #:4862
+  The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4921
+  Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4949
+  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4986
+  What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:5039
+  The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5075
+  The width rule is right where the model lives and 19% wide where it does not  #:5115
+  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5142
+  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5185
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5202
+  The run loop costs 1.7x more than the step it wraps  #:5256
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
@@ -318,7 +319,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Not checked  #:277
   Second pass: the bug classes ruff cannot see (2026-11-25)  #:284
 
-## docs/PLAN.md (910 lines, 79.3 KB)
+## docs/PLAN.md (910 lines, 79.6 KB)
   The plan: one file, ordered by what it costs to start  #:1
   Contents  #:14
   How the tiers are ordered  #:21

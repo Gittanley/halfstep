@@ -2345,6 +2345,45 @@ axis is closed rather than merely unprofitable.
 
 Tests: `tests/test_pack_price.py`.
 
+## Lever 5 closed: the surrogate that ranks already exists and fails in the regime that needs it
+
+The plan entry said "surrogate objective that ranks, 1 day (CPU)". Both halves were wrong:
+the machinery already exists as `bench/advisor.py::design` + `loo` (leave-one-setting-out
+ridge/MLP over setting + early-curve + diag features), and it costs zero to evaluate. What
+was never measured is whether it RANKS, so that is what was measured, on the banked database
+(`logs/results.jsonl`, 163 runs, 23 settings, K=200 early curve, no diag):
+
+| family | runs | arms | MAE | arm spearman | arm spread |
+|---|---:|---:|---:|---:|---:|
+| wt2 micro | 113 | 15 | 0.1603 | 0.543 | 0.133 |
+| wt2 small | 22 | 6 | 0.2636 | 0.771 | 0.093 |
+| wt2 reference | 20 | 6 | 0.3241 | 0.943 | 0.242 |
+| TinyStories small | 8 | 4 | 0.3139 | 1.000 | 0.043 |
+| all mixed | 163 | 23 | 0.1875 | 0.582 | 0.253 |
+
+Micro variants, same rows, K=100 vs 200 and diag on vs off: k=100 no diag 0.1895 / 0.436;
+k=100 with diag 0.1982 / 0.332; k=200 no diag 0.1603 / 0.543; k=200 with diag 0.1743 / 0.429.
+Enriched diag channels make it worse: the level carries the ordering, the extra channels add
+variance at this n.
+
+Mechanism, and it is the whole finding: the readout ranks arms when the arms differ by more
+than the surrogate's own error. At micro the entire arm spread is 0.133 nats and the
+leave-one-setting-out error is 0.160, so the instrument cannot resolve anything smaller than
+the population it is sorting. At reference the spread is 0.242 and the ranking is 0.943.
+
+The 0.965 quoted earlier (diag_gym family, 12 arms, 3-seed-averaged targets) did not survive
+widening that family to 15 arms with the same code: 0.543. An arm-level spearman on 12 arms
+is a property of the family, not a measurement of the instrument.
+
+Verdict: closed. A screener whose error exceeds the spread of the arms it screens is not a
+screener, and micro is exactly where a screen has to work. The reference-rung number (0.943)
+does not buy anything either: reference arms are expensive enough that a paired 3-seed read
+is affordable and resolves 0.05 nats, which is finer than this.
+
+Rule kept: a surrogate's error is compared with the SPREAD of the arms it ranks, never with
+zero. A gate written as an absolute number of nats says nothing until the spread is quoted
+beside it -- which is why the plan's "gate 0.02 nats" looked generous and is not.
+
 ## dp4a inside the chunked head (T9.2, 2026-11-23)
 
 The chunked cross entropy is a capacity lever that cost 18.6% of the step on the integer path, because the
