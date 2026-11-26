@@ -1179,6 +1179,14 @@ the measured box is `a = 1.0, s = 0.014`, and the shipped lever stack sits at `(
 predicted gain of moving to the corner, at the 500-step micro protocol where it was fitted, is
 **0.053 nats** (0.05 from `a`, 0.008 from `s`).
 
+**The amplitude alone is the lever; the width only acts through it.** Refitting the same 16 points with
+an interaction gives `val = 5.5487 - 0.1130*a + 0.0163*s + 0.2937*a*s` (t(a) -6.33, t(s) +0.19 null,
+t(a*s) +2.54, residual sd 0.0077 below the 0.0084 seed gap), so the additive plane's `+0.22*s` was the
+interaction under another name and the width's real cost is `0.016 + 0.294*a` per unit. Confirmation
+arms must therefore vary `a` at fixed `s` rather than treating `s` as an independent knob, which is what
+`logs/knob_sweep_s_confirm.json` (a=0.9, s 0.01/0.02/0.05/0.20) and `logs/knob_sweep_gain.json` (three
+equal-`G` pairs plus one high-`G` control) do.
+
 **The corner is already falsified.** A 700-step a-curve (`logs/knob_sweep_a_curve.json`) falls
 monotonically to `a = 0.9` (5.2591) and then rises **0.204 nats at `a = 1.0`** (5.4633), so the
 amplitude has an interior optimum near 0.9 and a cliff above it. The setting that survives is

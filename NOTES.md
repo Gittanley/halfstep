@@ -931,3 +931,7 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   with p the bump fraction, so the peak multiplier is (1+a)/(1+a(2p-1)) -> 1/p at a=1. Measured on
   921,600 coords: 2.82x at a=0.5, 12.1 at a=0.9, 31.7 at a=1.0 (s=0.05), 71.3 at (a=1, s=0.02).
   The lever is a localised lr multiplier, so (a,s) must interact; additive plane holds only low a.
+- The boundary lever is NOT one scalar: on the same 16 points `a+s` resid 0.0096, `log G` 0.0131,
+  `a+s+a*s` 0.0077 (below the 0.0084 seed gap), with t(s) +0.19 (null) and t(a*s) +2.54. So
+  `dval/ds = 0.016+0.294*a`; the additive plane's s term was the interaction. bench/gain_curve.py
+  maps (a,s,p,G,val); tests/test_gain_curve.py 3 tests.

@@ -1017,6 +1017,14 @@ that needs the body.
   static void run_shape(...  #:39
   int main(...  #:67
 
+# bench/gain_curve.py (67 lines)
+  DUMP = ...  #:21
+  T = ...  #:22
+  def bump_fraction(s: float, dump: str = DUMP) -> float  #:25  
+  def gain(a: float, s: float, cache: dict[float, float]) -> float  #:37  
+  def points(path: str) -> list[tuple[float, float, float, float]]  #:43  
+  def main() -> None  #:58  
+
 # bench/generate.py (73 lines)
   @torch.no_grad() def sample(model, idx, new_tokens, greedy, top_k=50, temperature=0.9)  #:24  
   def main()  #:38  
@@ -2358,6 +2366,11 @@ that needs the body.
   def test_scalable_skips_the_norms()  #:32  
   def test_patching_with_unity_scales_reproduces_the_shipped_numbers(tmp_path)  #:39  
   def test_a_table_scale_is_split_across_the_two_precision_tables(tmp_path)  #:67  
+
+# tests/test_gain_curve.py (38 lines)
+  def test_bump_fraction_grows_with_the_width_and_stays_in_range()  #:8  
+  def test_gain_grows_with_the_amplitude_and_falls_with_the_width()  #:15  
+  def test_the_measured_reduction_is_not_one_variable()  #:22  
 
 # tests/test_gemm_dp4a.py (47 lines)
   ROOT = ...  #:9

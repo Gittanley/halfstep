@@ -5859,3 +5859,34 @@ shape change but a **localised learning-rate multiplier of `(1+a)/(1+a(2p-1))`**
 - `bench/qat_guard.py::boundary_gain(a, p)` is the closed form; `tests/test_knob_law.py` pins it against
   the arithmetic torch actually performs (agreement within 25% of the measured peak, which is as tight as
   a per-row `p` allows on a synthetic row).
+
+### The boundary lever is not one scalar: the amplification explains less than the two knobs
+
+`bench/gain_curve.py` rewrites every measured boundary arm as the pair (its knobs, the peak gradient
+multiplier `G = (1+a)/(1+a(2p-1))` that `trainer/qat.py::ternary_boundary`'s row normalisation produces,
+with `p` measured on `data/ste_dump.npz`). If the lever were "amplify the gradient near the threshold",
+two arms with equal `G` would score the same. They do not.
+
+Fit comparison on the same 16 points of `logs/knob_sweep_bnd_s.json` (residual sd, leave-one-nothing,
+this is an in-sample comparison of functional forms):
+
+| form | residual sd |
+|---|---:|
+| `a + s` | 0.0096 |
+| `log G` | 0.0131 |
+| `log G + log s` | 0.0110 |
+| `a + s + a*s` | **0.0077** |
+
+- **`a*s` is real and `s` alone is null.** `val = 5.5487 (- 0.1130 +- 0.0178)*a + (0.0163 +- 0.0844)*s
+  + (0.2937 +- 0.1155)*a*s`, t(a) -6.33, t(s) **+0.19**, t(a*s) **+2.54**, dof 12, residual sd 0.0077
+  against a within-point seed gap of 0.0084. So the additive plane's `+0.2199*s` was the interaction
+  term showing up under a wrong name: `dval/ds = 0.016 + 0.294*a`. At `a = 0.9` widening `s` from 0.05
+  to 0.15 costs 0.028 nats, and narrowing it to 0.02 buys 0.0084.
+- At fixed `G` the arms still differ, and in both directions: at `G ~ 4.6`, s 0.075 5.4752 | 0.175 5.5054
+  | 0.270 5.5266 (a wide bump is worse); at `G ~ 11.5`, s 0.039 5.4458 beats s 0.014 5.4754 (a very
+  narrow burst is worse). The width is not a nuisance variable that `G` absorbs.
+- Reading: the amplitude is the lever and the width sets how concentrated the burst is, so the two only
+  matter together. This is why a single-statistic replacement (MATH.md's rule that a fitted constant
+  cannot be replaced by a statistic narrower than its plateau) fails here even though `G` is derived
+  exactly rather than fitted: `G` is exact for one coordinate's multiplier and the arm's outcome is not
+  a function of that one number.
