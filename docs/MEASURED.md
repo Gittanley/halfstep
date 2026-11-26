@@ -6093,3 +6093,24 @@ lifting back (`Q^T u P`) gives a direction with cosine 0.000 to the exact polar 
 real checkpoints (`ck.pt-090000.pt`, weights scaled to `sigma_max = 1`), against 0.60-0.88 for ONE NS iteration
 and 0.91-0.99 for three. The polar factor has full rank and fills the row and column spaces of `g`, so no
 low-dimensional sketch can represent it: the cheap-approximate-polar family is closed.
+
+### The threshold mass grows linearly in step count, so the amplification decays on a schedule
+
+`bench/p_drift.py` on the nineteen local reference checkpoints (34 2-D weights, `s = 0.05`, `t = 0.5`):
+
+    p(step 0) 0.0588 -> 0.0648 (5k) -> 0.0681 (15k) -> 0.0724 (40k) -> 0.0786 (60k) -> 0.0882 (75k) -> 0.1012 (90k)
+
+Three candidate laws fitted to all nineteen points:
+
+| law | expression | max abs error | rms |
+|---|---|---:|---:|
+| linear in steps | `p = 0.05946 + 3.863e-7 t` | **0.0070** | **0.0032** |
+| square root | `p = 0.05231 + 1.248e-4 sqrt(t)` | 0.0115 | 0.0049 |
+| log | `p = 0.05026 + 0.006131 log10(t)` | 0.0206 | 0.0089 |
+| power | `p = exp(0.03645) t^-2.9398` | 0.0211 | 0.0087 |
+
+So the drift is linear over 0-85k steps at 3.9e-7 per step and accelerates only in the last twenty. At `a = 0.5`
+that walks the amplification `G = (1+a)/(1+a(2p-1))` from 2.68 to 2.50 (-7%), which is harmless; at `a = 0.9315`
+it walks `G` from 10.85 to 7.51 (-31%), which leaves the measured optimum band and is exactly why `a = 0.95`
+diverges on TinyStories (small, +7.9958) and at the reference rung (`val 10.0641`), while measuring -0.1219 on
+wt2. The aggressive boundary is corpus-dependent; only `a = 0.5` is safe to set and forget.
