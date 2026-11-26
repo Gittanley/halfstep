@@ -903,3 +903,7 @@ Next: mine `logs/diag_gym_tel.json` (129 channels, 18 runs) and `logs/diag_gym_a
   advantage was arm identification. Control proves RuleFit sees injected nonlinearity (0.1153 vs
   14.41). umap/hdbscan, causal PC and apriori are VOID (fail their own control); stumpy ranks arms only.
   Consequence: no finder layer in `bench/advisor.py`. Section in docs/MEASURED.md.
+- Incremental LOO ridge on the 36-run db: no channel beats the loss curve. `t_top10 -0.0376` only
+  because the baseline was the first 3 loss rows; against the full curve it is +0.0018 (worse), against
+  a 6-number curve summary -0.0034 (inside the 0.008 floor). And the 6-number summary predicts better
+  than the 28-point curve (0.0106 vs 0.0244). Telemetry verdict final: aggregate features only.

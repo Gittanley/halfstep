@@ -5633,3 +5633,33 @@ Consequence for the advisor: do not add a rule/tree/finder layer to `bench/advis
 curve ridge stays. What the 123-channel telemetry is worth is measured separately by the A2
 calibration (spearman +0.441 on 15 summary features) and by M10.1's leave-one-ARM-out gate, both of
 which already say the gain is small and only on the aggregate features.
+
+## No telemetry channel adds anything to the loss curve (the apparent exception is a weak baseline)
+
+The previous section's finders all fail when a whole rule is held out. The remaining hope was a single
+mechanism channel that carries information the loss curve does not. `_tmp/tel_inc2.py` tests it as an
+incremental LOO ridge on `logs/diag_gym_all.json` (36 runs, 12 arms, 123 channels; each channel enters
+as its mean over the 28 diag rows plus its mean over the first 3):
+
+| baseline | LOO MAE | best channel added | gain |
+|---|---:|---|---:|
+| mean of the first 3 loss rows | 0.0474 | `t_top10` | **-0.0376** |
+| the full 28-point loss curve | 0.0244 | `t_frac2` | +0.0018 (worse) |
+| a 6-number curve summary (first/last mean, min, max, argmin, sd) | **0.0106** | `g2` | -0.0034 |
+
+The `t_top10` "gain" is an artifact of the weak baseline: that channel is a mean over the whole run, so
+it beats a baseline that only sees the first three steps. Against the full curve it adds nothing
+(+0.0018, i.e. it makes the fit worse), and against a six-number summary at most 0.0034, inside the
+0.008-nat harness floor. No channel beats the curve.
+
+Two side results worth keeping:
+
+- **A six-number summary of a 28-point curve predicts better than the whole curve** (0.0106 vs 0.0244)
+  on this database, the same "dimensionality is the enemy" effect found in the 200-step curve work.
+- The 18-run database cannot answer this question at all: the full-curve baseline is degenerate
+  (LOO 1.15), so every channel looks like a gain of +0.02. n=18 with 246 columns is not a design.
+
+Combined with the A2 calibration (+0.441 spearman on 15 aggregate features) and M10.1 (the sketch fails
+its pre-declared leave-one-ARM-out gate), the telemetry verdict is final: the aggregate features carry a
+little early-warning signal, the 123 raw channels carry none beyond the loss curve, and no finder
+converts either into a law about an unseen rule.
