@@ -5414,3 +5414,37 @@ frontier is per-model and must be re-measured on whatever ships.
 
 The coherent-error worry (one KV head serving 4 query heads reuses the same quantisation error) is not
 visible: +0.000172 against +0.000033 is a factor of five on two numbers both 300x below the gate.
+
+#### Why int8 KV is free: the measured chain from quantiser to loss
+
+Quantiser relative L2 on the model's own K/V, and the paired cost, same harness:
+
+| levels | K/V rel L2 | block-output rel | logit rel | delta nats |
+|---:|---:|---:|---:|---:|
+| 127 (8 bit) | 0.589% | 0.22-0.28% | 0.12% | +0.000033 |
+| 7 (4 bit) | 10.70% | 3.9-5.1% | 2.27% | +0.002729 |
+| 3 | 24.79% | - | - | +0.018582 |
+| 1 | 70.49% | - | - | +0.346113 |
+
+Three quantities, measured on `model_ref_codes.npz` with one forward of each arm and block-output hooks
+(`_tmp/probe.py`):
+
+1. The damping from KV to block output is **4.2x** (0.589% -> 0.14% mean). Attention output is a convex
+   combination of V rows, so a common-mode part of the error leaves with the weights, and the output
+   projection averages over head_dim before it is added to a residual that dominates the block output.
+2. Loss cost is about **quadratic in relative logit drift**: 335x in (logit rel)^2 buys 82x in nats
+   between the 8-bit and 4-bit rows. That curvature, not a special property of int8, is why 8 bits is
+   free and 3 bits is not: the knee sits between 10% and 24% K/V relative error.
+3. The exactness is **not bought by quantisation-aware training**. Same harness on two micro-rung
+   arithmetic checkpoints from one experiment, `data/math/micro_math.pt` (ternary, `--qat acts`, int
+   path) and `data/math/micro_math_fp32.pt` (fp32, no QAT), 16 batches: kv8 -0.000084 (se 0.000866) vs
+   -0.000183 (se 0.000077), kv4 -0.0286 vs -0.0009, kv1 +0.3318. int8 KV costs nothing on either, so
+   the robustness is structural, not trained in.
+
+The GQA half of the byte win is not a quantisation result at all: it is a trained-in architecture change
+that costs 12.5% of the parameters and measures -0.0114 nats on TinyStories small. Quoting
+`GQA + int8` as one 15.3x compression number therefore mixes a lever that was paid for with one that is
+free. The free claim is the 3.8x, and the accuracy frontier is 4x on quantisation alone (32 bits per K/V
+pair down to 8), matching the FP8-KV operating point of a Llama-3-class stack rather than exceeding it.
+A latent (MLA-style) cache is not available here: A9 measured V at 99% energy needing median rank 40 of
+64, so there is no low-rank direction to store.

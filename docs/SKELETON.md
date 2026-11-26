@@ -1168,15 +1168,16 @@ that needs the body.
   def timed(fn, model, idx, steps, repeats=3)  #:40  
   def main(argv=None)  #:53  
 
-# bench/kv_int8.py (115 lines)
-  ART = ...  #:25
-  GATE = ...  #:26
-  def q_absmax(t: torch.Tensor, levels: int = 127) -> torch.Tensor  #:29  
-  class QuantKV(torch.nn.Module)  #:35  
-    def __init__(self, model: TinyLM, k: bool = True, v: bool = True, levels: int = 127)  #:38  
-    def forward(self, idx)  #:43  
-  def kv_bytes(heads: int, hd: int, bytes_per: float) -> int  #:66  
-  def main() -> None  #:71  
+# bench/kv_int8.py (153 lines)
+  ART = ...  #:26
+  GATE = ...  #:27
+  def q_absmax(t: torch.Tensor, levels: int = 127) -> torch.Tensor  #:30  
+  class QuantKV(torch.nn.Module)  #:36  
+    def __init__(self, model: TinyLM, k: bool = True, v: bool = True, levels: int = 127)  #:39  
+    def forward(self, idx)  #:44  
+  def kv_bytes(heads: int, hd: int, bytes_per: float) -> int  #:67  
+  def _rel_err(model, idx, levels)  #:72  
+  def main() -> None  #:98  
 
 # bench/kv_rank.py (89 lines)
   ART = ...  #:24

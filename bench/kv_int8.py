@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 
+import numpy as np
 import torch
 
 from bench.paired_power import pair, power
@@ -68,16 +69,45 @@ def kv_bytes(heads: int, hd: int, bytes_per: float) -> int:
     return int(2 * heads * (hd * bytes_per + 4))
 
 
+def _rel_err(model, idx, levels):
+    """Relative L2 of the quantiser on this model's own K and V, over every block."""
+    out = []
+
+    def wrap(orig):
+        def run(x):
+            _, k, v = orig(x)
+            for t in (k, v):
+                out.append((float((q_absmax(t, levels) - t).norm()), float(t.norm())))
+            return orig(x)
+
+        return run
+
+    blocks = [b for b in model.blocks if b is not None]
+    saved = [(b, b._qkv) for b in blocks]
+    for b in blocks:
+        b._qkv = wrap(dict(saved)[b])
+    try:
+        with torch.no_grad():
+            model(idx)
+    finally:
+        for b, orig in saved:
+            b._qkv = orig
+    return sum(a * a for a, _ in out) ** 0.5 / sum(b * b for _, b in out) ** 0.5
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--batches", type=int, default=8)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--ckpt", default=None, help="training checkpoint to test instead of the shipped artifact")
     ap.add_argument("--n-kv", type=int, default=2, help="KV heads for --ckpt (n_kv=2 is GQA)")
+    ap.add_argument("--rung", default="reference", help="rung of --ckpt with no n_kv override")
+    ap.add_argument("--stats", action="store_true", help="also print quantiser relative L2 on the real K/V")
     args = ap.parse_args()
 
     if args.ckpt:
-        cfg = dataclasses.replace(get("reference").model, n_kv=args.n_kv)
+        rung = get(args.rung).model
+        cfg = dataclasses.replace(rung, n_kv=min(args.n_kv, rung.heads) if rung.n_kv is None else rung.n_kv)
         model = TinyLM(cfg).to(args.device).eval()
         load_ckpt(args.ckpt, model)
         print(f"ckpt {args.ckpt} params {sum(p.numel() for p in model.parameters())}")
@@ -98,10 +128,18 @@ def main() -> None:
     }
     base = kv_bytes(kv, hd, 4)
     print(f"baseline KV bytes/token/layer {base}")
+    if args.stats:
+        with torch.no_grad():
+            xb = torch.from_numpy(src.batch(1, cfg.ctx, np.random.default_rng(7))[0].astype("int64"))
+            xb = xb.to(args.device)
+        print(
+            "quantiser rel L2 on this model's K/V: "
+            + "  ".join(f"{lv}:{_rel_err(model, xb, lv):.4%}" for lv in (127, 7, 3, 1))
+        )
     for name, m in arms.items():
         b = {"kv8": 1, "k8": 1, "v8": 1, "kv4": 0.5, "kv3": 0.375, "kv1": 0.25}[name]
         n = kv_bytes(kv, hd, b)
-        res = pair(src, m, model, args.device, args.batches)
+        res = pair(src, m, model, args.device, args.batches, seq=cfg.ctx)
         p = power(res["delta_tok"], res["delta_batch"])
         saved = 1.0 - n / base
         verdict = "PASS" if p["delta_nats"] <= GATE and saved >= 0.5 else "FAIL"
