@@ -164,6 +164,13 @@ that needs the body.
 
 # trainer/csrc/q1_58.cuh (48 lines)
 
+# trainer/csrc/rule_step.cu (100 lines)
+  __device__ __forceinline__ float rule_u(...  #:20
+  __device__ __forceinline__ void one(...  #:34
+  __global__ void rule_step_kernel(...  #:45
+  __global__ void rule_step_kernel4(...  #:52
+  static inline bool aligned16(...  #:67
+
 # trainer/data.py (163 lines) -- trainer/data.py -- token shards and a deterministic sampler.
   def write_shards(text_path, tok, out_dir, tokens_per_shard=100_000_000, dtype=np.uint16, limit_bytes=None, chunk_bytes=32 << 20)  #:23  Tokenize `text_path` and write shard-NNNNNN.bin files plus manifest.json.
   def load_manifest(out_dir)  #:98  
@@ -477,6 +484,12 @@ that needs the body.
   @torch.no_grad() def rotate_model(model, h=None, hh=None)  #:61  Rotate the model in place into the basis x' = x @ H. Returns the matrices used.
   @torch.no_grad() def residual_stats(model, batches, device=None)  #:101  Per-token absmax of the residual stream, and the error of one static per-tensor int8 scale.
 
+# trainer/rulestep.py (50 lines) -- trainer/rulestep.py -- the whole optimiser update for one tensor in one CUDA launch.
+  DLL_PATH = ...  #:25
+  MODES = ...  #:26
+  @functools.cache def lib()  #:30  Load the DLL once. Raises with the build command if it is missing.
+  def step(p, g, m, v, mode, b1, b2, bc1, bc2, lr, wd, c=0.0, b=1.0)  #:44  p, g, m, v are float32 CUDA tensors of one shape; updates p, m, v in place.
+
 # trainer/sketch.py (198 lines) -- In-run telemetry that costs a projection instead of a stream.
   K_DEFAULT = ...  #:28
   def signs(rows, k=K_DEFAULT, seed=0)  #:31  A fixed +-1 matrix of shape (rows, k); one row per k-vector of the flattened input.
@@ -519,22 +532,22 @@ that needs the body.
     def set_state(self, state)  #:104  
   def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
 
-# trainer/steopt.py (133 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
-  def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:16  
-  def _make_aug(c): # the closed-form APPROXIMATION of the grad rule: the g^2 term in the # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.  #:23  
-  def _make_aug_sched(c, exp, total)  #:32  A6: the gradient term decays with the measured flip law `(1 - tau)**0.671` (T18.2).
-  def _make_aug_p(c, power)  #:46  A7: does the second moment belong under a square root? `p=2` reproduces `aug` exactly.
-  def _clip(_g, mh, vh, _t=0)  #:55  
-  def _tag(_g, mh, vh, _t=0): # fractional power on the trust ratio keeps its sign, compresses its spread  #:59  
-  def _mix(g, mh, vh, _t=0)  #:64  
-  def _adam(_g, mh, vh, _t=0)  #:68  
-  RULES = ...  #:72
-  VALID = ...  #:81
-  class RuleAdamW(torch.optim.Optimizer)  #:84  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
-    def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:87  
-    @torch.no_grad() def step(self, closure=None)  #:108  
+# trainer/steopt.py (156 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
+  def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:18  
+  def _make_aug(c): # the closed-form APPROXIMATION of the grad rule: the g^2 term in the # denominator only rescales by sqrt(1 + (g/(b sqrt(v)))^2), which is 1.012 at the median # g/sqrt(v) of a real dump, so dropping it should keep most of the gain.  #:25  
+  def _make_aug_sched(c, exp, total)  #:34  A6: the gradient term decays with the measured flip law `(1 - tau)**0.671` (T18.2).
+  def _make_aug_p(c, power)  #:48  A7: does the second moment belong under a square root? `p=2` reproduces `aug` exactly.
+  def _clip(_g, mh, vh, _t=0)  #:57  
+  def _tag(_g, mh, vh, _t=0): # fractional power on the trust ratio keeps its sign, compresses its spread  #:61  
+  def _mix(g, mh, vh, _t=0)  #:66  
+  def _adam(_g, mh, vh, _t=0)  #:70  
+  RULES = ...  #:74
+  VALID = ...  #:83
+  class RuleAdamW(torch.optim.Optimizer)  #:86  AdamW with `rules[rule]` in place of `m / (sqrt(v) + eps)`.
+    def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:89  
+    @torch.no_grad() def step(self, closure=None)  #:114  
 
-# trainer/train.py (366 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (376 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung)  #:35  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source)  #:46  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:67  Flags that change the model or its numerics, kept out of main() to stay readable.
@@ -544,12 +557,12 @@ that needs the body.
   def _compile(model, on)  #:172  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
   def _opt_name(name)  #:178  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
   def _parser()  #:185  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:228
-  def _ddp_worker(rank, world, argv)  #:231  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:239  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:255  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:282  
-  def main(argv=None)  #:290  
+  _RDZV_PORT = ...  #:233
+  def _ddp_worker(rank, world, argv)  #:236  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:244  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:260  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:287  
+  def main(argv=None)  #:295  
 
 # bench/__init__.py (0 lines)
 
@@ -988,15 +1001,15 @@ that needs the body.
   def run_arms(model, mw, H, i8, batches, dev, prompts, sp, args)  #:201  
   def main()  #:262  
 
-# bench/fit_scales.py (202 lines)
+# bench/fit_scales.py (204 lines)
   TABLES = ...  #:36
   GATE = ...  #:37
   def scalable(model)  #:40  
   def rows(model)  #:51  
   def jitter(model, amp, seed=0)  #:55  
   def patch_npz(src, dst, scales_by_name)  #:69  
-  def fit(model, train, steps, lr, dev, log_every=20, batch=BATCH, seq=SEQ, max_drift=0.0)  #:103  
-  def main(argv=None)  #:146  
+  def fit(model, train, steps, lr, dev, log_every=20, batch=BATCH, seq=SEQ, max_drift=0.0)  #:105  
+  def main(argv=None)  #:148  
 
 # bench/fwd_shape.cu (83 lines)
   static double median_ms(...  #:20
@@ -1427,17 +1440,17 @@ that needs the body.
   def power(delta_tok, delta_batch, sd_a=None)  #:47  
   def main()  #:79  
 
-# bench/patch_delta.py (250 lines)
+# bench/patch_delta.py (255 lines)
   GATE = ...  #:34
-  def targets(model)  #:37  
-  def fit(model, train, steps, lr, rank, dev, log_every=20, batch=BATCH, seq=SEQ)  #:42  
-  def quantise(factors)  #:85  
-  def write(src, dst, packed)  #:99  
-  def control_file(src, dst, seed=0)  #:111  
-  def nll_at_temps(model, valid, dev, temps, batches=64)  #:127  
-  def model_for(path, args, dev)  #:145  
-  def run_check(args, dev, valid, base, model)  #:160  
-  def main(argv=None)  #:186  
+  def targets(model, only="blocks")  #:37  
+  def fit(model, train, steps, lr, rank, dev, log_every=20, batch=BATCH, seq=SEQ, only="blocks")  #:46  
+  def quantise(factors)  #:89  
+  def write(src, dst, packed)  #:103  
+  def control_file(src, dst, seed=0)  #:115  
+  def nll_at_temps(model, valid, dev, temps, batches=64)  #:131  
+  def model_for(path, args, dev)  #:149  
+  def run_check(args, dev, valid, base, model)  #:164  
+  def main(argv=None)  #:190  
 
 # bench/pattern_mine.py (498 lines)
   RUNS = ...  #:38
@@ -2713,11 +2726,12 @@ that needs the body.
   def test_the_counted_terms_scale_the_way_the_line_assumes()  #:20  
   def test_the_fit_recovers_planted_coefficients_and_loo_flags_an_outlier()  #:30  
 
-# tests/test_steopt_rules.py (32 lines)
+# tests/test_steopt_rules.py (60 lines)
   def _units(seed=0)  #:6  
   def test_aug_p2_reproduces_aug()  #:13  
   def test_aug_p4_is_a_different_normaliser()  #:18  
   def test_aug_sched_starts_at_aug_and_decays_to_plain_adam()  #:25  
+  def test_fused_rule_step_matches_the_torch_path()  #:35  
 
 # tests/test_surrogate.py (33 lines)
   def test_a_law_that_exists_is_recovered()  #:6  

@@ -5448,3 +5448,37 @@ free. The free claim is the 3.8x, and the accuracy frontier is 4x on quantisatio
 pair down to 8), matching the FP8-KV operating point of a Llama-3-class stack rather than exceeding it.
 A latent (MLA-style) cache is not available here: A9 measured V at 99% energy needing median rank 40 of
 64, so there is no low-rank direction to store.
+
+## The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms
+
+Measured with `_tmp/prof_step.py` on an idle card, same flags as the arm that once read 960 ms/step
+(reference rung, batch 8, ctx 512, `--int --qat acts`, `--opt rule_grad --boundary 0.5 0.05`,
+determinism off, no activation checkpointing).
+
+| quantity | torch optimizer | fused kernel |
+|---|---:|---:|
+| `train_step` | 280.8 ms | **204.3 ms** |
+| forward / backward | 83.1 / 150.0 ms | 45.9 / 149.3 ms |
+| optimizer self-timed | 24.6 ms/step (`Optimizer.step#RuleAdamW.step` 73.9 ms per 3) | 1.8 ms/step (5.5 ms per 3) |
+| launches per step | 5,488 | **1,095** |
+
+The torch path ran ~15 elementwise kernels per tensor over 76 tensors: `m*beta1`, `m+=g`, `v*beta2`,
+`v+=g*g`, two bias corrections, weight decay, `sqrt`, `div`, `add`, `sub`. `trainer/csrc/rule_step.cu`
+does the same arithmetic in one bandwidth-bound pass that reads g/m/v/p once and writes m/v/p once
+(29.6M params x 7 float accesses = 0.83 GB). Modes mirror `RULES` including epsilon placement
+(`adam` 1e-8 outside the sqrt, `grad` 1e-12 inside it, `aug` 1e-8 outside); `clip`, `tag`, `mix`,
+`aug_sched`, `aug_p*` stay on the torch path, so the kernel can only change what it reimplements.
+
+Equivalence, measured two ways. (1) One step, n = 5,000,003: max relative difference from the torch
+path 7.1e-08 / 1.4e-07 / 2.1e-07 for adam / grad / aug (`tests/test_steopt_rules.py::
+test_fused_rule_step_matches_the_torch_path`, 5 steps, 3 rules, assertion < 1e-6). (2) 200 steps at
+micro/wt2, seed 0: fused 5.9175 and 5.9120, torch 5.9137 and 5.9136, mean gap **+0.0011** against a
+fused-path spread of 0.0055 and a banked single-number repeatability floor of 0.008 nats, so the
+kernel's 1e-7 per-step difference does not move the loss a run reaches.
+
+This is 1.37x on the step and it moves the biggest single fixable item in the profile. What is left, by
+self CUDA time per 3 steps: `_IntLinearBackward` 63.4 ms (96 calls, launch-bound), attention backward
+45.8 + 45.8 ms (sm_75 cutlass kernel, not improvable without sm_80), `dp4a_dw_kernel` 25.5,
+`_IntLinear` 23.6, `dp4a_gemm_kernel` 20.0, `dp4a_dx_kernel` 19.7, `qacts_rows4_kernel` 9.0 (198 calls),
+`qfixed_rows_multi_kernel` 7.7 and `qmax_rows_multi_kernel` 6.1 (192 calls each) — the quantiser trio
+and `_IntLinearBackward` are the next block, at ~50 ms per step together.

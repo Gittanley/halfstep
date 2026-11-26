@@ -12,6 +12,8 @@ straight mixture with the gradient sign helps.
 
 import torch
 
+from trainer import rulestep
+
 
 def _make_grad(c, b):  # the PySR form: gradient inside both the numerator and the denominator
     def _grad(g, mh, vh, _t=0):
@@ -103,6 +105,10 @@ class RuleAdamW(torch.optim.Optimizer):
             self.rule = _make_aug_p(0.1119 if c is None else c, float(rule.removeprefix("aug_p")))
         else:
             self.rule = RULES[rule]
+        # the fused single-launch path; a rule it does not implement keeps the torch path
+        self.mode = rulestep.MODES.get(rule)
+        self.c = 0.1119 if c is None else c
+        self.b = 4.2017 if b is None else b
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -123,6 +129,23 @@ class RuleAdamW(torch.optim.Optimizer):
                 state["step"] += 1
                 t = state["step"]
                 m, v = state["m"], state["v"]
+                if self.mode is not None and p.is_cuda and p.dtype is torch.float32 and p.is_contiguous():
+                    rulestep.step(
+                        p,
+                        g,
+                        m,
+                        v,
+                        self.mode,
+                        b1,
+                        b2,
+                        1 - b1**t,
+                        1 - b2**t,
+                        group["lr"],
+                        group["weight_decay"],
+                        self.c,
+                        self.b,
+                    )
+                    continue
                 m.mul_(b1).add_(g, alpha=1 - b1)
                 v.mul_(b2).addcmul_(g, g, value=1 - b2)
                 mh = m / (1 - b1**t)

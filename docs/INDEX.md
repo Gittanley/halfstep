@@ -60,7 +60,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Local iteration speed (measured 2026-11-21; use these defaults)  #:297
   Handoff: launch runs, read one number  #:328
 
-## NOTES.md (874 lines, 110.3 KB)
+## NOTES.md (875 lines, 110.5 KB)
   Notes  #:1
   Session state (written 2026-11-21, so a compaction cannot lose it)  #:291
   2026-11-21 perf, continued  #:351
@@ -83,7 +83,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   Constant vs statistic (measured 2026-11-26)  #:836
   Rank law (measured 2026-11-26)  #:841
 
-## docs/MEASURED.md (5450 lines, 327.1 KB)
+## docs/MEASURED.md (5484 lines, 329.5 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -294,6 +294,7 @@ current state, and `docs/MEASURED.md` is authoritative for numbers.
   K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5356
   Does K3 stack with GQA (n_kv = 2)?  #:5383
   Why int8 KV is free: the measured chain from quantiser to loss  #:5418
+  The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5452
 
 ## docs/AUDIT.md (305 lines, 16.8 KB)
   Repo audit  #:1
