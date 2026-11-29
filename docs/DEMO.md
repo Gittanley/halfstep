@@ -65,3 +65,12 @@ form because the wording degrades visibly and the demo's job is to show the mode
    depth 1 and broke at depth 2. Per-layer arena fixed it, and `hst_layers(n)` exists to bisect that.
 3. `hst_layers(0)` meant "all layers", so an "embedding only" check silently ran the whole model. Negative
    values now mean zero layers.
+
+## One-click page and the public copy
+
+`python -m wasm.bundle_page` inlines the kernel (base64), the tokenizer table and the 10.49 MiB of weights
+into a single `web/halfstep.html` (14.19 MiB) whose inline module also starts generation on load, so
+double-clicking the file produces prose with no server and no network. Verified from `file://` in headless
+Chrome: state `generating`, 64 tokens, **85.6 tok/s**, 5.1 G-MAC/s, correct prose.
+The same file is published at <https://gittanley.github.io/halfstep-demo/> (measured there through CDP:
+87.9 tok/s, 5.2 G-MAC/s). The training repository itself stays private.
