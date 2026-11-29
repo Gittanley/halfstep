@@ -373,7 +373,7 @@ python -m pytest tests -q
 ```
 
 Durable record: `docs/MEASURED.md` (every number above, with protocol),
-`docs/AUDIT.md` (17 findings, all closed), `docs/RUNBOOK.md`, `NOTES.md`.
+`docs/RUNBOOK.md`, `docs/GRAVEYARD.md`.
 
 ## 9. Artifact
 

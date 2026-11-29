@@ -29,3 +29,16 @@ kaggle/v25/
 
 # build product of `python -m wasm.bundle_page` (published separately as halfstep-demo)
 web/halfstep.html
+
+# internal scratchpad and audits: kept on disk, not published
+NOTES.md
+docs/AUDIT.md
+docs/HANDOFF.md
+# drafts of the announcement, human-written, untracked
+docs/post_ru*.txt
+# repair/experiment arrays: published as a GitHub Release, not in the tree
+model_ref_delta*.npz
+model_ref_scales*.npz
+model_ref_jit*.npz
+model_ref_jitter.npz
+model_ref_newton.npz

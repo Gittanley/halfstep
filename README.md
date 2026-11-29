@@ -10,7 +10,7 @@ A 30M-parameter language model whose body weights are ternary (-1, 0, +1), train
 consumer GPU, and then **priced**: every lever of the training stack — optimizer, quantisation, boundary
 mechanism, step shape, precision, algorithm — is measured end to end in held-out cross-entropy (nats) and
 in wall-clock, and written down as a formula with its gate. The model itself is small enough to run in a
-browser tab at ~100 tokens/s on one CPU core.
+browser tab at 70-120 tokens/s on one CPU core.
 
 Two things live here:
 
@@ -28,15 +28,12 @@ python -m tools.check                  # ~10 s, prints "VERDICT PASS"
 # 2. the tests that touch the model, the optimizer and the laws (~30 s)
 python -m pytest tests -q
 
-# 3. the browser demo: one file, one click, no build step, no network, no framework
-python -m wasm.bundle_page             # builds web/halfstep.html (14.2 MiB, self-contained)
-start web/halfstep.html                # or double-click it: it starts generating prose immediately
+# 3. the laws, re-derived from the recorded curves (~1 s, CPU)
+python -m bench.law_check             # prints "VERDICT PASS: 23 identities"
 ```
 
-`web/halfstep.html` embeds the 10.49 MiB model, the 30 KB kernel and the tokenizer table, so it runs from
-`file://` with no server. The split version (`web/index.html`) fetches `web/model.bin`, `web/hst.wasm` and
-`web/vocab.json` over HTTP and is the faster way to iterate; both generate one token at a time through a
-single WebAssembly matvec over 2-bit codes. Online copy: <https://gittanley.github.io/halfstep-demo/>.
+The browser demo has its own section below, after the measurements: the model's prose is the weakest
+thing in this repository and it should not be the first thing a reader forms an opinion from.
 
 ## Headline numbers
 
@@ -64,6 +61,49 @@ val is 0.0107 nats — anything smaller is not a result):
 The interesting part is not the size of those numbers, it is which ones were *supposed* to work and did
 not: see [docs/GRAVEYARD.md](docs/GRAVEYARD.md), where each refusal has the number that refused it, and
 [docs/MATH.md](docs/MATH.md) for the laws that survived (with their falsification tests).
+
+## The demo
+
+```bash
+python -m wasm.bundle_page             # builds web/halfstep.html (14.2 MiB, self-contained)
+start web/halfstep.html                # or double-click it: it starts generating prose immediately
+```
+
+`web/halfstep.html` embeds the 10.49 MiB model, the 30 KB kernel and the tokenizer table, so it runs from
+`file://` with no server, one thread, no WebGPU: **75 tok/s, 4.5 G-MAC/s, ~32 MiB of memory**, and its
+logits match PyTorch to 8.6e-06. The split version (`web/index.html`) fetches `web/model.bin`,
+`web/hst.wasm` and `web/vocab.json` over HTTP and is the faster way to iterate. The BPE encoder is
+reimplemented in JavaScript and matches SentencePiece on 200/200 held-out lines. Online copy:
+<https://gittanley.github.io/halfstep-demo/> — what it writes is a 30M model's text, capped at 40 tokens
+per story for the reason given under "What does not work".
+
+## What does not work, and why
+
+This is the part a reader should trust most, because it is the part that cost the most to learn:
+
+- **The prose is mediocre and that is the model, not the demo.** A 30M-parameter ternary model holds
+  grammar for about 40 generated tokens and then invents words ("beasted", "Hermalia"). Measured at
+  every sampler setting tried (temperature 0.45–0.7, top-k 5–40, repetition penalty 1.0–1.15), so it is
+  the ceiling of the checkpoint, not a tuning failure. The page says so and cuts each story at 40 tokens.
+- **Better held-out loss does not buy better prose.** The artifact repaired to 1.4307 nats generates
+  *worse* free-running text than the shipped one at 1.5050 — 3.0σ worse on 14 paired seeds. Post-hoc
+  repair minimises teacher-forced loss on one held-out draw, which does not order generation quality.
+- **Most per-weight levers die on Muon.** A boundary mechanism worth −0.1328 on AdamW becomes +0.4041 on
+  Muon; the step mask is a null on Muon (−0.0009) and costs 1.39× step time. Spectral normalisation
+  eats per-weight magnitude. The levers that survive change *which function* the optimizer applies.
+- **Horizon changes the sign of a controller.** `--g-ctrl 16` is −0.1498 at 700 init steps, −0.2227 at
+  3000, and **+0.1440** at 60,000 steps of plain training: once the bump mass falls below its own
+  equilibrium the controller keeps the amplitude clamped and only flips settled codes.
+- **fp16 is a Kaggle-only lever.** 5.1× faster on a T4 (tensor cores), 4.4× *slower* on the GTX 1650
+  SUPER, which has none. A bigger batch is worse per token on both (step time is linear in batch: the
+  trainer is bound per token, not per tile).
+- **Tensor-core int8 GEMM was measured and shelved.** A naive `mma` kernel reached 0.73 T-MAC/s against
+  the dp4a path's 0.93 — weeks of work for a kernel that is not the bottleneck, so it is written down
+  as a refusal rather than attempted.
+- **An epoch is 12 hours here.** That is why every lever is priced in nats *per wall-clock second*, and
+  why a −0.01 lever is only bought when its step cost is zero.
+
+The full list, each with the number that refused it, is [docs/GRAVEYARD.md](docs/GRAVEYARD.md).
 
 ## What is new here, and what is not
 

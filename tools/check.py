@@ -197,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
             print("          " + problem.replace("\n", "\n          "))
     if failed:
         print("\nVERDICT FAIL: %d of %d gates (%s)" % (len(failed), len(gates), ", ".join(failed)))
-        print("do not start GPU work until these pass; NOTES.md has the story behind each gate.")
+        print("do not start GPU work until these pass; docs/RUNBOOK.md has the loop behind each gate.")
         return 1
     print("\nVERDICT PASS: %d gates, 0 failed" % len(gates))
     return 0

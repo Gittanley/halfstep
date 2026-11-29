@@ -3966,7 +3966,7 @@ that needs the body.
   END_GATES = ...  #:183
   def main(argv: list[str] | None = None) -> int  #:186  
 
-# tools/jobs.py (1019 lines)
+# tools/jobs.py (1015 lines)
   LOG_DIR = ...  #:36
   RUNLOG = ...  #:37
   PAIRED = ...  #:39
@@ -3989,10 +3989,10 @@ that needs the body.
   def _summary(text: str, m: dict[str, Any]) -> str  #:812  
   def cmd_list() -> int  #:824  
   def cmd_doctor() -> int  #:832  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:866  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:948  
-  def cmd_next() -> int  #:981  
-  def main(argv: list[str] | None = None) -> int  #:996  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:862  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:944  
+  def cmd_next() -> int  #:977  
+  def main(argv: list[str] | None = None) -> int  #:992  
 
 # tools/kaggle_drive.py (317 lines)
   ROOT = ...  #:25
@@ -4111,20 +4111,20 @@ that needs the body.
   def cmd_serve(args: argparse.Namespace) -> int: # noqa: PLR0912 - the loop is the four threat branches  #:830  
   def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 - one flat verb table  #:886  
 
-# tools/skeleton.py (171 lines)
+# tools/skeleton.py (169 lines)
   ROOT = ...  #:20
   CODE_DIRS = ...  #:21
   DOC_FILES = ...  #:22
-  DOC_DIRS = ...  #:35
-  CU_RE = ...  #:36
-  CU_SKIP = ...  #:37
-  def _first_line(text, limit=120)  #:40  
-  def _signature(lines, node)  #:47  
-  def _py(path, rel, doc=True)  #:57  
-  def _cu(path, rel)  #:87  
-  def build_skeleton()  #:100  
-  def build_index()  #:124  
-  def main(argv=None)  #:151  
+  DOC_DIRS = ...  #:33
+  CU_RE = ...  #:34
+  CU_SKIP = ...  #:35
+  def _first_line(text, limit=120)  #:38  
+  def _signature(lines, node)  #:45  
+  def _py(path, rel, doc=True)  #:55  
+  def _cu(path, rel)  #:85  
+  def build_skeleton()  #:98  
+  def build_index()  #:122  
+  def main(argv=None)  #:149  
 
 # tools/timer.py (174 lines)
   ROOT = ...  #:27

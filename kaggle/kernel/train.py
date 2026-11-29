@@ -51,9 +51,7 @@ def find_cfg(name="cfg.json"):
     """The hand-launched path: a cfg.json inside the attached code dataset carries the config."""
     for d in dirs_holding(name):
         return json.loads((d / name).read_text(encoding="utf-8"))
-    raise SystemExit(
-        "no config: push with tools.kaggle_drive.py, or ship a cfg.json next to the code dataset"
-    )
+    raise SystemExit("no config: push with tools.kaggle_drive.py, or ship a cfg.json next to the code dataset")
 
 
 def find_shard_sets():
@@ -250,6 +248,23 @@ def export(cfg):
     print("exported %s from step %d (%.2f MB)" % (out.name, step, out.stat().st_size / 2**20), flush=True)
 
 
+def run(cfg, shards, valid):
+    """Train, then export.
+
+    --gpus N relaunches the whole run under torchrun and exits the process with the child's return
+    code, so `train_main` raising SystemExit(0) is normal on a 2-GPU card. Letting that exit through
+    skipped the export and v35 finished COMPLETE with no model.npz beside the checkpoint.
+    """
+    from trainer.train import main as train_main
+
+    try:
+        train_main(train_argv(cfg, shards, valid))
+    except SystemExit as exc:
+        if exc.code not in (0, None):
+            raise
+    export(cfg)
+
+
 def main():
     code = ensure_trainer_package(find_code())
     shards, valid = find_shard_sets()
@@ -265,14 +280,10 @@ def main():
     print("config  %s" % cfg, flush=True)
     print("shards  %s (%d files)" % (shards, len(list(shards.iterdir()))), flush=True)
 
-    from trainer.train import main as train_main
-
-    train_main(train_argv(cfg, shards, valid))
-
+    run(cfg, shards, valid)
     # The fetch is what costs wall time, and a full checkpoint carries the optimiser state: three
     # 355 MB files for this rung. Ship the deployable weights too so a result can be retrieved
     # without pulling the training state.
-    export(cfg)
     print("done; outputs in /kaggle/working", flush=True)
 
 

@@ -78,3 +78,30 @@ def test_an_unset_lever_adds_no_flag():
     argv = _module().train_argv(_cfg(), "s", "v")
     for flag in ("--g-ctrl", "--g-open", "--lr", "--opt", "--amp"):
         assert flag not in argv
+
+
+def test_export_still_runs_when_the_trainer_exits_with_the_childs_code(monkeypatch):
+    """--gpus N relaunches under torchrun and exits with the child's return code, which is 0 on
+    success. That exit must not skip the export: v35 did exactly that and produced no model."""
+    import trainer.train as train_mod
+
+    mod = _module()
+    calls = []
+    monkeypatch.setattr(mod, "train_argv", lambda cfg, shards, valid: [])
+    monkeypatch.setattr(train_mod, "main", lambda argv: (_ for _ in ()).throw(SystemExit(0)))
+    monkeypatch.setattr(mod, "export", lambda cfg: calls.append(cfg))
+    mod.run({"rung": "tiny"}, None, None)
+    assert len(calls) == 1
+
+
+def test_a_failed_trainer_does_not_export(monkeypatch):
+    import trainer.train as train_mod
+
+    mod = _module()
+    calls = []
+    monkeypatch.setattr(mod, "train_argv", lambda cfg, shards, valid: [])
+    monkeypatch.setattr(train_mod, "main", lambda argv: (_ for _ in ()).throw(SystemExit(2)))
+    monkeypatch.setattr(mod, "export", lambda cfg: calls.append(cfg))
+    with pytest.raises(SystemExit):
+        mod.run({"rung": "tiny"}, None, None)
+    assert calls == []

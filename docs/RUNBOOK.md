@@ -3,12 +3,11 @@
 This project measures and improves a small language model on one 4 GB GPU. Everything expensive is
 already written; what is left is launching runs and reading one number. This page is the whole loop.
 
-The state of knowledge lives in four files, in this order:
+The state of knowledge lives in three files, in this order:
 
-1. `NOTES.md` - what was just done, the traps, the dead ends that must not be retried.
-2. `docs/MEASURED.md` - every measured result with its protocol and its gate.
-3. `docs/AUDIT.md` - known defects and what is still unfixed.
-4. `docs/superpowers/plans/` - the priced plan for every open item (Tier N, gate, cost).
+1. `docs/MEASURED.md` - every measured result with its protocol and its gate.
+2. `docs/GRAVEYARD.md` - levers that were measured and refused, with the number that refused them.
+3. `docs/PLAN.md` - the priced plan for every open item (Tier N, gate, cost).
 
 ## The loop
 

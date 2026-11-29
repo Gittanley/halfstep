@@ -837,12 +837,8 @@ def cmd_doctor() -> int:
         print("vram free       %.0f of %.0f MiB" % (free / 2**20, total / 2**20))
     print("gpu lock        %s" % _lock_state())
     try:
-        head = proc.run(
-            ["git", "log", "--oneline", "-1"], capture_output=True, text=True, check=False
-        ).stdout.strip()
-        dirty = proc.run(
-            ["git", "status", "--porcelain"], capture_output=True, text=True, check=False
-        ).stdout.strip()
+        head = proc.run(["git", "log", "--oneline", "-1"], capture_output=True, text=True, check=False).stdout.strip()
+        dirty = proc.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=False).stdout.strip()
         print("git             %s%s" % (head, "  (dirty)" if dirty else ""))
     except OSError:
         print("git             unavailable")
@@ -859,7 +855,7 @@ def cmd_doctor() -> int:
 
     lint_rc = _lint(["--strict"])  # prints its own findings
     print("lint            %s" % ("clean" if lint_rc == 0 else "FINDINGS above: fix before paying for GPU time"))
-    print("\nfirst move on any failure: read NOTES.md, then docs/AUDIT.md, then the log in logs/.")
+    print("\nfirst move on any failure: read docs/RUNBOOK.md, then the log in logs/.")
     return lint_rc
 
 

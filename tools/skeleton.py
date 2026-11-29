@@ -22,9 +22,7 @@ CODE_DIRS = ("trainer", "bench", "tests", "tools")
 DOC_FILES = (
     "README.md",
     "AGENTS.md",
-    "NOTES.md",
     "docs/MEASURED.md",
-    "docs/AUDIT.md",
     "docs/PLAN.md",
     "docs/GRAVEYARD.md",
     "docs/PAPER.md",

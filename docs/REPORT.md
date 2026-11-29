@@ -3,7 +3,7 @@
 One machine, one 4 GB card, no tensor cores. The question was never "can a small model be trained"
 but "which of the levers people claim matter actually move the numbers here, and by how much". Every
 figure below was measured on this box; the full protocol, harness and per-arm tables live in
-`docs/MEASURED.md`, and the dead ends are in `NOTES.md` under "Dead ends, do not retry".
+`docs/MEASURED.md`, and the dead ends are in `docs/GRAVEYARD.md` under the lever that was refused.
 
 **Hardware.** GTX 1650 SUPER (TU116, sm 7.5, 20 SMs, 1280 FP32 lanes, **no tensor cores**), 4.00 GB
 VRAM, CUDA 13.4, Windows WDDM. Xeon E5-2620 v3 (6c/12t, AVX2), 15.8 GB RAM. Python 3.14.8,

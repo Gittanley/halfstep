@@ -31,8 +31,8 @@ each gate exists because a specific failure already happened here.
    `silent` gate hunts `parse_known_args`, `except: pass`, `|| true` and unguarded commands in scripts.
 
 **Where the truth lives.** `docs/MEASURED.md` = what was measured, with protocol and se. `docs/MATH.md` =
-closed forms, each pointing at its measurement. `docs/PLAN.md` = what is open, priced, with a gate. `NOTES.md`
-= the running lab notebook including dead ends. `docs/SKELETON.md` = every function signature with line
+closed forms, each pointing at its measurement. `docs/PLAN.md` = what is open, priced, with a gate.
+`docs/GRAVEYARD.md` = levers measured and refused, with the number that refused them. `docs/SKELETON.md` = every function signature with line
 numbers; read it instead of the source when you only need to know what exists.
 
 **How to do one unit of work.**
