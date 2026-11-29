@@ -66,5 +66,11 @@ export function makeVocab(table) {
     return s.replaceAll(SPACE, " ");
   }
 
-  return { encode, decodeTokens, vocab: table.vocab, space: SPACE, eos: ids.get("<|endoftext|>") ?? -1 };
+  // <|endoftext|> is not one piece: it decodes as "▁<", "|>", "<|", "endoft", "endoftext", so the marker is
+  // detected per token id. Any of those pieces ends a story in this model.
+  const eosIds = new Set();
+  (table.pieces || []).forEach((p, i) => {
+    if (/endoftext/.test(p) || /^[\u2581]?(<\|?|\|>|<)$/.test(p)) eosIds.add(i);
+  });
+  return { encode, decodeTokens, vocab: table.vocab, space: SPACE, eos: ids.get("<|endoftext|>") ?? -1, eosIds };
 }
