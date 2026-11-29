@@ -1,9 +1,8 @@
 # halfstep
 
 > **Every line of code and documentation in this repository was written by an AI agent** — a coding agent
-> running in a terminal (the free-pi CLI, whose own status line reports whatever model name the provider
-> serves that day), directed by one human who set the goals, chose what to spend compute on, and paid the
-> electricity. The human does not hand-write the code, and did not hand-write the tables.
+> running in a terminal, directed by one human who set the goals, chose what to spend compute on, and paid
+> the electricity. The human does not hand-write the code, and did not hand-write the tables.
 > Treat what you read here like a lab notebook from a machine: every number has a command behind it, and
 > the ones that failed are recorded next to the ones that worked. Verify before you believe us.
 

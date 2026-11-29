@@ -105,7 +105,7 @@ function sample(lg, temp, rnd) {
   return lg.length - 1;
 }
 
-// xorshift32: deterministic per run, so a shared prompt reproduces on any machine
+// xorshift32, one instance per click, seeded from the browser's CSPRNG
 function rng(seed) { let s = seed | 0 || 1; return () => ((s ^= s << 13), (s ^= s >>> 17), (s ^= s << 5), ((s >>> 0) / 4294967296)); }
 
 state.ready = true;
@@ -118,13 +118,13 @@ $("go").onclick = async () => {
   state.busy = true; $("go").disabled = true;
   const promptIds = ex.vocab.encode($("prompt").value || "Once upon a time");
   const total = Number($("len").value), temp = Number($("temp").value);
-  const rnd = rng(0x9e3779b9);
+  // a fresh seed per click, so the same prompt tells a different story every time
+  const rnd = rng(crypto.getRandomValues(new Uint32Array(1))[0]);
   ex.e.hst_reset();
   const t0 = performance.now();
   for (const t of promptIds) ex.e.hst_step(t);
   const prefillMs = performance.now() - t0;
-  const out = [...promptIds];
-  let done = 0, marks = [];
+  let out = [...promptIds], done = 0, marks = [], story = "";
   $("state").textContent = "generating";
   const genStart = performance.now();
   while (done < total) {
@@ -134,10 +134,19 @@ $("go").onclick = async () => {
       out.push(id);
       ex.e.hst_step(id);
       done++;
-      if (id === ex.vocab.eos) { done = total; break; }
+    }
+    const text = ex.vocab.decodeTokens(out);
+    const cut = text.indexOf("<|endoftext|>");
+    let shown = story + text;
+    if (cut >= 0) { // the marker closes a story: keep it and start the next, so more tokens show more prose
+      story += text.slice(0, cut).trim() + "\n\n";
+      shown = story;
+      out = [...promptIds];
+      ex.e.hst_reset();
+      for (const t of promptIds) ex.e.hst_step(t);
     }
     const secs = (performance.now() - genStart) / 1000;
-    $("out").textContent = ex.vocab.decodeTokens(out);
+    $("out").textContent = shown;
     $("ntok").textContent = String(done);
     $("tps").textContent = (done / secs).toFixed(1);
     $("tmac").textContent = ((2 * 29639680 * done) / secs / 1e9).toFixed(1);
