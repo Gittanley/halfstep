@@ -9005,3 +9005,97 @@ Two corrections to earlier readings, recorded here because they were published:
 - The init-3000 grid is AdamW (no `--opt`), so ids 99-107/115-119 are AdamW+lever; id 129
   (`--opt muon_batch_noemb --lr 0.01`) = 4.6152 and id 133 (AdamW+GCtrl16) = 4.6373 are the two arms worth
   -0.24 and -0.22 against the 4.8600 control.
+
+
+## 2026-11-29 23:5x -- The demo page's number is 1.505 nats, and its own prose drifts to 2.4-3.3 nats
+
+The page said "1.49 nats (perplexity 4.43)" — that was the 32-batch draw (1.4866) rounded up. Re-measured
+at the primary protocol on the artifact the demo actually ships (`model_ref_codes.npz`, 512 batches,
+2,097,152 held-out tokens, `data/shards_valid`):
+
+    model_ref_codes.npz   7.45 MiB   1.5050 nats +-0.0053   ppl 4.504   0.5159 BPB
+
+The page now prints 1.505 nats (ppl 4.50) with its draw size. The 1.40-1.43 numbers belong to a different,
+later lineage (`artifacts/kaggle_hero_v32_emb4_patch.npz` 1.4307, `..._r2_s400.npz` 1.4217) and are not
+the model in the demo.
+
+Why the prose still reads worse than 1.5 nats suggests: generation is out of distribution the moment the
+prompt is finished. `_tmp/quality.mjs` (same wasm kernel, top-k 40, 200 tokens, fixed seed per arm) measures
+the model's NLL on the tokens it wrote itself:
+
+| arm | tokens | self-NLL of its own sample |
+|---|---:|---:|
+| temp 0.5 | 200 | 2.3631 |
+| temp 0.8 | 200 | 2.8672 |
+| temp 1.0 | 200 | 3.3445 |
+| greedy | 200 | loops ("She was a big and she was a big and ...") |
+
+So 1.5 nats is a real held-out number on TinyStories-style text, and 2.4-3.3 nats is what a 30M ternary
+model produces once it free-runs: sentences stay grammatical for ~40 tokens then degrade into "The. She was
+the same." The page's default temperature is now 0.7 (measured between the 0.5 and 0.8 rows).
+
+Second, separate cause of the "gibberish", now fixed: `<|endoftext|>` is not one piece in ts8k — it decodes
+from pieces 380 `▁<`, 381 `|>`, 382 `▁<|`, 384 `endoftext` — so a text `indexOf("<|endoftext|>")` never
+matched and the marker printed inside the prose. Detection is now per token id (`web/vocab.js`
+`makeVocab(...).eosIds`), and the page cuts the story at the marker's first piece (`cutAt`), which also
+removes the seams that glued two stories together. Verified live on the published page: 200 tokens, 2
+paragraphs, no `endoftext` / `<|` / `|>` in the output.
+
+Open: `artifacts/kaggle_hero_v32_model.npz` scores ~0.08 nats BETTER than the shipped artifact yet reads
+noticeably worse under ts8k ("herat", "sheages"). Better held-out nats and worse prose cannot both be true
+for the same tokenizer, so that artifact's export is suspect (wrong `thresh`/boundary, or a different
+tokenizer lineage). Not yet explained.
+
+## 2026-11-30 00:1x -- Better held-out nats make free-running prose WORSE, and the sampler ceiling
+
+Question (user, m09601): the demo page ships the 1.5050-nat artifact while the Kaggle lineage reaches
+1.4307; why not demo the better one? Answer: because prose is a different measurement, and it goes the
+other way.
+
+**Artifact ablation, paired.** Same wasm kernel, same ts8k vocab, temp 0.65 / top-k 40 / penalty 1.1,
+`_tmp/ablate.mjs`; self-NLL is the mean over the model's own generated tokens:
+
+| artifact (npz) | held-out nats (512 batches) | self-NLL | distinct-2 | repeat share | seeds |
+|---|---:|---:|---:|---:|---:|
+| `model_ref_codes.npz` (SHIPPED, demo) | 1.5050 | **2.8511 ± 0.0304** | **0.855** | 0.140 | 14 |
+| `artifacts/kaggle_hero_v32_emb4_patch.npz` | 1.4307 | 2.9687 ± 0.0243 | 0.808 | 0.162 | 14 |
+| `_tmp/w15.npz` | 1.4845 | 2.8306 ± 0.0410 | 0.874 | 0.154 | 10 |
+| `artifacts/kaggle_hero_v32_r4.npz` | 1.4084 | 2.8749 ± 0.0407 | 0.811 | 0.171 | 10 |
+| `artifacts/kaggle_hero_v32_r2_s400.npz` | 1.4217 | 2.9028 ± 0.0504 | 0.843 | 0.155 | 10 |
+| `artifacts/kaggle_hero_v32_model.npz` | 1.4224 | 2.9831 ± 0.0265 | 0.827 | 0.151 | 10 |
+| `artifacts/kaggle_hero_v32_scales.npz` | 1.4143 | 3.0012 ± 0.0424 | 0.868 | 0.156 | 10 |
+
+The shipped artifact frees-runs 0.1176 nats better than the best-repaired Kaggle artifact, at
+se_diff = 0.0390, i.e. **3.0 sigma**. The earlier "the Kaggle artifact reads worse" eyeball is now a
+measurement, and the "its export is suspect" note at the end of the 23:5x section is retracted: nothing
+is wrong with the export. Mechanism (not proven, consistent with the numbers): the repair pipeline
+(refit scales, then a rank-2/4 low-rank patch) minimises teacher-forced loss on a fixed held-out draw;
+the shipped model was trained for one epoch on the corpus. Teacher-forced loss does not order
+free-running quality at this scale, so the demo keeps the artifact with the better prose, and the
+1.43-1.42 numbers belong in the ship table, not in the demo.
+
+**Sampler grid on the shipped artifact** (self-NLL / distinct-2 / repeat share, 5-14 seeds, 80-200 tokens):
+
+| temp | top-k | penalty | self-NLL | distinct-2 | repeat |
+|---:|---:|---:|---:|---:|---:|
+| 0.45 | 20 | 1.1 | 2.5466 | 0.830 | 0.139 |
+| 0.50 | 20 | 1.0 | 2.3217 | 0.558 | 0.338 (loops) |
+| 0.55 | 20 | 1.1 | **2.5663** | **0.863** | 0.174 |
+| 0.55 | 40 | 1.1 | 2.7076 | 0.893 | 0.143 |
+| 0.55 | tail 3.0 | 1.1 | 2.6989 | 0.869 | 0.194 |
+| 0.60 | 20 | 1.0 | 2.5086 | 0.622 | 0.334 |
+| 0.65 | 40 | 1.1 | 2.8551 | 0.896 | 0.139 |
+| 0.70 | 40 | 1.15 | 2.9999 | 0.896 | 0.111 |
+
+Low temperature lowers self-NLL but loops (distinct-2 0.56-0.62); the penalty buys distinct-2 back and
+self-NLL stops being the objective once it is on by design. Page defaults are now **temp 0.55, top-k 20,
+penalty 1.1**, and each story is capped at **40 tokens** because the grammar horizon measured earlier is
+~40 tokens: 200 slider tokens = 5 short stories rather than one rambling one. Page re-measured over CDP
+at the new default: **71.6 tok/s, 4.3 G-MAC/s, 958 chars, 5 stories, no marker leaks, repeat click
+differs** (the top-k insertion pass costs ~17 tok/s against the plain 88 tok/s sampler, and is faster than
+the two full-vocabulary passes it replaced at 62 tok/s).
+
+**Exporter flag removed.** `python -m wasm.export_model --emb-bits 4` wrote a 8.49 MiB file whose emb rows
+were nibbles while `wasm/hst.c` reads int8 rows: the browser then produced byte-fallback garbage
+(`<0x0B>...`, self-NLL 9.0109). The flag and its pack branch are deleted; the kernel contract is int8
+rows, and a 4-bit artifact is re-quantised back to 8 bits on export (same 10.49 MiB).

@@ -32,6 +32,5 @@
   "chunked_ce8": false,
   "init_std": 0.02,
   "subln": false
- },
- "emb_bits": 8
+ }
 }

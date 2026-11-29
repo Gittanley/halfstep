@@ -74,3 +74,32 @@ double-clicking the file produces prose with no server and no network. Verified 
 Chrome: state `generating`, 64 tokens, **85.6 tok/s**, 5.1 G-MAC/s, correct prose.
 The same file is published at <https://gittanley.github.io/halfstep-demo/> (measured there through CDP:
 87.9 tok/s, 5.2 G-MAC/s). The training repository itself stays private.
+
+
+## 2026-11-29 23:5x -- what the page's loss number means, and the two fixes behind the prose
+
+- The number is the shipped artifact's held-out loss at the primary protocol: **1.505 nats, ppl 4.50, 512
+  batches = 2.1M tokens** of `data/shards_valid`. The page previously printed 1.49 (the 32-batch draw).
+- Generation is not held-out: the model's NLL on its own 200-token samples is **2.36 / 2.87 / 3.34 nats** at
+  temperature 0.5 / 0.8 / 1.0, and greedy decoding loops. Prose degrades after roughly 40 tokens; that is
+  the model, not the kernel (logit parity 8.6e-06).
+- `<|endoftext|>` is not a single token in ts8k (pieces 380 `▁<`, 381 `|>`, 382 `▁<|`, 384 `endoftext`), so
+  it is now detected by token id (`makeVocab(...).eosIds`) and the story is cut at its first piece; the
+  marker no longer appears in the prose and stories no longer glue together.
+- Default temperature is 0.7. Probe: `node _tmp/quality.mjs --tokens 200 --temps 0.5,0.8,1.0`.
+
+## 2026-11-30 00:1x -- which artifact the demo ships, and why the prose stops at 40 tokens
+
+Measured, not eyeballed (`docs/MEASURED.md`, `## 2026-11-30 00:1x`): the Kaggle-repaired artifacts carry
+better held-out loss (1.4307-1.4217 vs 1.5050) and generate WORSE free-running prose (self-NLL
+2.97 vs 2.85, 3.0 sigma over 14 seeds). The demo therefore keeps `model_ref_codes.npz`, and the page's
+"held-out loss" row is that artifact's number.
+
+Sampler defaults are temp 0.55, top-k 20, repetition penalty 1.1 (best distinct-2/repeat pair in the
+grid). Each story is cut at 40 tokens and the page starts a new one, so the slider buys more stories
+instead of one drifting ramble. At those settings the page measures 71.6 tok/s and 4.3 G-MAC/s in
+headless Chrome; a longer run keeps grammar for about a clause and then invents words, which is the 30M
+model's size showing.
+
+`wasm/export_model.py` no longer has `--emb-bits`: the kernel reads int8 embedding rows, and the 4-bit
+branch silently produced byte-fallback garbage.

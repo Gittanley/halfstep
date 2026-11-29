@@ -4034,6 +4034,16 @@ that needs the body.
   def run(argv, **kw)  #:16  
   def popen(argv, **kw)  #:21  
 
+# tools/publish.py (66 lines)
+  ROOT = ...  #:18
+  DEMO = ...  #:19
+  SKIP = ...  #:21
+  def run(argv: list[str], cwd: pathlib.Path, check: bool = True) -> subprocess.CompletedProcess  #:24  
+  def dirty(cwd: pathlib.Path) -> list[str]  #:31  
+  def push(cwd: pathlib.Path, message: str | None) -> bool  #:37  
+  def demo() -> None  #:52  
+  def main() -> None  #:59  
+
 # tools/sched.py (972 lines)
   STATE_DIR = ...  #:62
   QUEUE = ...  #:63

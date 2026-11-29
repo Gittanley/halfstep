@@ -4,7 +4,7 @@ One file, one header, no compression: the browser needs `fetch` + one pass, so t
 little-endian and every tensor is packed at the width the kernel reads it:
 
   ternary rows -> 2-bit codes, 4 per byte (trainer/q158.py's mapping) + one fp32 gamma per row
-  embedding    -> int8 per entry + one fp32 scale per row (emb_bits=8) or 4-bit pairs (emb_bits=4)
+  embedding    -> int8 per entry + one fp32 scale per row
   position     -> int8 per entry + one fp32 scale per row
   norms        -> fp32 vectors
 
@@ -55,7 +55,7 @@ def load_model(path):
     return cfg, model.float().state_dict()
 
 
-def build(cfg, sd, out, emb_bits):
+def build(cfg, sd, out):
     out.write(MAGIC)
     out.write(struct.pack("<7i", 1, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
     out.write(struct.pack("<2i", int(cfg.tied), int(cfg.swiglu)))
@@ -66,11 +66,7 @@ def build(cfg, sd, out, emb_bits):
             out.write(codes.tobytes())
             out.write(gamma.astype("<f4").tobytes())
     hi, hi_scale = int8_rows(sd["emb.weight"])
-    if emb_bits == 4:
-        packed = (hi.astype(np.int16) + 8).astype(np.uint8)  # 0..15, one nibble per entry
-        out.write((packed[:, 0::2] | (packed[:, 1::2] << 4)).tobytes())
-    else:
-        out.write(hi.tobytes())
+    out.write(hi.tobytes())
     out.write(hi_scale.astype("<f4").tobytes())
     pos, pos_scale = int8_rows(sd["pos.weight"])
     out.write(pos.tobytes())
@@ -87,24 +83,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="model_ref_codes.npz")
     ap.add_argument("--out", default="web/model.bin")
-    ap.add_argument("--emb-bits", type=int, default=8, choices=(8, 4))
     args = ap.parse_args()
     cfg, sd = load_model(args.src)
     dst = pathlib.Path(args.out)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with dst.open("wb") as f:
-        build(cfg, sd, f, args.emb_bits)
+        build(cfg, sd, f)
     info = {
         "src": args.src,
         "bytes": dst.stat().st_size,
         "params": int(sum(v.numel() for v in sd.values())),
         "cfg": cfg.__dict__,
-        "emb_bits": args.emb_bits,
     }
     pathlib.Path(dir_name := str(dst) + ".json").write_text(json.dumps(info, indent=1), encoding="utf-8")
     print(
-        "wrote %s: %.2f MiB, %d params taken (emb %d-bit)"
-        % (dir_name, info["bytes"] / 2**20, info["params"], args.emb_bits)
+        "wrote %s: %.2f MiB, %d params taken" % (dir_name, info["bytes"] / 2**20, info["params"])
     )
 
 

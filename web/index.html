@@ -41,7 +41,7 @@
     <input id="prompt" type="text" value="Once upon a time there was a little girl named Lily.">
     <div class="row" style="margin-top:14px">
       <div><label for="len">Tokens <span id="lenv">64</span></label><input id="len" type="range" min="8" max="256" step="8" value="64"></div>
-      <div><label for="temp">Temperature <span id="tempv">0.7</span></label><input id="temp" type="range" min="0.2" max="1.4" step="0.1" value="0.7"></div>
+      <div><label for="temp">Temperature <span id="tempv">0.55</span></label><input id="temp" type="range" min="0.2" max="1.4" step="0.05" value="0.55"></div>
       <div style="flex:0 0 auto"><button id="go">Generate</button></div>
     </div>
     <div id="out" style="margin-top:16px">—</div>
@@ -68,7 +68,10 @@
   <div class="note" id="foot">The tokenizer is the model's own 8k SentencePiece BPE table, reimplemented in
   JavaScript: highest-ranked merge first, whitespace collapsed, byte fallback for unseen characters. It
   matches the Python SentencePiece encoder on 200/200 held-out lines (57,882 characters). Weights are
-  fetched once (10.5 MiB) and cached by the browser.</div>
+  fetched once (10.5 MiB) and cached by the browser. Stories are cut at 40 tokens and sampled at
+  temperature 0.55 with top-k 20 and a 1.1 repetition penalty: that is where this 30M model still reads
+  as prose. Longer runs keep the grammar for about a clause and then invent words, which is the model's
+  size showing, not the sampler's.</div>
 </main>
 <script type="module">
 import { makeVocab } from "./vocab.js";
@@ -94,15 +97,28 @@ const ex = await (async () => {
 
 const logits = () => new Float32Array(ex.e.memory.buffer, ex.e.hst_logits(), ex.e.hst_vocab());
 
-function sample(lg, temp, rnd) {
-  let mx = -Infinity;
-  for (const x of lg) if (x > mx) mx = x;
-  const p = new Float64Array(lg.length);
+// top-k 20 with a repetition penalty, measured best of the grid in _tmp/ablate.mjs (5-14 seeds,
+// 80-200 tokens): self-NLL 2.57 nats, distinct-2 0.86, looping 0.17 at temp 0.55. It also beats
+// a tail cut on both text and speed, because one insertion pass replaces two full-vocabulary passes.
+const PENALTY = 1.1, TOPK = 20;
+
+function sample(lg, temp, rnd, seen) {
+  const ci = new Int32Array(TOPK).fill(-1), cv = new Float64Array(TOPK).fill(-Infinity);
+  for (let i = 0; i < lg.length; i++) {
+    const raw = lg[i];
+    const v = !seen[i] ? raw : raw > 0 ? raw / PENALTY : raw * PENALTY;
+    if (v <= cv[TOPK - 1]) continue;
+    let j = TOPK - 1;
+    while (j > 0 && cv[j - 1] < v) { cv[j] = cv[j - 1]; ci[j] = ci[j - 1]; j--; }
+    cv[j] = v; ci[j] = i;
+  }
+  const mx = cv[0];
+  const p = new Float64Array(TOPK);
   let sum = 0;
-  for (let i = 0; i < lg.length; i++) { const v = Math.exp((lg[i] - mx) / temp); p[i] = v; sum += v; }
+  for (let k = 0; k < TOPK; k++) { const v = Math.exp((cv[k] - mx) / temp); p[k] = v; sum += v; }
   let r = rnd() * sum;
-  for (let i = 0; i < lg.length; i++) { r -= p[i]; if (r <= 0) return i; }
-  return lg.length - 1;
+  for (let k = 0; k < TOPK; k++) { r -= p[k]; if (r <= 0) return ci[k]; }
+  return ci[0];
 }
 
 // xorshift32, one instance per click, seeded from the browser's CSPRNG
@@ -127,17 +143,21 @@ $("go").onclick = async () => {
   const t0 = performance.now();
   for (const t of promptIds) ex.e.hst_step(t);
   const prefillMs = performance.now() - t0;
-  let out = [...promptIds], done = 0, marks = [], story = "", last = -1, cutAt = -1;
+  // One story is capped at STORY tokens: grammar holds for about 40 tokens and then drifts, so short
+  // stories read far better than one long ramble while the slider still buys more of them.
+  const STORY = 40;
+  let out = [...promptIds], done = 0, marks = [], story = "", last = -1, cutAt = -1, storyTok = 0, seen = new Uint8Array(ex.vocab.vocab);
   $("state").textContent = "generating";
   const genStart = performance.now();
   while (done < total) {
     const chunk = Math.min(4, total - done);
     for (let k = 0; k < chunk; k++) {
-      last = sample(logits(), temp, rnd);
+      last = sample(logits(), temp, rnd, seen);
       if (cutAt < 0 && ex.vocab.eosIds.has(last)) cutAt = out.length; // the marker can finish mid chunk
       out.push(last);
+      seen[last] = 1;
       ex.e.hst_step(last);
-      done++;
+      done++; storyTok++; if (storyTok >= STORY) cutAt = cutAt < 0 ? out.length : cutAt;
     }
     const text = ex.vocab.decodeTokens(cutAt < 0 ? out : out.slice(0, cutAt));
     let shown = story + text;
@@ -146,6 +166,8 @@ $("go").onclick = async () => {
       shown = story;
       out = [...promptIds];
       cutAt = -1;
+      storyTok = 0;
+      seen = new Uint8Array(ex.vocab.vocab);
       ex.e.hst_reset();
       for (const t of promptIds) ex.e.hst_step(t);
     }
