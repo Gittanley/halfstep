@@ -28,15 +28,21 @@ def run(argv: list[str], cwd: pathlib.Path, check: bool = True) -> subprocess.Co
     return out
 
 
+def dirty(cwd: pathlib.Path) -> list[str]:
+    """Files git would commit here, ignoring the runtime state named in SKIP."""
+    lines = run(["git", "status", "--porcelain"], cwd).stdout.splitlines()
+    return [ln for ln in lines if ln[3:].split("/")[0] not in ("_sched", "logs")]
+
+
 def push(cwd: pathlib.Path, message: str | None) -> bool:
     if message is not None:
         run(["git", "add", "-A", "--", ".", *SKIP], cwd)
-        if run(["git", "status", "--porcelain"], cwd).stdout.strip():
+        if dirty(cwd):
             run(
                 ["git", "-c", "user.email=agent@localhost", "-c", "user.name=halfstep", "commit", "-qm", message],
                 cwd,
             )
-    if run(["git", "status", "--porcelain"], cwd).stdout.strip():
+    if dirty(cwd):
         raise SystemExit(f"{cwd.name}: working tree still dirty, refusing to publish a half-committed state")
     run(["git", "push", "-q", "origin", "HEAD"], cwd)
     print(f"{cwd.name}: pushed {run(['git', 'rev-parse', '--short', 'HEAD'], cwd).stdout.strip()}")
