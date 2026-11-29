@@ -24,6 +24,7 @@ import time
 import numpy as np
 import torch
 
+from bench.ns_batch import batched
 from bench.rule_screen import RUNGS
 from trainer import determinism
 from trainer.data import Shards
@@ -62,17 +63,41 @@ def newton_schulz(g, steps=5, coefs=None):
 class Muon2(torch.optim.Optimizer):
     """Orthogonalised momentum for 2-D weights, AdamW for the rest; `reuse` recycles the direction."""
 
-    def __init__(self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999), steps=5, reuse=1, coefs="stock"):
+    def __init__(
+        self,
+        params,
+        lr=0.02,
+        momentum=0.95,
+        betas=(0.9, 0.999),
+        steps=5,
+        reuse=1,
+        coefs="stock",
+        exclude=(),
+        batch_ns=False,
+    ):
         super().__init__(
             params,
-            {"lr": lr, "momentum": momentum, "betas": betas, "coefs": coefs, "weight_decay": 0.0,
-             "steps": steps, "reuse": reuse},
+            {
+                "lr": lr,
+                "momentum": momentum,
+                "betas": betas,
+                "coefs": coefs,
+                "weight_decay": 0.0,
+                "steps": steps,
+                "reuse": reuse,
+            },
         )
         self._tick = 0
+        # the reference Muon leaves embeddings to Adam: orthogonalising a lookup table's rows is not a
+        # matrix update, and the tied embedding is 36% of this model's Newton-Schulz flops
+        self._dense_only = {id(p) for p in exclude}
+        self._batch_ns = batch_ns
 
     @torch.no_grad()
     def step(self):
         self._tick += 1
+        if self._batch_ns:
+            return self._step_batched()
         for grp in self.param_groups:
             reuse = max(1, int(grp["reuse"]))
             fresh = (self._tick - 1) % reuse == 0
@@ -80,12 +105,11 @@ class Muon2(torch.optim.Optimizer):
                 if p.grad is None:
                     continue
                 st = self.state[p]
-                if p.dim() >= 2:
+                if p.dim() >= 2 and id(p) not in self._dense_only:
                     m = st.setdefault("m", torch.zeros_like(p))
                     m.mul_(grp["momentum"]).add_(p.grad)
                     if fresh or "u" not in st:
-                        st["u"] = newton_schulz(p.grad.add(m, alpha=grp["momentum"]), int(grp["steps"]),
-                                                grp["coefs"])
+                        st["u"] = newton_schulz(p.grad.add(m, alpha=grp["momentum"]), int(grp["steps"]), grp["coefs"])
                     p.mul_(1 - grp["lr"] * grp["weight_decay"])
                     p.add_(st["u"], alpha=-grp["lr"] * max(1.0, p.size(0) / p.size(1)) ** 0.5)
                 else:
@@ -97,6 +121,42 @@ class Muon2(torch.optim.Optimizer):
                     p.mul_(1 - grp["lr"] * grp["weight_decay"])
                     p.addcdiv_(m, v.sqrt().add_(1e-8), value=-grp["lr"])
 
+    @torch.no_grad()
+    def _step_batched(self):
+        """Same iterates, one `bmm` per shape group instead of one per matrix (`bench.ns_batch`)."""
+        grp = self.param_groups[0]
+        reuse = max(1, int(grp["reuse"]))
+        fresh = (self._tick - 1) % reuse == 0
+        mats, dirs = [], []
+        for g in self.param_groups:
+            for p in g["params"]:
+                if p.grad is None:
+                    continue
+                st = self.state[p]
+                if p.dim() >= 2 and id(p) not in self._dense_only:
+                    m = st.setdefault("m", torch.zeros_like(p))
+                    m.mul_(g["momentum"]).add_(p.grad)
+                    if fresh or "u" not in st:
+                        mats.append(p.grad.add(m, alpha=g["momentum"]))
+                        dirs.append(p)
+                else:
+                    m = st.setdefault("m", torch.zeros_like(p))
+                    v = st.setdefault("v", torch.zeros_like(p))
+                    b1, b2 = g["betas"]
+                    m.mul_(b1).add_(p.grad, alpha=1 - b1)
+                    v.mul_(b2).addcmul_(p.grad, p.grad, value=1 - b2)
+                    p.mul_(1 - g["lr"] * g["weight_decay"])
+                    p.addcdiv_(m, v.sqrt().add_(1e-8), value=-g["lr"])
+        if mats:
+            us = batched(mats, int(grp["steps"]), COEFS[grp["coefs"]])
+            for p, u in zip(dirs, us, strict=True):
+                self.state[p]["u"] = u
+        for g in self.param_groups:
+            for p in g["params"]:
+                if p.grad is not None and p.dim() >= 2 and id(p) not in self._dense_only:
+                    p.mul_(1 - g["lr"] * g["weight_decay"])
+                    p.add_(self.state[p]["u"], alpha=-g["lr"] * max(1.0, p.size(0) / p.size(1)) ** 0.5)
+
 
 def decayed(seed=0, n=512, decay=0.9):
     """A matrix with the spectrum a trained weight's momentum has: fast-decaying singular values."""
@@ -104,7 +164,7 @@ def decayed(seed=0, n=512, decay=0.9):
     u = torch.randn(n, n, generator=g)
     v = torch.randn(n, n, generator=g)
     s = torch.tensor([decay**i for i in range(n)])
-    return (u * s) @ v.T / n ** 0.5
+    return (u * s) @ v.T / n**0.5
 
 
 def orthogonality(steps, mat=None):
@@ -127,7 +187,16 @@ def run(budget_s, seed, rung_name, train, valid, device, arm):
     if arm["opt"] == "adam":
         opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, betas=(0.9, 0.95), weight_decay=cfg.weight_decay)
     else:
-        opt = Muon2(model.parameters(), lr=cfg.lr, steps=arm["steps"], reuse=arm["reuse"], coefs=arm["coefs"])
+        excl = [model.emb.weight] if arm.get("noemb") else []
+        opt = Muon2(
+            model.parameters(),
+            lr=cfg.lr,
+            steps=arm["steps"],
+            reuse=arm["reuse"],
+            coefs=arm["coefs"],
+            exclude=excl,
+            batch_ns=bool(arm.get("batched")),
+        )
         opt.param_groups[0]["weight_decay"] = cfg.weight_decay
     shards = Shards(train)
     gen = np.random.default_rng(seed)
@@ -160,14 +229,64 @@ ARMS = (
     {"name": "muon_stock5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "stock", "boundary": None},
     {"name": "muon_refit4", "opt": "muon", "steps": 4, "reuse": 1, "lr": 1.0, "coefs": "refit4", "boundary": None},
     {"name": "muon_refit5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "refit5", "boundary": None},
-    {"name": "muon_refit5_half", "opt": "muon", "steps": 5, "reuse": 1, "lr": 0.5, "coefs": "refit5",
-     "boundary": None},
-    {"name": "muon_wide5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "refit5_wide",
-     "boundary": None},
-    {"name": "muon_refit4_r2", "opt": "muon", "steps": 4, "reuse": 2, "lr": 1.0, "coefs": "refit4",
-     "boundary": None},
-    {"name": "muon_refit4_r4", "opt": "muon", "steps": 4, "reuse": 4, "lr": 1.0, "coefs": "refit4",
-     "boundary": None},
+    {"name": "muon_refit5_half", "opt": "muon", "steps": 5, "reuse": 1, "lr": 0.5, "coefs": "refit5", "boundary": None},
+    {"name": "muon_wide5", "opt": "muon", "steps": 5, "reuse": 1, "lr": 1.0, "coefs": "refit5_wide", "boundary": None},
+    {"name": "muon_refit4_r2", "opt": "muon", "steps": 4, "reuse": 2, "lr": 1.0, "coefs": "refit4", "boundary": None},
+    {"name": "muon_refit4_r4", "opt": "muon", "steps": 4, "reuse": 4, "lr": 1.0, "coefs": "refit4", "boundary": None},
+    # embedding on Adam, as the reference Muon does it: 36% of NS flops removed at no expected cost
+    {
+        "name": "muon_refit4_noemb",
+        "opt": "muon",
+        "steps": 4,
+        "reuse": 1,
+        "lr": 1.0,
+        "coefs": "refit4",
+        "boundary": None,
+        "noemb": True,
+    },
+    {
+        "name": "muon_refit5_noemb",
+        "opt": "muon",
+        "steps": 5,
+        "reuse": 1,
+        "lr": 1.0,
+        "coefs": "refit5",
+        "boundary": None,
+        "noemb": True,
+    },
+    # batched NS: one bmm per shape group, so 18 launches become 5 per multiplication
+    {
+        "name": "muon_refit4_batch",
+        "opt": "muon",
+        "steps": 4,
+        "reuse": 1,
+        "lr": 1.0,
+        "coefs": "refit4",
+        "boundary": None,
+        "batched": True,
+    },
+    {
+        "name": "muon_refit4_batch_noemb",
+        "opt": "muon",
+        "steps": 4,
+        "reuse": 1,
+        "lr": 1.0,
+        "coefs": "refit4",
+        "boundary": None,
+        "batched": True,
+        "noemb": True,
+    },
+    {
+        "name": "muon_refit5_batch_noemb",
+        "opt": "muon",
+        "steps": 5,
+        "reuse": 1,
+        "lr": 1.0,
+        "coefs": "refit5",
+        "boundary": None,
+        "batched": True,
+        "noemb": True,
+    },
 )
 
 
@@ -182,7 +301,12 @@ def main():
     ap.add_argument("--check", action="store_true", help="print NS3 vs NS5 singular-value spread and exit")
     ap.add_argument("--out", default="logs/muon2.json")
     ap.add_argument("--dry", action="store_true", help="one short arm at 20 s to prove the loop runs")
+    # a dry run must never overwrite a paid result file (it did once, 2026-11-27 03:59)
+
+    ap.add_argument("--arms", default=None, help="comma-separated arm names; default is every arm")
     args = ap.parse_args()
+    if args.dry and args.out == "logs/muon2.json":
+        args.out = "logs/muon_dry.json"
     if args.check:
         for n in (1, 2, 3, 5):
             smax, smin, cos = orthogonality(n)
@@ -192,8 +316,11 @@ def main():
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     if args.dry is False:
         print(determinism.enable())
+    want = set(args.arms.split(",")) if args.arms else None
     res = {}
     for arm in ARMS:
+        if want and arm["name"] not in want:
+            continue
         rows = []
         for s in range(1 if args.dry else args.seeds):
             t = time.perf_counter()
@@ -203,6 +330,11 @@ def main():
                 % (rows[-1]["arm"], s, rows[-1]["steps"], time.perf_counter() - t, rows[-1]["val"])
             )
         res[rows[0]["arm"]] = rows
+    if "adam" not in res:  # an --arms subset is scored against the adam rows recorded elsewhere
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(res, f, indent=1)
+        print("wrote %s (no adam arm in this run, so no deltas)" % args.out)
+        return
     base = res["adam"]
     print("\nequal wall-clock deltas against adam (negative is better):")
     bm = float(np.mean([r["val"] for r in base]))

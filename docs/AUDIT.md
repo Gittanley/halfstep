@@ -1,6 +1,6 @@
 # Repo audit
 
-Audited: the whole repo (`J:/ai code gen/FLOAT_OPS`), 2026-11-21. Read-only: this audit changed no code.
+Audited: the whole repo (the repository root), 2026-11-21. Read-only: this audit changed no code.
 
 ## What this repo does
 

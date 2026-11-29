@@ -10,6 +10,7 @@ them out of the ternary set), so only nn.Linear weights are quantised by default
 ternarises the token embedding, which in a tied model is the output projection as well: it was fp32 in
 every forward pass, and post-hoc quantisation of it scores 2.38 against 1.4595 (bench/repair_masters.py).
 """
+
 import math
 
 import torch
@@ -47,8 +48,7 @@ def quantize_ste(w, levels=3):
     top = (levels - 1) / 2
     step = gamma / top
     scaled = w.detach() / step
-    codes = torch.clamp(torch.round(scaled - 0.5) + 0.5 if levels % 2 == 0 else torch.round(scaled),
-                        -top, top)
+    codes = torch.clamp(torch.round(scaled - 0.5) + 0.5 if levels % 2 == 0 else torch.round(scaled), -top, top)
     qd = codes * step
     return qd.detach() + (w - w.detach())
 
@@ -74,7 +74,7 @@ def ternary_ste(w, t=0.5):
     return qd.detach() + (w - w.detach())
 
 
-def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5):
+def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5, dampen=0.0):
     """Ternary forward, boundary-aware straight-through gradient.
 
     Flat STE hands a weight sitting near a switching threshold (`|w|/gamma` about 0.5) the same gradient
@@ -84,8 +84,10 @@ def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5):
     the exporter stay untouched and only the search direction changes.
     """
     if not 0.0 <= a <= 1.0:
-        raise ValueError("boundary amplitude must be in [0, 1], got %r: above 1 the multiplier can turn "
-                         "negative and the row normalisation flips its sign" % (a,))
+        raise ValueError(
+            "boundary amplitude must be in [0, 1], got %r: above 1 the multiplier can turn "
+            "negative and the row normalisation flips its sign" % (a,)
+        )
     gamma = w.detach().abs().mean(dim=1, keepdim=True).clamp_min(1e-12)
     rr = w.detach() / gamma
     # the bump radius IS |rr| (one division, not two: bench/exact_simplify.py E3 measures it exact)
@@ -97,13 +99,20 @@ def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5):
         # exp-free: same bump, one subtract and one clamp. Costs 2.5x less than the Gaussian here.
         g = (1.0 - u).clamp_min(0.0)
     elif shape == "gauss":
-        g = torch.exp(-(u ** 2))
+        g = torch.exp(-(u**2))
     else:
         raise ValueError("unknown boundary shape %r: 'gauss' or 'tri'" % (shape,))
     k = 1.0 + a * (2.0 * g - 1.0)
     # Normalise each row so the MEAN gradient scale is 1: otherwise most weights sit far from the
     # threshold and the arm is a learning-rate cut in disguise, which is a different experiment.
     k = k / k.mean(dim=1, keepdim=True).clamp_min(1e-6)
+    if dampen:
+        # Nagel et al. 2022 (arXiv:2203.11086) oscillation dampening: add a pull toward the master's own
+        # grid point, so a weight that sits between two codes stops flapping. The residual is in gamma
+        # units so one `dampen` means the same thing on every row. `(w - w.detach())` has value 0 and
+        # gradient 1, so the forward value stays EXACTLY qd and only the backward pass gains the term.
+        resid = (w.detach() - qd) / gamma
+        return qd.detach() + (w - w.detach()) * (k + dampen * resid)
     return qd.detach() + (w - w.detach()) * k
 
 
@@ -164,8 +173,9 @@ class QATEmbedding(nn.Module):
         return quantize_ste(self.weight, self.levels)
 
     def forward(self, idx):
-        return F.embedding(idx, self.quantised(), self.padding_idx, self.max_norm, self.norm_type,
-                           self.scale_grad_by_freq, self.sparse)
+        return F.embedding(
+            idx, self.quantised(), self.padding_idx, self.max_norm, self.norm_type, self.scale_grad_by_freq, self.sparse
+        )
 
 
 class FactorEmbedding(nn.Module):
@@ -198,18 +208,17 @@ class QATLinear(nn.Module):
     the swap still updates the master weights, and state_dict names stay usable.
     """
 
-    def __init__(self, lin, levels=3, ef=False, boundary=None, thresh=0.5):
+    def __init__(self, lin, levels=3, ef=False, boundary=None, thresh=0.5, dampen=0.0):
         super().__init__()
         if boundary is not None and levels != 3:
-            raise ValueError("the boundary surrogate is defined for the ternary grid only, got levels=%d"
-                             % levels)
+            raise ValueError("the boundary surrogate is defined for the ternary grid only, got levels=%d" % levels)
         if ef and levels != 3:
-            raise ValueError("error feedback is defined for the ternary grid only, got levels=%d"
-                             % levels)
+            raise ValueError("error feedback is defined for the ternary grid only, got levels=%d" % levels)
         self.levels = levels
         self.ef = ef
         self.boundary = boundary
         self.thresh = thresh
+        self.dampen = dampen
         self.weight = lin.weight
         self.bias = lin.bias
         self.in_features, self.out_features = lin.in_features, lin.out_features
@@ -221,7 +230,7 @@ class QATLinear(nn.Module):
         """The weights this layer uses. With `ef` the residual carries between steps."""
         w = self.weight
         if self.boundary is not None and not self.ef:
-            return ternary_boundary(w, *self.boundary, t=self.thresh)
+            return ternary_boundary(w, *self.boundary, t=self.thresh, dampen=self.dampen)
         if not self.ef:
             return ternary_ste(w, self.thresh) if self.levels == 3 else quantize_ste(w, self.levels)
         # Key the cache on the master's version so a gradient-checkpoint recompute reuses the same
@@ -262,8 +271,8 @@ class ActQuant:
 class QATActLinear(QATLinear):
     """Ternary weight, int8 activation, both straight-through."""
 
-    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None, thresh=0.5):
-        super().__init__(lin, levels, ef, boundary, thresh)
+    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None, thresh=0.5, dampen=0.0):
+        super().__init__(lin, levels, ef, boundary, thresh, dampen)
         self.act = ActQuant(act)
 
     def forward(self, x):
@@ -280,8 +289,18 @@ def factorise_embedding(model, rank):
     return False
 
 
-def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None,
-              boundary=None, thresh=0.5):
+def apply_qat(
+    model,
+    acts=None,
+    embed=False,
+    levels=3,
+    emb_levels=None,
+    ef=False,
+    emb_bits=None,
+    boundary=None,
+    thresh=0.5,
+    dampen=0.0,
+):
     """Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
 
     `embed=True` also ternarises the token embedding (nn.Embedding named `emb`), which a tied model uses
@@ -292,8 +311,13 @@ def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False
     for module in model.modules():
         for name, child in list(module.named_children()):
             if isinstance(child, nn.Linear):
-                setattr(module, name, QATLinear(child, levels, ef, boundary, thresh) if acts is None
-                        else QATActLinear(child, acts, levels, ef, boundary, thresh))
+                setattr(
+                    module,
+                    name,
+                    QATLinear(child, levels, ef, boundary, thresh, dampen)
+                    if acts is None
+                    else QATActLinear(child, acts, levels, ef, boundary, thresh, dampen),
+                )
                 n += 1
             elif embed and name == "emb" and isinstance(child, nn.Embedding):
                 setattr(module, name, QATEmbedding(child, emb_levels or levels, emb_bits))
@@ -304,8 +328,7 @@ def apply_qat(model, acts=None, embed=False, levels=3, emb_levels=None, ef=False
 def code_snapshot(model):
     """Per-layer ternary codes, so a caller can tell how many entries actually change per step."""
 
-    return [quantize_ternary(m.weight.detach().cpu().numpy())[0]
-            for m in model.modules() if isinstance(m, QATLinear)]
+    return [quantize_ternary(m.weight.detach().cpu().numpy())[0] for m in model.modules() if isinstance(m, QATLinear)]
 
 
 def code_change_rate(before, after):
@@ -315,5 +338,3 @@ def code_change_rate(before, after):
         changed += int((a != b).sum())
         total += a.size
     return changed / max(1, total)
-
-

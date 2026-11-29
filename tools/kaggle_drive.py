@@ -13,12 +13,14 @@ by --save-every plus --until: each session trains a slice, saves, and the next o
 """
 
 import argparse
+import hashlib
 import json
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
+
+from tools import proc
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 KAG = [sys.executable, "-m", "kaggle"]
@@ -28,8 +30,17 @@ CODE_FILES = ["trainer", "bench/tc_gemm.cu", "kaggle/kernel/cfg.json"]
 KERNEL_SLUG = "floatops-tinystories-qat"
 
 
+def code_stamp(root=ROOT):
+    """sha1 over every trainer module, so a dataset left behind by an older upload is caught by name."""
+    h = hashlib.sha1()
+    for p in sorted((root / "trainer").rglob("*.py")):
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
 def kag(args, check=True):
-    out = subprocess.run(KAG + args, capture_output=True, text=True, cwd=str(ROOT), check=False)
+    out = proc.run(KAG + args, capture_output=True, text=True, cwd=str(ROOT), check=False)
     if check and out.returncode != 0:
         print(out.stdout + out.stderr)
         raise SystemExit("kaggle %s failed (rc=%d)" % (args[0], out.returncode))
@@ -103,6 +114,8 @@ def upload(args):
             else:
                 (code / src.parent.name).mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, code / src.parent.name / src.name)
+        (code / "trainer").mkdir(exist_ok=True)
+        (code / "trainer" / "CODE_STAMP").write_text(code_stamp(), encoding="utf-8")
         stage_dataset(code, "%s/floatops-code" % user, "floatops code")
         print("uploading code (%d files)..." % sum(1 for _ in code.rglob("*.py")))
         _bump(code, "update")
@@ -150,6 +163,10 @@ def _cfg_from_args(args):
         "opt": args.opt,
         "boundary": args.boundary,
         "thresh": args.thresh,
+        "amp": args.amp,
+        "g_ctrl": args.g_ctrl,
+        "g_open": args.g_open,
+        "lr": args.lr,
     }
 
 
@@ -163,6 +180,7 @@ def push(args):
         meta["id"] = "%s/%s" % (user, KERNEL_SLUG)
         (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
         cfg = _cfg_from_args(args)
+        cfg["code_stamp"] = code_stamp()
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
         out = kag(["kernels", "push", "-p", str(kdir)])
@@ -180,7 +198,24 @@ def push_probe(_args):
         (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
         out = kag(["kernels", "push", "-p", str(kdir)])
         print(out.stdout.strip() or out.stderr.strip())
-    print("probe pushed; poll with: python -m kaggle.drive status-probe")
+    print("probe pushed; poll with: python -m tools.kaggle_drive status-probe")
+
+
+def push_kernel(args):
+    """Push any kernel folder under kaggle/ that carries its own kernel-metadata.json."""
+    user = username()
+    src = ROOT / args.dir
+    with tempfile.TemporaryDirectory() as tmpdir:
+        kdir = pathlib.Path(tmpdir) / src.name
+        shutil.copytree(src, kdir)
+        meta = json.loads((kdir / "kernel-metadata.json").read_text(encoding="utf-8"))
+        meta["id"] = meta["id"].replace("__USER__", user)
+        for i, src_id in enumerate(meta.get("dataset_sources", [])):
+            meta["dataset_sources"][i] = src_id.replace("__USER__", user)
+        (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        out = kag(["kernels", "push", "-p", str(kdir)])
+        print(out.stdout.strip() or out.stderr.strip())
+    print("%s pushed; check with: kaggle kernels status %s" % (meta["id"], meta["id"]))
 
 
 def status(_args):
@@ -241,6 +276,9 @@ def main():
     pu.add_argument("--n-kv", type=int, default=0, help="KV heads; 2 is measured free at -12.5%% params")
     pu.add_argument("--qat-emb4", action="store_true", help="train the tied embedding on its 4-bit grid")
     pu.add_argument("--opt", default="", help="optimizer, e.g. rule_grad (trainer/steopt.py)")
+    pu.add_argument("--g-ctrl", type=int, default=None, help="closed-loop amplitude target G (trainer/gctrl.py)")
+    pu.add_argument("--g-open", type=int, default=None, help="open-loop amplitude target G, no live measurement")
+    pu.add_argument("--lr", type=float, default=None, help="peak learning rate; Muon needs its own ladder")
     pu.add_argument(
         "--boundary",
         nargs=2,
@@ -251,11 +289,20 @@ def main():
     )
     pu.add_argument("--thresh", type=float, default=0.5, help="ternary dead-zone threshold")
     pu.add_argument(
+        "--amp",
+        action="store_true",
+        help="fp16 autocast + GradScaler; on a T4 this is the only way to reach the fp16 tensor cores",
+    )
+    pu.add_argument(
         "--deterministic",
         action="store_true",
         help="keep deterministic kernels (slow on Pascal; measured to stall a 200-step run)",
     )
     pu.set_defaults(fn=push)
+
+    pk = sub.add_parser("push-kernel", help="push kaggle/<dir> that has its own kernel-metadata.json")
+    pk.add_argument("dir")
+    pk.set_defaults(fn=push_kernel)
 
     sub.add_parser("status").set_defaults(fn=status)
     fe = sub.add_parser("fetch")

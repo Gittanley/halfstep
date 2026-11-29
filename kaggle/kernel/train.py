@@ -81,6 +81,7 @@ def ensure_trainer_package(code_dir):
     folder, so `trainer/*.py` arrives as loose files at the dataset root; importing `trainer.train`
     then fails with a confusing ModuleNotFoundError. Detect both layouts.
     """
+    check_stamp(code_dir)
     if (code_dir / "trainer" / "train.py").exists():
         return code_dir
     loose = list(code_dir.glob("train.py"))
@@ -96,6 +97,22 @@ def ensure_trainer_package(code_dir):
     (pkg / "__init__.py").touch()
     print("rebuilt trainer package from %d loose modules in %s" % (len(list(pkg.glob("*.py"))), code_dir), flush=True)
     return WORK
+
+
+def check_stamp(code_dir):
+    """A stale code dataset used to surface as `argument --opt: unknown optimizer 'muon_batch_noemb'`
+    ten seconds in, which reads like a trainer bug rather than an old upload. Name it instead."""
+    want = (CFG or {}).get("code_stamp")
+    have = None
+    for cand in (code_dir / "trainer" / "CODE_STAMP", code_dir / "CODE_STAMP"):
+        if cand.exists():
+            have = cand.read_text(encoding="utf-8").strip()
+            break
+    if want and have != want:
+        raise SystemExit(
+            "code dataset is stale: it carries %r, this push was built for %r. "
+            "Run `python -m tools.kaggle_drive upload --code-only`, then push again." % (have, want)
+        )
 
 
 def build_int_lib(pkg_root, sm):
@@ -170,6 +187,14 @@ def train_argv(cfg, shards, valid):  # noqa: PLR0912
         argv += ["--boundary", str(a), str(s)]
     if cfg.get("thresh"):
         argv += ["--thresh", str(cfg["thresh"])]
+    if cfg.get("g_ctrl"):
+        argv += ["--g-ctrl", str(cfg["g_ctrl"])]
+    if cfg.get("g_open"):
+        argv += ["--g-open", str(cfg["g_open"])]
+    if cfg.get("lr"):
+        argv += ["--lr", str(cfg["lr"])]
+    if cfg.get("amp"):
+        argv += ["--amp", "fp16"]  # the trainer takes --amp {none,fp16}, not a bare flag
     if cfg.get("until"):
         argv += ["--until", str(cfg["until"])]
     if cfg.get("resume"):
@@ -179,6 +204,50 @@ def train_argv(cfg, shards, valid):  # noqa: PLR0912
         print("resuming from %s" % found[0], flush=True)
         argv += ["--resume", str(found[0])]
     return argv
+
+
+def export(cfg):
+    """Writes the deployable model next to the checkpoint, and fails loudly when it writes nothing.
+
+    `ternary` is the form that actually runs: training drives every Linear through `ternary_ste`, so the
+    fp32 masters alone score 7.02 nats against 1.42 for the quantised form (measured on the v32 hero
+    checkpoint). `fp16` remains available for an unquantised run.
+    """
+    if cfg.get("export", "ternary") == "none":
+        return
+    ck = WORK / "ck.pt"
+    if not ck.exists():
+        raise SystemExit("export %r requested but %s was never written" % (cfg["export"], ck))
+    from trainer.configs import get as get_rung
+    from trainer.export import save as export_save
+    from trainer.export import save_compressed as export_compressed
+    from trainer.loop import load_ckpt
+    from trainer.model import TinyLM
+
+    if cfg["export"] == "ternary" and cfg.get("qat", "none") == "none":
+        raise SystemExit("ternary export needs a --qat run: the fp32 masters of a plain run are the model")
+    model = TinyLM(get_rung(cfg["rung"]).model)
+    step, _ = load_ckpt(ck, model)
+    if cfg["export"] == "ternary":
+        from trainer.qat import apply_qat
+
+        bnd = tuple(cfg["boundary"]) if cfg.get("boundary") else None
+        apply_qat(
+            model,
+            None if cfg["qat"] == "weights" else "token",
+            embed=bool(cfg.get("qat_emb4")),
+            emb_bits=4 if cfg.get("qat_emb4") else None,
+            boundary=bnd,
+            thresh=cfg.get("thresh", 0.5),
+        )
+        out = WORK / "model.npz"
+        export_compressed(model, out, emb_bits=8)
+    else:
+        out = WORK / ("model." + cfg["export"])
+        export_save(model, out, cfg["export"])
+    if not out.exists() or out.stat().st_size == 0:
+        raise SystemExit("export %r produced no bytes at %s" % (cfg["export"], out))
+    print("exported %s from step %d (%.2f MB)" % (out.name, step, out.stat().st_size / 2**20), flush=True)
 
 
 def main():
@@ -203,19 +272,7 @@ def main():
     # The fetch is what costs wall time, and a full checkpoint carries the optimiser state: three
     # 355 MB files for this rung. Ship the deployable weights too so a result can be retrieved
     # without pulling the training state.
-    if cfg.get("export", "fp16") != "none":
-        ck = WORK / "ck.pt"
-        if ck.exists():
-            from trainer.configs import get as get_rung
-            from trainer.export import save as export_save
-            from trainer.loop import load_ckpt
-            from trainer.model import TinyLM
-
-            model = TinyLM(get_rung(cfg["rung"]).model)
-            load_ckpt(ck, model)
-            out = WORK / ("model." + cfg["export"])
-            export_save(model, out, cfg["export"])
-            print("exported %s (%.1f MB)" % (out, out.stat().st_size / 2**20), flush=True)
+    export(cfg)
     print("done; outputs in /kaggle/working", flush=True)
 
 

@@ -10,23 +10,25 @@ gate is stated in steps; the held-out loss at equal steps is the secondary read 
 import argparse
 import json
 import pathlib
+import sys
 import time
 
 import numpy as np
 import torch
 
-from bench import control_cache
+from bench import control_cache, data_guard
 from bench.qat_screen import paired
 from trainer import configs, determinism, sketch
 from trainer.configs import LADDER
-from trainer.data import Shards
+from trainer.data import open_shards
 from trainer.diag import grad_norm as diag_grad
 from trainer.diag import pred_stats as diag_pred
 from trainer.diag import resid_stats as diag_resid
 from trainer.diag import sample as diag_sample
 from trainer.eval import eval_loss, heldout_batches
+from trainer.export import save_compressed
 from trainer.gctrl import GCtrl
-from trainer.loop import TrainCfg, lr_at, train_step
+from trainer.loop import Muon, TrainCfg, lr_at, train_step
 from trainer.model import TinyLM
 from trainer.qat import apply_qat
 from trainer.steopt import RuleAdamW
@@ -35,7 +37,7 @@ RUNGS = {r.name: r for r in LADDER}
 RULES = ["adam", "grad", "aug", "clip", "tag", "mix", "aug_sched", "aug_p2", "aug_p3", "aug_p4"]
 
 
-def run(
+def run(  # noqa: PLR0912, PLR0915 - one arm builder; splitting it would only move the branches
     rung,
     seed,
     steps,
@@ -56,6 +58,8 @@ def run(
     split=False,
     g_target=None,
     g_s=0.05,
+    artifact=None,
+    opt_name="adam",
 ):
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -68,16 +72,14 @@ def run(
     ghist = []
     cfg = rung.train
     cfg = TrainCfg(**{**cfg.__dict__, "total_steps": steps, "lr": cfg.lr * lr_scale})
-    opt = RuleAdamW(
-        [p for p in model.parameters() if p.requires_grad],
-        rule=rule,
-        lr=cfg.lr,
-        betas=(0.9, 0.95),
-        c=grad_c,
-        b=grad_b,
-        total=steps,
-    )
-    shards = Shards(train_dir)
+    params = [p for p in model.parameters() if p.requires_grad]
+    if opt_name == "muon":
+        # Muon ignores the rule: the boundary/controller acts on the model's STE, so the gradient it
+        # sees is already the shaped one. That is exactly the composition question (PLAN X.6 item 2).
+        opt = Muon(params, lr=cfg.lr)
+    else:
+        opt = RuleAdamW(params, rule=rule, lr=cfg.lr, betas=(0.9, 0.95), c=grad_c, b=grad_b, total=steps)
+    shards = open_shards(train_dir)
     gen = np.random.default_rng(seed)
     curve, diag, t0 = [], [], time.perf_counter()
     prev = None
@@ -115,9 +117,7 @@ def run(
                     )
                 )
             pred = diag_pred(lg)
-            row, prev = diag_sample(
-                model, prev, band=band, opt=opt, tok_loss=tl, vp=vp, resid=resid, pred=pred
-            )
+            row, prev = diag_sample(model, prev, band=band, opt=opt, tok_loss=tl, vp=vp, resid=resid, pred=pred)
             row.update(step=step, loss=out["loss"], gn=diag_grad(model))
             if sketch_k:
                 book = sketch.Book(k=sketch_k)
@@ -128,6 +128,8 @@ def run(
             diag.append(row)
     dt = time.perf_counter() - t0
     out = {"seed": seed, "rule": rule, "val": eval_loss(model, eval_batches, device), "curve": curve, "sec": dt}
+    if artifact:
+        out["artifact"] = _write_artifact(model, artifact)
     if split:
         # M6: half the held-out set decides, the other half confirms; a verdict that flips is selection noise
         half = len(eval_batches) // 2
@@ -156,8 +158,23 @@ def _gctrl_arms(args):
     """The controller's own arm: starts at the default boundary and moves `a` from there."""
     if not args.g_ctrl:
         return []
-    return [(f"{r}_gctrl{args.g_ctrl:g}", (0.5, args.g_ctrl_s, "gauss"), r, None, args.thresh[0])
-            for r in args.rules]
+    return [(f"{r}_gctrl{args.g_ctrl:g}", (0.5, args.g_ctrl_s, "gauss"), r, None, args.thresh[0]) for r in args.rules]
+
+
+def _write_artifact(model, path):
+    """The end-to-end price: write the file this arm would ship and report its bytes."""
+    pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
+    save_compressed(model, path, emb_bits=8)
+    return {"path": path, "bytes": pathlib.Path(path).stat().st_size}
+
+
+def _tag(rule, grad_c, boundary, g_target):
+    """A filename that keeps two arms of one run apart."""
+    if g_target:
+        return f"{rule}_gctrl{g_target:g}"
+    if boundary:
+        return f"{rule}_bnd{boundary[0]:g}s{boundary[1]:g}"
+    return f"{rule}_c{grad_c:g}" if grad_c is not None else rule
 
 
 def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_target=None):
@@ -178,9 +195,11 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_
             boundary=boundary,
             diag_every=args.diag_every,
             band=0.25,
+            g_target=g_target,
             deterministic=args.deterministic,
             sketch_k=args.sketch,
             acts=args.acts,
+            opt=args.opt,
         )
         if sig in cache:
             rows.append(cache[sig])
@@ -204,6 +223,10 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_
             acts=args.acts,
             g_target=g_target,
             g_s=args.g_ctrl_s,
+            opt_name=args.opt,
+            artifact=None
+            if not args.artifact_dir
+            else f"{args.artifact_dir}/{_tag(rule, grad_c, boundary, g_target)}_s{s}.npz",
         )
         if args.cache:
             control_cache.put(cache, sig, row, args.cache)
@@ -228,17 +251,29 @@ def _summary(res, args):
         print(line)
     pathlib.Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     pathlib.Path(args.out).write_text(
-        json.dumps({"rung": args.rung, "vocab": _rung(args).model.vocab, "steps": args.steps, "target": target,
-                    "runs": res}, indent=1), encoding="utf-8"
+        json.dumps(
+            {"rung": args.rung, "vocab": _rung(args).model.vocab, "steps": args.steps, "target": target, "runs": res},
+            indent=1,
+        ),
+        encoding="utf-8",
     )
     print("wrote %s" % args.out)
 
 
-def main():
+def _artifact_arg(ap):
+    ap.add_argument(
+        "--artifact-dir",
+        default="",
+        help="write each arm's shippable npz here (save_compressed, emb_bits=8) and record its bytes",
+    )
+
+
+def main():  # noqa: PLR0915
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
-    ap.add_argument("--vocab", type=int, default=None,
-                    help="override the rung's vocabulary (a 4096 tokenizer needs a 4096 head)")
+    ap.add_argument(
+        "--vocab", type=int, default=None, help="override the rung's vocabulary (a 4096 tokenizer needs a 4096 head)"
+    )
     ap.add_argument("--rules", nargs="+", default=RULES, choices=RULES)
     ap.add_argument("--steps", type=int, default=700)
     ap.add_argument("--seeds", type=int, default=3)
@@ -254,8 +289,12 @@ def main():
         help="coefficient of g per arm; one arm per value (T14.3 used 0.1119)",
     )
     ap.add_argument("--grad-b", type=float, default=None, help="scale of g inside the sqrt of the grad rule")
-    ap.add_argument("--g-ctrl", type=float, default=0.0,
-                    help="boundary controller: hold the row-mean amplification G at this value (0 = off)")
+    ap.add_argument(
+        "--g-ctrl",
+        type=float,
+        default=0.0,
+        help="boundary controller: hold the row-mean amplification G at this value (0 = off)",
+    )
     ap.add_argument("--g-ctrl-s", type=float, default=0.05, help="bump width the controller monitors")
     ap.add_argument(
         "--boundary",
@@ -274,6 +313,12 @@ def main():
     )
     ap.add_argument(
         "--boundary-shape", default="gauss", choices=["gauss", "tri"], help="bump shape: exp or exp-free triangular"
+    )
+    ap.add_argument(
+        "--opt",
+        default="adam",
+        choices=["adam", "muon"],
+        help="optimizer: RuleAdamW (rules apply) or Muon, which ignores the rule but sees the same STE gradient",
     )
     ap.add_argument(
         "--thresh",
@@ -306,6 +351,7 @@ def main():
         "diag step at the reference rung, 10 ms at micro)",
     )
     ap.add_argument("--out", default="logs/rule_screen.json")
+    _artifact_arg(ap)
     ap.add_argument(
         "--cache",
         default="logs/controls.json",
@@ -319,6 +365,7 @@ def main():
         help="allow non-reproducible reductions: two identical runs then differ by up to 0.19 nats mid-run",
     )
     args = ap.parse_args()
+    data_guard.guard(args.train, args.val, allow="--allow-cross-corpus" in sys.argv)
     if args.deterministic:
         # a cached control equals a fresh one only if the run is reproducible
         print(determinism.enable())
@@ -359,6 +406,8 @@ def main():
         for c in args.grad_c
     ]
     arms += _gctrl_arms(args)
+    if args.opt == "muon":  # the label carries the optimizer, so its rows can never be read as an Adam arm
+        arms = [("muon_" + label, *rest) for label, *rest in arms]
     cache = control_cache.load(args.cache) if args.cache and not args.fresh else {}
     reused = 0
     for label, boundary, rule, grad_c, thresh in arms:

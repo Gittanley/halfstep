@@ -160,7 +160,7 @@ push-time literal is injected, so a UI launch is enough:
 1. `python -u -m tools.kaggle_drive upload --code-only` refreshes the code dataset including that
    cfg.json. This starts no run; it only publishes a dataset version.
 2. Open `https://www.kaggle.com/code/<you>/floatops-tinystories-qat`, attach
-   `ratormouse/tinystories-shards` and the code dataset, accelerator `GPU T4 x2`, and press Run All.
+   `<your-kaggle-user>/tinystories-shards` and the code dataset, accelerator `GPU T4 x2`, and press Run All.
    The kernel prints `config {...}` first: check it says `rule_grad`, `boundary [0.5, 0.05]`, `int`.
 3. ~3.1 h. The output artifact is `/kaggle/working/ck.pt`; download it, then
    `python -m bench.fisher_quant --ckpt ck.pt --write model_ref_codes.npz --write-top 0.30 --rank fisher

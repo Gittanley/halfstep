@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import statistics
+import time
 from pathlib import Path
 
 import numpy as np
@@ -78,9 +79,31 @@ def generated(model, sp, human, dev, new_tokens=140):
     return texts
 
 
+def speed(model, dev, batch=BATCH, seq=SEQ, iters=5):
+    """Prefill throughput: tokens/s for one forward over a full window, median of `iters`.
+
+    Runs on CPU by default: the GPU lane is usually busy training, and a contended timing is not a number.
+    """
+    x = torch.randint(0, 8192, (batch, seq), device=dev)
+    with torch.no_grad():
+        for _ in range(2):
+            model(x)
+        times = []
+        for _ in range(iters):
+            t0 = time.perf_counter()
+            model(x)
+            times.append(time.perf_counter() - t0)
+    return batch * seq / statistics.median(times), statistics.median(times) * 1e3
+
+
+def fp32_mib(model):
+    return sum(p.numel() * p.element_size() for p in model.parameters()) / 2**20
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
+    ap.add_argument("--speed", action="store_true", help="also time a fp32 dequantised forward on CPU")
     ap.add_argument("--batches", type=int, default=512)
     ap.add_argument("--stories", type=int, default=8)
     args = ap.parse_args(argv)
@@ -117,6 +140,12 @@ def main(argv=None):
                 "q": quarters,
             }
         )
+        if args.speed:
+            cpu = TinyLM(get("reference").model)
+            load_compressed(path, cpu)
+            tok_s, ms = speed(cpu.eval(), torch.device("cpu"))
+            rows[-1].update({"tok_s": tok_s, "fwd_ms": ms, "fp32_mib": fp32_mib(cpu)})
+            print(f"  {Path(path).name}: cpu fp32 dequant forward {ms:.0f} ms/window = {tok_s:,.0f} tok/s", flush=True)
         print(
             f"  {Path(path).name}: nats {nats:.4f} +-{se:.4f}  top1 {acc:.3%}  "
             f"quarters {['%.3f' % q for q in quarters]}",
@@ -135,6 +164,8 @@ def main(argv=None):
         )
 
     # generation quality is a separate axis: a smaller artifact can lose it while losing little loss
+    if args.stories < 1:  # a statistics.fmean over zero stories is an error, not an empty table
+        return 0
     print()
     sp = spm.SentencePieceProcessor(model_file=TOKENIZER)
     human = human_sample(str(VALID_TEXT), args.stories)

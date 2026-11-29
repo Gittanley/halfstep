@@ -21,9 +21,9 @@ import numpy as np
 
 from bench import control_cache
 from bench.knob_table import record
-from bench.noise_floor import heldout_batches
 from bench.qat_guard import boundary_ok
 from bench.rule_screen import RUNGS, run
+from trainer.eval import heldout_batches
 
 # Ranges are (lo, hi) in the knob's own units. Anchors are chosen so that lo or hi is a setting the
 # repo has already measured alone: a sweep whose endpoints are unknown quantities cannot be checked.

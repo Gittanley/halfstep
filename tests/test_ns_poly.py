@@ -19,3 +19,16 @@ def test_the_coefficients_muon2_ships_are_the_fitted_ones():
     assert COEFS["refit4"] == (3.1874, -4.4350, 2.1379)
     assert ns_poly.band(*COEFS["refit5"], 5)[0] < 0.05
     assert ns_poly.band(*COEFS["stock"], 5)[0] > 0.3
+
+
+def test_band_multi_reproduces_the_shipped_triple():
+    for steps in (1, 3, 5):
+        assert abs(ns_poly.band_multi([ns_poly.A_STD, ns_poly.B_STD, ns_poly.C_STD], steps)[0]
+                   - ns_poly.band(ns_poly.A_STD, ns_poly.B_STD, ns_poly.C_STD, steps)[0]) < 1e-12
+
+
+def test_a_seventh_power_buys_nothing_at_equal_steps():
+    """The degree-7 family costs one more matmul per step and measured the same band, so it is dead."""
+    quintic = ns_poly.band(3.8492, -4.5344, 1.5144, 3)[0]
+    seventh = ns_poly.band_multi([3.8482, -4.5468, 1.5268, -0.0016], 3)[0]
+    assert abs(seventh - quintic) < 0.01 * quintic + 0.002, (quintic, seventh)

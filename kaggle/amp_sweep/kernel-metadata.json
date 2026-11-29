@@ -1,0 +1,18 @@
+{
+  "id": "__USER__/floatops-amp-sweep",
+  "title": "floatops amp sweep",
+  "code_file": "amp_sweep.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4x2",
+  "dataset_sources": [
+    "__USER__/floatops-code",
+    "__USER__/tinystories-shards"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

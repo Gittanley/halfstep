@@ -26,3 +26,6 @@ model_ref_*.pt-*.pt
 data/hf/
 kaggle/fresh/
 kaggle/v25/
+
+# build product of `python -m wasm.bundle_page` (published separately as halfstep-demo)
+web/halfstep.html

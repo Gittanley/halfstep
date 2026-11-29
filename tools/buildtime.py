@@ -10,11 +10,12 @@ commits, so build-only commits are the ones to read (`plan:`, `testbed:`, `mathl
 
 import argparse
 import statistics
-import subprocess
+
+from tools import proc
 
 
 def commits(limit=200):
-    out = subprocess.run(
+    out = proc.run(
         ["git", "log", "-%d" % limit, "--date=format:%s", "--format=%ad\t%h\t%s"],
         capture_output=True,
         text=True,

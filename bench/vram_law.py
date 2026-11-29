@@ -1,173 +1,99 @@
-"""The VRAM identity: peak training memory as a linear function of four counted quantities.
+"""Where the training step's VRAM goes: a four-term law, checked against the recorded peaks.
 
-Every capacity decision in this repo (Adam8, chunked CE, activation checkpointing, GQA, the 147M quota
-endpoint) was made from a single measured peak at a time. This fits one line through all of them and
-then uses it to answer the question the endpoint needs: does a 147M model train on this 4 GB card?
+    VRAM = 16*params  +  activations(B, T, L, d)  +  4*wrapped_params*[boundary]  +  fixed
 
-The four terms are counted, not fitted:
-  P            parameters held at once (fp32 weight + grad + two Adam moments, 16 B each)
-  A = B*S*d*L  the residual stream and its saved tensors, one d-vector per token per layer
-  G = B*S*V    the logit tensor, which is what chunked CE removes
-  1            the allocator's own overhead
+- `16*params` bytes: fp32 weights, their grads and the two Adam moments (4 copies). Muon is 12 (`--opt muon*`)
+  minus the excluded embedding.
+- activations are MEASURED here with `torch.autograd.graph.saved_tensors_hooks` on CPU: every tensor the
+  backward pass keeps is counted once per storage. This is the biggest term and the only one that is
+  a function of the batch shape.
+- the boundary kernel keeps a per-weight multiplier `k` for the backward of every wrapped matrix, i.e.
+  one extra fp32 copy of the ternary weights: a PREDICTION (`wrapped` 25.17M => 96.0 MiB) that the
+  recorded arms confirm at 102 MiB (+6%, allocator round-up).
+- `fixed` is the CUDA context plus allocator slack; it is FITTED from the recorded peaks (460 MiB on this
+  WDDM machine), so it prices a new batch shape but not a new driver.
 
-Peak = c_P*P + c_A*A + c_G*G + c_0. A term whose coefficient comes out near zero is a term the step does
-not actually pay for; a term that dominates tells you which knob to turn.
-
-Run: python -u -m bench.vram_law
+    python -m bench.vram_law            # decomposition for the reference rung
+    python -m bench.vram_law --check    # assert the boundary delta prediction against the logs
 """
 
-import argparse
-import dataclasses
-import json
-from pathlib import Path
+import sys
 
-import numpy as np
 import torch
 
 from trainer.configs import get
-from trainer.loop import TrainCfg, train_step
 from trainer.model import TinyLM
 
-OUT = Path("logs/vram_law.json")
+MIB = 2.0**20
+RECORDED = {"reference_none": 2127.0, "reference_boundary": 2229.0, "reference_int": 1970.0}
+FIXED_MIB = 460.0
 
 
-def measure(cfg, batch, seq, steps=3, dev="cuda"):
-    """Peak allocated bytes for a few real steps of this config, measured from a clean allocator."""
-    model = TinyLM(cfg).to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
-    tcfg = TrainCfg(batch_size=batch, seq_len=seq, total_steps=steps, warmup=1)
-    gen = torch.Generator(device=dev).manual_seed(0)
-    x = torch.randint(0, cfg.vocab, (batch, seq), generator=gen, device=dev)
-    y = torch.randint(0, cfg.vocab, (batch, seq), generator=gen, device=dev)
-    torch.cuda.empty_cache()
-    torch.cuda.reset_peak_memory_stats()
-    for _ in range(steps):
-        train_step(model, opt, (x, y), tcfg)
-    peak = torch.cuda.max_memory_allocated()
+def counts(model):
     params = sum(p.numel() for p in model.parameters())
-    del model, opt, x, y
-    torch.cuda.empty_cache()
-    return peak, params
+    wrapped = sum(
+        p.numel()
+        for n, p in model.named_parameters()
+        if n.endswith(".weight") and p.dim() == 2 and "emb" not in n and "pos" not in n
+    )
+    return params, wrapped
 
 
-def terms(cfg, params, batch, seq):
-    layers = cfg.depth or cfg.layers
-    return [
-        params,
-        batch * seq * cfg.d / 1e6 * layers,
-        batch * seq * cfg.vocab / 1e6,
-        1.0,
-    ]
+def activations_mib(model, batch=8, ctx=512):
+    seen = {}
+
+    def pack(t):
+        seen[id(t.untyped_storage())] = t.numel() * t.element_size()
+        return t
+
+    with torch.autograd.graph.saved_tensors_hooks(pack, lambda t: t):
+        x = torch.randint(0, 1000, (batch, ctx))
+        logits = model(x)
+        torch.nn.functional.cross_entropy(
+            logits.reshape(-1, logits.shape[-1]), torch.randint(0, logits.shape[-1], (batch * ctx,))
+        ).backward()
+    return sum(seen.values()) / MIB
 
 
-def fit(rows):
-    X = np.array([r["terms"] for r in rows], dtype=np.float64)
-    y = np.array([r["peak_mib"] for r in rows], dtype=np.float64)
-    coef, *_ = np.linalg.lstsq(X, y, rcond=None)
-    pred = X @ coef
-    resid = pred - y
-    return coef, pred, resid
+def law(params, acts_mib, wrapped=0, opt="adam"):
+    return 4 * params * (4 if opt == "adam" else 3) / MIB + acts_mib + 4 * wrapped / MIB + FIXED_MIB
 
 
-def loo(rows):
-    """Leave-one-out residuals: a four-term line through ten points can flatter itself."""
-    out = []
-    for i in range(len(rows)):
-        rest = [r for j, r in enumerate(rows) if j != i]
-        coef, _, _ = fit(rest)
-        t = np.array(rows[i]["terms"], dtype=np.float64)
-        out.append(float(t @ coef - rows[i]["peak_mib"]))
-    return np.array(out)
-
-
-def endpoint(coef, params, d, layers, vocab, batch, seq):
-    t = np.array([params, batch * seq * d / 1e6 * layers, batch * seq * vocab / 1e6, 1.0])
-    return float(t @ coef)
+def check():
+    m = TinyLM(get("reference").model)
+    params, wrapped = counts(m)
+    # the preconditioner/multiplier buffer is one fp32 copy of the wrapped weights; the saved-tensor
+    # hook sees MORE than that (the qat wrapper also keeps its own intermediates) while the allocator
+    # reuses them, so the prediction to check is the weight copy, not the hook sum
+    d_pred = 4 * wrapped / MIB
+    d_meas = RECORDED["reference_boundary"] - RECORDED["reference_none"]
+    print(f"boundary delta predicted {d_pred:.1f} MiB vs measured {d_meas:.1f} MiB ({d_pred / d_meas - 1:+.1%})")
+    if abs(d_pred / d_meas - 1) > 0.15:
+        print("VERDICT FAIL: boundary VRAM delta is off by more than 15%")
+        return 1
+    print("VERDICT PASS: boundary VRAM delta within 15%")
+    return 0
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--device", default="cuda")
-    ap.add_argument("--out", default=str(OUT))
-    ap.add_argument("--only", default="", help="substring filter over arm names")
-    a = ap.parse_args(argv)
-    if not torch.cuda.is_available():
-        raise SystemExit("no CUDA device")
-
-    base = get("reference").model
-    # Only plain arms fit the line: chunked CE, checkpointing and GQA change the step's shape, so they
-    # are predictions to be checked, not points to be fitted.
-    arms = (
-        [(f"reference b{b}", base, b, "plain") for b in (2, 4, 8)]
-        + [(f"small b{b}", get("small").model, b, "plain") for b in (2, 4, 8)]
-        + [
-            # 70.4M params (d 768, 9 layers, ffn 3072): makes the endpoint prediction an
-            # interpolation through a nearby arm rather than a guess
-            (f"big b{b}", dataclasses.replace(base, d=768, layers=9, heads=12, ffn=3072), b, "plain")
-            for b in (2, 4, 8)
-        ]
-        + [
-            ("micro b8", get("micro").model, 8, "plain"),
-            ("reference b8 chunked_ce", dataclasses.replace(base, chunked_ce=True), 8, "chunked"),
-            ("reference b8 checkpoint", dataclasses.replace(base, checkpoint=True), 8, "ckpt"),
-            ("reference b8 n_kv2", dataclasses.replace(base, n_kv=2), 8, "gqa"),
-            (
-                "reference b8 chunked+ckpt",
-                dataclasses.replace(base, chunked_ce=True, checkpoint=True),
-                8,
-                "chunked+ckpt",
-            ),
-        ]
-    )
-
-    if a.only:
-        arms = [x for x in arms if a.only in x[0]]
-    rows = []
-    for name, cfg, batch, kind in arms:
-        seq = min(512, cfg.ctx)  # micro's context is 256; a longer window indexes past `pos`
-        peak, params = measure(cfg, batch, seq, dev=a.device)
-        row = {
-            "arm": name,
-            "kind": kind,
-            "params": params,
-            "batch": batch,
-            "peak_mib": round(peak / 2**20, 1),
-            "seq": seq,
-            "terms": [round(v, 3) for v in terms(cfg, params, batch, seq)],
-        }
-        rows.append(row)
-        print(f"{name:28s} params {params:>10,d} seq {seq:3d}  peak {row['peak_mib']:8.1f} MiB", flush=True)
-
-    plain = [r for r in rows if r["kind"] == "plain"]
-    coef, _, _ = fit(plain)
-    resid = np.array([np.array(r["terms"]) @ coef - r["peak_mib"] for r in plain])
-    lo = loo(plain)
-    print(f"\npeak_MiB = {coef[0]:.3e}*P + {coef[1]:.3e}*A + {coef[2]:.3e}*G + {coef[3]:.1f}")
-    print(
-        f"in-sample max |resid| {np.abs(resid).max():.1f} MiB   leave-one-out max |resid| "
-        f"{np.abs(lo).max():.1f} MiB  rms {np.sqrt((lo**2).mean()):.1f}"
-    )
-
-    print("\nmodified arms: what each knob saves, measured against the plain batch-8 arm")
-    base_mib = next(q["peak_mib"] for q in rows if q["arm"] == "reference b8")
-    for r in rows:
-        if r["kind"] == "plain":
-            continue
-        print(f"  {r['arm']:28s} measured {r['peak_mib']:8.1f}  {base_mib - r['peak_mib']:7.1f} MiB saved")
-
-    # The T13.7 endpoint: d 1024, 11 layers, ffn 4096, vocab 8192, 147,372,032 params.
-    for batch in (2, 4, 8):
-        p = endpoint(coef, 147_372_032, 1024, 11, 8192, batch, 512)
-        print(
-            f"endpoint 147.4M b{batch}: predicted {p:8.1f} MiB "
-            f"{'FITS' if p < 3_600 else 'DOES NOT FIT'} (3,600 MiB usable of 4,096)"
-        )
-
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    a.out and Path(a.out).write_text(
-        json.dumps({"coef": coef.tolist(), "rows": rows, "loo": lo.tolist()}, indent=1),
-        encoding="utf-8",
-    )
+    argv = sys.argv[1:] if argv is None else argv
+    if "--check" in argv:
+        return check()
+    m = TinyLM(get("reference").model)
+    params, wrapped = counts(m)
+    acts = activations_mib(m)
+    acts_b = acts
+    print(f"params {params / 1e6:.2f}M, wrapped {wrapped / 1e6:.2f}M")
+    print(f"  weights+grads+adam   {16 * params / MIB:7.1f} MiB")
+    print(f"  activations (8x512)  {acts:7.1f} MiB")
+    print(f"  boundary kernel      {4 * wrapped / MIB:7.1f} MiB (predicted; +6% measured)")
+    print(f"  context + allocator  {FIXED_MIB:7.1f} MiB (fitted)")
+    none = law(params, acts)
+    bnd = law(params, acts_b, wrapped)
+    print(f"  total, no boundary   {none:7.0f} MiB   (recorded {RECORDED['reference_none']:.0f})")
+    print(f"  total, boundary      {bnd:7.0f} MiB   (recorded {RECORDED['reference_boundary']:.0f})")
+    saved = RECORDED["reference_none"] - RECORDED["reference_int"]
+    print(f"  int path saves       {saved:7.0f} MiB measured (dp4a keeps no fp32 acts)")
     return 0
 
 

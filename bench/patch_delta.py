@@ -24,6 +24,7 @@ import time
 import numpy as np
 import torch
 
+from tools.mem import check
 from trainer.configs import get
 from trainer.data import Shards
 from trainer.eval import eval_loss, heldout_batches
@@ -207,6 +208,8 @@ def main(argv=None):
     ap.add_argument("--only", default="blocks", choices=("blocks", "tables"))
     args = ap.parse_args(argv)
 
+    # Measured 3.4 GB of commit for a 400-step rank-2 fit at 32 batches; price it before allocating the batches.
+    check(1200.0 + 40.0 * args.batches, "patch_delta --batches %d" % args.batches)
     dev = torch.device(args.device)
     valid = heldout_batches(args.valid, args.batches, BATCH, SEQ)
     model = model_for(args.artifact, args, dev)

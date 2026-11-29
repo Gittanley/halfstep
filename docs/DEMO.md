@@ -1,0 +1,67 @@
+# The browser demo: a ternary 30M model in one WebAssembly thread
+
+`web/index.html` runs the shipped artifact in the browser with no framework, no build step and no server
+logic beyond static files. Serve the folder and open it:
+
+```bash
+python -m http.server 8799 -d web     # http://localhost:8799/
+```
+
+| file | bytes | what it is |
+|---|---:|---|
+| `web/model.bin` | 10,999,848 | the model: 2-bit ternary codes for every body matrix, fp32 scale per row, int8 embeddings |
+| `web/hst.wasm` | 30,484 | the kernel (`wasm/hst.c`, `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory`) |
+| `web/vocab.json` | 164,530 | the model's own 8192-piece SentencePiece table with its scores |
+| `web/vocab.js` | 2,630 | the BPE encoder/decoder, reimplemented in JavaScript |
+
+## Measured behaviour (headless Chrome, one thread)
+
+| what | number | how |
+|---|---|---|
+| prefill (8 tokens) | 63.5 ms | `node wasm/bench.js` |
+| generation | **117.6 tok/s = 8.50 ms/token** | 32 tokens, `node wasm/bench.js --gen 32` |
+| throughput | 6.52 G-MAC/s (2 MACs per parameter per token) | same run |
+| in the page, over CDP | **95.5 tok/s**, 64 tokens | `node _tmp/browser_check.mjs` |
+| logits vs PyTorch | worst abs diff **8.6e-06**, same argmax | `wasm/ref_logits.py` + `wasm/bench.js --check` |
+| tokens on the wire | exact: 200/200 held-out lines, 57,882 characters | `tests/test_wasm_vocab.py` |
+
+Generation is 98.6% kernel dispatch: one forward pass is 0.0592 G-MAC = 0.075 ms at this card's fp32 SIMT
+rate, against 5.40 ms measured, i.e. ~80 WebAssembly calls at ~67 µs each. The KV cache is a 16.0 MiB
+fp32 arena for all eight layers at 512 context, i.e. **larger than the weights it saves work for**; below
+batch 8 it loses to a plain recompute.
+
+## Why the tokenizer is in JavaScript, and why it had to be BPE
+
+`data/tokenizer/ts8k.model` is `model_type 2`, SentencePiece **BPE**, not unigram. Two earlier attempts
+are worth recording because both looked plausible and both were wrong:
+
+- A max-score **unigram Viterbi** over the same piece table scored *higher* than SentencePiece and still
+  produced wrong text ("buttended willes"). That is the signal that the model is BPE: its scores are
+  merge ranks, so a unigram objective is the wrong objective.
+- Merging the **lowest**-scored pair first merged characters last and returned junk. SentencePiece's BPE
+  merges the **highest**-scored adjacent pair first (score nearest 0 = earliest merge in training), applied
+  to every occurrence, until no pair is in the table; whitespace is collapsed and NFKC-normalised first,
+  and unknown characters fall back to `<0xNN>` byte pieces.
+
+The result matches Python SentencePiece exactly on 200/200 held-out TinyStories lines on both the `ts8k`
+and `wt2_8k` tables. The check is a test, so it cannot rot: `python -m pytest tests/test_wasm_vocab.py -q`.
+
+## Reproducing the export
+
+```bash
+python -m wasm.export_model  --src model_ref_codes.npz --out web/model.bin   # 10.49 MiB, 29,639,680 params
+python -m wasm.export_vocab  --src data/tokenizer/ts8k.model --out web/vocab.json
+node wasm/bench.js --gen 32                                                  # parity, then timing
+```
+
+`--emb-bits 4` shrinks the export to ~8.4 MiB at a measured cost of +0.013 nats; the page keeps the 8-bit
+form because the wording degrades visibly and the demo's job is to show the model, not the smallest file.
+
+## Three bugs that cost a debugging round each (kept as warnings)
+
+1. A guessed 1 MiB offset for the model inside WebAssembly memory lands **inside the data/BSS region**, so
+   model bytes overwrote the static buffers. Copy at `__heap_base` (5,421,040 here), 16-byte aligned.
+2. One **shared** KV pair for all layers makes layer *l* attend to layer 0's keys; parity looked fine at
+   depth 1 and broke at depth 2. Per-layer arena fixed it, and `hst_layers(n)` exists to bisect that.
+3. `hst_layers(0)` meant "all layers", so an "embedding only" check silently ran the whole model. Negative
+   values now mean zero layers.

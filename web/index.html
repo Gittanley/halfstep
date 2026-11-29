@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>halfstep — ternary 29.6M model, no GPU, in your browser</title>
+<style>
+  :root { --bg:#0f1115; --fg:#e8e9ee; --dim:#9aa0ad; --acc:#7dd3fc; --card:#171a21; --line:#262b36; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing:-.01em; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing:.08em; color:var(--dim); margin: 28px 0 10px; }
+  p { color: var(--dim); margin: 0 0 12px; }
+  code { color: var(--acc); font-size: .92em; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  label { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin-bottom:6px; }
+  input[type=text], textarea { width:100%; background:#0b0d11; color:var(--fg); border:1px solid var(--line);
+    border-radius:8px; padding:10px 12px; font:inherit; resize:vertical; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; align-items:end; }
+  .row > div { flex:1 1 160px; }
+  input[type=range] { width:100%; }
+  button { background:var(--acc); color:#06212b; border:0; border-radius:8px; padding:10px 18px; font:600 15px/1 inherit; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  #out { white-space:pre-wrap; font:15px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; min-height:5.5em; }
+  .stats { display:flex; gap:22px; flex-wrap:wrap; font-size:13px; color:var(--dim); margin-top:10px; }
+  .stats b { color:var(--fg); font-variant-numeric: tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:500; }
+  td:last-child, th:last-child { text-align:right; font-variant-numeric: tabular-nums; }
+  .note { font-size:13px; color:var(--dim); border-left:2px solid var(--line); padding-left:12px; margin-top:14px; }
+</style>
+<main>
+  <h1>halfstep</h1>
+  <p>A 29.6M-parameter ternary language model running in your browser on CPU: no GPU, no server, no
+  network calls after load. WebAssembly kernel, 2-bit weight codes, one float scale per row.</p>
+
+  <h2>Try it</h2>
+  <div class="card">
+    <label for="prompt">Prompt (TinyStories register: simple English, short sentences)</label>
+    <input id="prompt" type="text" value="Once upon a time there was a little girl named Lily.">
+    <div class="row" style="margin-top:14px">
+      <div><label for="len">Tokens <span id="lenv">64</span></label><input id="len" type="range" min="8" max="256" step="8" value="64"></div>
+      <div><label for="temp">Temperature <span id="tempv">0.8</span></label><input id="temp" type="range" min="0.2" max="1.4" step="0.1" value="0.8"></div>
+      <div style="flex:0 0 auto"><button id="go">Generate</button></div>
+    </div>
+    <div id="out" style="margin-top:16px">—</div>
+    <div class="stats">
+      <span>speed <b id="tps">—</b> tok/s</span>
+      <span>generated <b id="ntok">0</b> tokens</span>
+      <span>kernel <b id="tmac">—</b> G-MAC/s (fp32 WebAssembly)</span>
+      <span>status <b id="state">loading weights</b></span>
+    </div>
+  </div>
+
+  <h2>What is running</h2>
+  <table>
+    <tr><th>item</th><th>value</th></tr>
+    <tr><td>parameters</td><td>29,639,680</td></tr>
+    <tr><td>weights on the wire</td><td id="mb">—</td></tr>
+    <tr><td>body weights</td><td>2-bit ternary codes + one fp32 scale per row</td></tr>
+    <tr><td>KV cache at 512 ctx</td><td>16.0 MiB (fp32)</td></tr>
+    <tr><td>threads used</td><td>1 (single-threaded WebAssembly)</td></tr>
+    <tr><td>train corpus</td><td>TinyStories, 8k SentencePiece vocabulary</td></tr>
+    <tr><td>held-out loss</td><td>1.49 nats (perplexity 4.43)</td></tr>
+  </table>
+
+  <div class="note" id="foot">The tokenizer is the model's own 8k SentencePiece BPE table, reimplemented in
+  JavaScript: highest-ranked merge first, whitespace collapsed, byte fallback for unseen characters. It
+  matches the Python SentencePiece encoder on 200/200 held-out lines (57,882 characters). Weights are
+  fetched once (10.5 MiB) and cached by the browser.</div>
+</main>
+<script type="module">
+import { makeVocab } from "./vocab.js";
+
+const $ = (id) => document.getElementById(id);
+const state = { ready: false, busy: false };
+
+const ex = await (async () => {
+  const [wasm, vocab, weights] = await Promise.all([
+    fetch("hst.wasm").then((r) => r.arrayBuffer()),
+    fetch("vocab.json").then((r) => r.json()),
+    fetch("model.bin").then((r) => r.arrayBuffer()),
+  ]);
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(wasm), {});
+  const e = inst.exports;
+  const base = (e.__heap_base.value + 15) & ~15;
+  new Uint8Array(e.memory.buffer).set(new Uint8Array(weights), base);
+  const rc = e.hst_init(base, weights.byteLength);
+  if (rc !== weights.byteLength) throw new Error(`model parse stopped at ${rc} of ${weights.byteLength} bytes`);
+  $("mb").textContent = `${(weights.byteLength / 1048576).toFixed(2)} MiB`;
+  return { e, vocab: makeVocab(vocab) };
+})();
+
+const logits = () => new Float32Array(ex.e.memory.buffer, ex.e.hst_logits(), ex.e.hst_vocab());
+
+function sample(lg, temp, rnd) {
+  let mx = -Infinity;
+  for (const x of lg) if (x > mx) mx = x;
+  const p = new Float64Array(lg.length);
+  let sum = 0;
+  for (let i = 0; i < lg.length; i++) { const v = Math.exp((lg[i] - mx) / temp); p[i] = v; sum += v; }
+  let r = rnd() * sum;
+  for (let i = 0; i < lg.length; i++) { r -= p[i]; if (r <= 0) return i; }
+  return lg.length - 1;
+}
+
+// xorshift32: deterministic per run, so a shared prompt reproduces on any machine
+function rng(seed) { let s = seed | 0 || 1; return () => ((s ^= s << 13), (s ^= s >>> 17), (s ^= s << 5), ((s >>> 0) / 4294967296)); }
+
+state.ready = true;
+$("state").textContent = "ready";
+$("len").oninput = () => ($("lenv").textContent = $("len").value);
+$("temp").oninput = () => ($("tempv").textContent = Number($("temp").value).toFixed(1));
+
+$("go").onclick = async () => {
+  if (state.busy) return;
+  state.busy = true; $("go").disabled = true;
+  const promptIds = ex.vocab.encode($("prompt").value || "Once upon a time");
+  const total = Number($("len").value), temp = Number($("temp").value);
+  const rnd = rng(0x9e3779b9);
+  ex.e.hst_reset();
+  const t0 = performance.now();
+  for (const t of promptIds) ex.e.hst_step(t);
+  const prefillMs = performance.now() - t0;
+  const out = [...promptIds];
+  let done = 0, marks = [];
+  $("state").textContent = "generating";
+  const genStart = performance.now();
+  while (done < total) {
+    const chunk = Math.min(4, total - done);
+    for (let k = 0; k < chunk; k++) {
+      const id = sample(logits(), temp, rnd);
+      out.push(id);
+      ex.e.hst_step(id);
+      done++;
+      if (id === ex.vocab.eos) { done = total; break; }
+    }
+    const secs = (performance.now() - genStart) / 1000;
+    $("out").textContent = ex.vocab.decodeTokens(out);
+    $("ntok").textContent = String(done);
+    $("tps").textContent = (done / secs).toFixed(1);
+    $("tmac").textContent = ((2 * 29639680 * done) / secs / 1e9).toFixed(1);
+    marks.push(secs);
+    await new Promise((r) => setTimeout(r, 0)); // let the browser paint between chunks
+  }
+  const secs = (performance.now() - genStart) / 1000;
+  $("state").textContent = `prefill ${prefillMs.toFixed(0)} ms`;
+  $("tps").textContent = (done / secs).toFixed(1);
+  $("foot").dataset.done = String(marks.length);
+  state.busy = false; $("go").disabled = false;
+};
+</script>
+</html>

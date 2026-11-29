@@ -44,6 +44,7 @@ class ModelCfg:
     top_k: int = 2  # experts used per token (active params = top_k / n_experts of the FFN)
     moe_aux: float = 0.01  # load-balance loss weight; 0 disables the router term
     swiglu: bool = False  # gate*up FFN at 2/3 width, so the parameter count stays level
+    pos_enc: str = "table"  # table | rope | alibi; rope and alibi need no position table at all
     int_gemm: bool = False  # block projections through the dp4a kernels instead of fp32 cuBLAS
     int_dw: bool = False  # weight gradients integer too (per-tensor int8 scales)
     int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
@@ -51,12 +52,16 @@ class ModelCfg:
     mtp: float = 0.0  # weight of an extra block's t+2 loss; 0 disables it (training only, never exported)
     chunked_ce: int = 0  # vocabulary chunk size for a logit-free loss; 0 keeps the flat logits
     chunked_ce8: bool = False  # run each chunk's head matmuls on the int8 dp4a kernels (T9.2)
+    init_std: float = 0.02  # weight init std; muP asks for 1/sqrt(d) here, so this is a tunable rung knob
+    subln: bool = False  # extra RMSNorm before `proj` and before `w2` (SubLN); fresh runs only
 
     def __post_init__(self):
         if self.d % self.heads:
             raise ValueError("d_model must divide by heads")
         if self.n_pages and self.vocab % self.n_pages:
             raise ValueError("vocab must divide by n_pages")
+        if self.subln and self.n_experts > 1:
+            raise ValueError("subln has no routed form here: the MoE path returns before the MLP norm")
         if self.swiglu and self.n_experts > 1:
             raise ValueError("swiglu has no routed form here; use one or the other")
         if self.chunked_ce and self.mtp:
@@ -91,10 +96,27 @@ class Block(nn.Module):
         else:
             self.w1 = nn.Linear(d, cfg.ffn, bias=False)
             self.w2 = nn.Linear(cfg.ffn, d, bias=False)
+        self.subln = cfg.subln
+        if self.subln:
+            # SubLN: normalise each sublayer's OUTPUT before its projection, so the projection sees a
+            # unit-scale input instead of whatever the residual stream happens to carry at that depth.
+            self.sn1 = norm(d)
+            self.sn2 = norm(self.w1.out_features)
         self.swiglu = cfg.swiglu
         self.int_gemm = cfg.int_gemm
         self.int_dw = cfg.int_dw
         self.qk_norm = cfg.qk_norm
+        self.pos_enc = cfg.pos_enc
+        if cfg.pos_enc == "rope":
+            if hd % 2:
+                raise ValueError("rope needs an even head_dim")
+            self.register_buffer("inv_freq", 1.0 / (10000 ** (torch.arange(0, hd, 2).float() / hd)), persistent=False)
+        elif cfg.pos_enc == "alibi":
+            # ALiBi's own slope sequence: 2^(-8h/H), one per head, so head h has its own distance decay.
+            h = torch.arange(1, self.heads + 1, dtype=torch.float32)
+            self.register_buffer("slope", 2.0 ** (-8.0 * h / self.heads), persistent=False)
+        elif cfg.pos_enc != "table":
+            raise ValueError("pos_enc must be table, rope or alibi, got %r" % (cfg.pos_enc,))
         self._aux = None  # router load-balance term, reset by every forward
         if cfg.qk_norm:
             shared = cfg.share_attn and share_from is not None and hasattr(share_from, "qn")
@@ -119,10 +141,10 @@ class Block(nn.Module):
             self.gqa = False
         self.proj = share_from.proj if shared else nn.Linear(d, d, bias=False)
 
-    def forward(self, x):
+    def forward(self, x, offset=0):
         if self.checkpoint and self.training:
-            return torch.utils.checkpoint.checkpoint(self._fwd, x, use_reentrant=False)
-        return self._fwd(x)
+            return torch.utils.checkpoint.checkpoint(self._fwd, x, offset, use_reentrant=False)
+        return self._fwd(x, offset)
 
     def _lin(self, x, m):
         """One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
@@ -154,13 +176,32 @@ class Block(nn.Module):
         if getattr(self, "moe", None) is None:
             if self.swiglu:
                 return self._lin(F.silu(self._lin(x, self.wg)) * self._lin(x, self.w1), self.w2)
-            return self._lin(F.gelu(self._lin(x, self.w1)), self.w2)
+            h = F.gelu(self._lin(x, self.w1))
+            return self._lin(self.sn2(h) if self.subln else h, self.w2)
         out, aux = self.moe(x)
         if self.training:
             self._aux = aux if self._aux is None else self._aux + aux
         return out
 
-    def _qkv(self, x):
+    def _rope(self, t, offset):
+        """Rotate each (even, odd) pair of a (B, heads, T, hd) tensor by its absolute position."""
+        T = t.shape[2]
+        pos = torch.arange(offset, offset + T, device=t.device, dtype=torch.float32)
+        ang = pos[:, None] * self.inv_freq[None, :]
+        cos, sin = ang.cos().to(t.dtype)[None, None], ang.sin().to(t.dtype)[None, None]
+        a, b = t[..., 0::2], t[..., 1::2]
+        return torch.stack((a * cos - b * sin, a * sin + b * cos), dim=-1).flatten(-2)
+
+    def _alibi(self, T, offset, device, dtype):
+        """Additive (query, key) attention bias: -slope_h * distance, -inf above the diagonal."""
+        qpos = torch.arange(offset, offset + T, device=device)
+        kpos = torch.arange(offset + T, device=device)
+        dist = (qpos[:, None] - kpos[None, :]).clamp(min=0)
+        allow = kpos[None, :] <= qpos[:, None]
+        bias = -self.slope[:, None, None].to(torch.float32) * dist.to(torch.float32)[None]
+        return bias.masked_fill(~allow[None], float("-inf")).to(dtype)
+
+    def _qkv(self, x, offset=0):
         """(q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied."""
         B, T, D = x.shape
         if self.n_kv == self.heads:
@@ -171,6 +212,8 @@ class Block(nn.Module):
         q = q.view(B, T, self.heads, self.hd).transpose(1, 2)
         k = k.view(B, T, self.n_kv, self.hd).transpose(1, 2)
         v = v.view(B, T, self.n_kv, self.hd).transpose(1, 2)
+        if self.pos_enc == "rope":
+            q, k = self._rope(q, offset), self._rope(k, offset)
         if self.qk_norm:
             q, k = self.qn(q), self.kn(k)
         return q, k, v
@@ -178,7 +221,8 @@ class Block(nn.Module):
     def _finish(self, x, y):
         """Attention output (B, heads, T, hd) plus the block input -> the block output."""
         B, T, D = x.shape
-        x = x + self._lin(y.transpose(1, 2).reshape(B, T, D), self.proj)
+        y = y.transpose(1, 2).reshape(B, T, D)
+        x = x + self._lin(self.sn1(y) if self.subln else y, self.proj)
         return x + self._mlp(self.ln2(x))
 
     def cached(self, x, past=None):
@@ -188,16 +232,26 @@ class Block(nn.Module):
         A cached step takes exactly one new position: with more, the causal mask inside the chunk
         would have to be built by hand, and generation never needs that.
         """
-        q, k, v = self._qkv(x)
+        off = 0 if past is None else past[0].shape[2]
+        q, k, v = self._qkv(x, off)
         if past is None:
-            y = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=self.gqa)
+            if self.pos_enc == "alibi":
+                mask = self._alibi(x.shape[1], 0, x.device, q.dtype)
+                y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.gqa)
+            else:
+                y = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=self.gqa)
         else:
             if x.shape[1] != 1:
                 raise ValueError("cached attention takes one new position at a time")
             k = torch.cat([past[0], k], dim=2)
             v = torch.cat([past[1], v], dim=2)
-            # every cached key is at or before the new position, so no mask is needed
-            y = F.scaled_dot_product_attention(q, k, v, is_causal=False, enable_gqa=self.gqa)
+            # every cached key is at or before the new position, so no causal mask is needed; alibi
+            # still needs its distance term, which the mask below carries
+            if self.pos_enc == "alibi":
+                mask = self._alibi(x.shape[1], off, x.device, q.dtype)[..., : k.shape[2]]
+                y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.gqa)
+            else:
+                y = F.scaled_dot_product_attention(q, k, v, is_causal=False, enable_gqa=self.gqa)
         return self._finish(x, y), (k, v)
 
     def cached_static(self, x, kb, vb, offset):
@@ -210,19 +264,39 @@ class Block(nn.Module):
         """
         if x.shape[1] != 1:
             raise ValueError("static cached attention takes one new position at a time")
-        q, k, v = self._qkv(x)
         # offset may be an int or a 0-dim tensor. A tensor keeps torch from specializing the graph on
         # one position per value, which was re-capturing a CUDA graph per token.
         off = torch.as_tensor(offset, device=x.device).reshape(1)
+        q, k, v = self._qkv(x, int(off.item()))
         kb.index_copy_(2, off, k)
         vb.index_copy_(2, off, v)
         allow = torch.arange(kb.shape[2], device=x.device)[None, :] <= off
         y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow, enable_gqa=self.gqa)
         return self._finish(x, y)
 
-    def _fwd(self, x):
-        q, k, v = self._qkv(x)
-        y = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=self.gqa)
+    def cached_chunk(self, x, kb, vb, offset):
+        """`cached_static` for T > 1 new positions: what speculative decoding verifies a draft with.
+
+        A draft of T tokens is checked by ONE pass instead of T, so the cost of a rejected draft is the
+        cost of a single forward. The mask is (T, ctx): row i may see every position up to off + i.
+        """
+        t = x.shape[1]
+        off = torch.as_tensor(offset, device=x.device).reshape(1)
+        q, k, v = self._qkv(x, int(off.item()))
+        kb.index_copy_(2, off + torch.arange(t, device=x.device), k)
+        vb.index_copy_(2, off + torch.arange(t, device=x.device), v)
+        pos = torch.arange(kb.shape[2], device=x.device)[None, :]
+        allow = pos <= off + torch.arange(t, device=x.device)[:, None]
+        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow, enable_gqa=self.gqa)
+        return self._finish(x, y)
+
+    def _fwd(self, x, offset=0):
+        q, k, v = self._qkv(x, offset)
+        if self.pos_enc == "alibi":
+            mask = self._alibi(x.shape[1], offset, x.device, q.dtype)
+            y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.gqa)
+        else:
+            y = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=self.gqa)
         return self._finish(x, y)
 
 
@@ -231,7 +305,9 @@ class TinyLM(nn.Module):
         super().__init__()
         self.cfg = cfg
         self.emb = nn.Embedding(cfg.vocab, cfg.d)
-        self.pos = nn.Embedding(cfg.ctx, cfg.d)
+        # rope and alibi carry position inside attention, so a learned table would be dead weight
+        # (ctx*d = 262,144 parameters, 0.9% of the reference model)
+        self.pos = nn.Embedding(cfg.ctx, cfg.d) if cfg.pos_enc == "table" else None
         self.blocks = nn.ModuleList()
         for _ in range(cfg.layers):
             src = self.blocks[0] if ((cfg.share_mlp or cfg.share_attn) and len(self.blocks)) else None
@@ -265,15 +341,16 @@ class TinyLM(nn.Module):
             if not cfg.tied:
                 nn.init.normal_(self.off_w, std=0.02)
 
-    @staticmethod
-    def _init(m):
+    def _init(self, m):
         if isinstance(m, (nn.Linear, nn.Embedding)):
-            nn.init.normal_(m.weight, std=0.02)
+            nn.init.normal_(m.weight, std=self.cfg.init_std)
 
     def _embed(self, idx, offset=0):
         """Token plus learned position, for training (offset 0) and generation (offset = past length)."""
-        pos = torch.arange(offset, offset + idx.shape[1], device=idx.device)
-        x = self.emb(idx) + self.pos(pos)[None]
+        x = self.emb(idx)
+        if self.pos is not None:
+            pos = torch.arange(offset, offset + idx.shape[1], device=idx.device)
+            x = x + self.pos(pos)[None]
         return x @ self.rot_in if self.cfg.rot else x
 
     def body(self, idx):
@@ -323,8 +400,8 @@ class TinyLM(nn.Module):
         shape = (batch, kv_heads, ctx, self.cfg.d // self.cfg.heads)
         return [
             (
-                torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),
-                torch.zeros(shape, device=self.pos.weight.device, dtype=self.pos.weight.dtype),
+                torch.zeros(shape, device=self.emb.weight.device, dtype=self.emb.weight.dtype),
+                torch.zeros(shape, device=self.emb.weight.device, dtype=self.emb.weight.dtype),
             )
             for _ in range(self.depth)
         ]
@@ -334,6 +411,28 @@ class TinyLM(nn.Module):
         x = self._embed(idx, int(torch.as_tensor(offset).reshape(())))
         for i in range(self.depth):
             x = self.blocks[i % self.cfg.layers].cached_static(x, cache[i][0], cache[i][1], offset)
+        return F.linear(self._flat(x), self.head_weights())
+
+    def forward_cached_chunk(self, idx, cache, offset):
+        """Cached pass over T new positions at once. Returns logits for all of them."""
+        x = self._embed(idx, int(torch.as_tensor(offset).reshape(())))
+        for i in range(self.depth):
+            x = self.blocks[i % self.cfg.layers].cached_chunk(x, cache[i][0], cache[i][1], offset)
+        return F.linear(self._flat(x), self.head_weights())
+
+    def forward_cached_graph(self, idx, cache, offset):
+        """`forward_cached_static`, but `offset` stays a device tensor so a CUDA graph can be captured.
+
+        `forward_cached_static` turns the offset into a Python int (`int(torch.as_tensor(...))`), which is a
+        device-to-host sync and makes the position lookup a host-dependent slice. Here the position index is
+        the tensor itself, so every op is capturable and the graph replays for any position.
+        """
+        off = torch.as_tensor(offset, device=idx.device).reshape(1)
+        x = self.emb(idx) + self.pos(off)[None]
+        if self.cfg.rot:
+            x = x @ self.rot_in
+        for i in range(self.depth):
+            x = self.blocks[i % self.cfg.layers].cached_static(x, cache[i][0], cache[i][1], off)
         return F.linear(self._flat(x), self.head_weights())
 
     def loss(self, out, targets):

@@ -156,6 +156,7 @@ def main(argv=None):
     ap.add_argument("--max-drift", type=float, default=0.0, help="clamp every row scale to 1 +- this")
     ap.add_argument("--jitter", type=float, default=0.0, help="control: perturb scales by +-this, no training")
     ap.add_argument("--out", default="")
+    ap.add_argument("--device", default="", help="empty = cuda when it is free; pass cpu to stay off the GPU lane")
     ap.add_argument(
         "--patch",
         action="store_true",
@@ -163,7 +164,7 @@ def main(argv=None):
     )
     args = ap.parse_args(argv)
 
-    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    dev = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "cpu"))
     model = TinyLM(read_cfg(args.ckpt) or get("reference").model)
     load_compressed(args.ckpt, model)
     model.to(dev).eval()

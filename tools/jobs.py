@@ -31,6 +31,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from tools import proc
+
 LOG_DIR = pathlib.Path("logs")
 RUNLOG = pathlib.Path("docs/RUNLOG.md")
 
@@ -111,6 +113,21 @@ def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]]
         if mean <= -threshold:
             return "PASS: %+.4f against a %.3f gate" % (mean, -threshold), True
         return "FAIL: %+.4f against a %.3f gate" % (mean, -threshold), False
+
+    return decide
+
+
+def _horizon_gate(limit: float) -> Callable[[dict[str, Any]], tuple[str, bool]]:
+    """Pass when the lever's benefit has VANISHED (the law's prediction), fail when it is still there."""
+
+    def decide(m: dict[str, Any]) -> tuple[str, bool]:
+        rows = [p for p in m["paired"] if p[0] == "adam"]
+        if not rows:
+            return "NO RESULT (no 'paired vs adam' line in the log)", False
+        mean = float(rows[0][1])
+        if mean > -limit:
+            return "PASS: %+.4f, the benefit is gone -- the horizon law holds" % mean, True
+        return "FAIL: %+.4f, the lever still pays -- the horizon is further out" % mean, False
 
     return decide
 
@@ -288,6 +305,121 @@ JOBS: dict[str, Job] = {
         next_pass="make it the default optimiser for new reference arms and record the transfer in docs/MEASURED.md",
         next_fail="record the number, close T14.3, AdamW stays the default",
         block=_paired_gate(0.05, "adam"),
+    ),
+    "lever-horizon": Job(
+        name="lever-horizon",
+        what="the falsifiable prediction of MATH 1.22: `gap = -0.3454 + 0.0295 ln s` says the boundary "
+        "lever's benefit is gone by 1.2e5 steps, so a 120k-step micro run should show NO paired benefit",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "micro",
+                "--rules",
+                "adam",
+                "--boundary",
+                "0.9315",
+                "--boundary-s",
+                "0.05",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/lever_horizon.json",
+            ]
+        ],
+        arms=2,
+        tokens_per_seed=4.92e8,
+        rate=40500.0,
+        gate="law holds if the paired diff is inside -0.03 nats (no benefit left, |gap| <= 0.02 at 120k); "
+        "falsified if the benefit is still <= -0.05",
+        next_pass="record it as the horizon confirming MATH 1.22, and stop selling the boundary lever as a "
+        "capacity change in any long-run recipe",
+        next_fail="refit the gap law with the long point and re-check the log form's slope; the speed-lever "
+        "reading stands either way, only the horizon moves",
+        gpu=True,
+        remote=True,
+        block=_horizon_gate(0.03),
+    ),
+    "lever-horizon-60k": Job(
+        name="lever-horizon-60k",
+        what="MATH 1.22's prediction measured where this card can pay for it: at 60k steps the log law "
+        "`-0.3454 + 0.0295 ln s` predicts the boundary benefit has shrunk to -0.02 nats, so a 60k-step "
+        "TinyStories micro run should show NO paired benefit",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.rule_screen",
+                "--rung",
+                "micro",
+                "--rules",
+                "adam",
+                "--boundary",
+                "0.9315",
+                "--boundary-s",
+                "0.05",
+                "--train",
+                "data/shards_full",
+                "--val",
+                "data/shards_valid",
+                "--seeds",
+                "{seeds}",
+                "--steps",
+                "{steps}",
+                "--out",
+                "logs/lever_horizon60k.json",
+            ]
+        ],
+        arms=2,
+        tokens_per_seed=2.46e8,
+        rate=40500.0,
+        gate="law holds if the paired diff is inside -0.03 nats at 60k steps (predicted -0.0205); "
+        "falsified if the benefit is still <= -0.05",
+        next_pass="record the horizon as confirmed on a second rung and re-state the recipe: the boundary "
+        "belongs to short runs only",
+        next_fail="SETTLED 2026-11-28: a slower decay than the 3,000-step window suggested is exactly what "
+        "happened (-0.0988 nats at 60k steps), so this job no longer needs its 120k variant",
+        block=_horizon_gate(0.03),
+    ),
+    "muon-time": Job(
+        name="muon-time",
+        what="the one Muon arm that never produced a number: equal WALL CLOCK at the small rung (lr 0.02, "
+        "1332 steps), against adamw. Micro-rung Muon converted a 0.13-nat deficit into a 0.0045-nat tie by "
+        "batching NS and sparing the embedding; whether that tie survives a rung where the step is 4.6x "
+        "longer is unmeasured (`logs/muon_time.log` is a header line)",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "bench.method_screen",
+                "--rung",
+                "small",
+                "--arms",
+                "base",
+                "muon_time",
+                "--seeds",
+                "{seeds}",
+                "--train",
+                "data/shards_wt2",
+                "--val",
+                "data/shards_wt2_valid",
+            ]
+        ],
+        arms=2,
+        tokens_per_seed=8.18e6,
+        rate=17700.0,
+        gate="Muon carries the micro-rung tie to the small rung if the paired diff is >= -0.03 nats; "
+        "it is a small-rung loss if the diff is <= +0.05",
+        next_pass="keep Muon out of the shipped recipe and say the tie is a micro-rung fact",
+        next_fail="price the fused transformer step, which is the only thing that can pay for NS's arithmetic "
+        "at a rung where the step is longer",
     ),
     "t12.6-gqa": Job(
         name="t12.6-gqa",
@@ -705,10 +837,10 @@ def cmd_doctor() -> int:
         print("vram free       %.0f of %.0f MiB" % (free / 2**20, total / 2**20))
     print("gpu lock        %s" % _lock_state())
     try:
-        head = subprocess.run(
+        head = proc.run(
             ["git", "log", "--oneline", "-1"], capture_output=True, text=True, check=False
         ).stdout.strip()
-        dirty = subprocess.run(
+        dirty = proc.run(
             ["git", "status", "--porcelain"], capture_output=True, text=True, check=False
         ).stdout.strip()
         print("git             %s%s" % (head, "  (dirty)" if dirty else ""))
@@ -731,7 +863,7 @@ def cmd_doctor() -> int:
     return lint_rc
 
 
-def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int:
+def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int:  # noqa: PLR0911, PLR0912, PLR0915
     job = JOBS[name]
     minutes = 1.0 if dry else job.minutes(seeds)
     print(
@@ -740,6 +872,16 @@ def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> i
     )
     for stage in job.cmd(seeds, steps, dry):
         print("stage    %s" % " ".join(stage))
+    if dry:
+        from tools.sched import estimate_minutes  # noqa: PLC0415  (a dry run must be priced like a queued one)
+
+        est = [estimate_minutes(stage, seeds) for stage in job.cmd(seeds, steps, True)]
+        if any(e is None for e in est) or sum(e for e in est if e) > 3.0:
+            print(
+                "\ndry refused: this job's `dry` form is the full command (%.1f min, no --steps to shrink). "
+                "Run 20 steps by hand, or add --steps {steps} to the stage." % job.minutes(seeds)
+            )
+            return 3
     if dry and job.remote:
         print(
             "\ndry refused: a remote job would launch a real kernel and the CLI cannot cancel it. "
@@ -763,12 +905,15 @@ def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> i
     log = LOG_DIR / ("%s-%s.log" % (name, _stamp()))
     text = ""
     for stage in job.cmd(seeds, steps, dry):
+        from bench.data_guard import check_argv  # noqa: PLC0415  (jobs stays importable without torch)
+
+        check_argv(stage)
         argv = stage
         started = datetime.datetime.now()
         with log.open("a", encoding="utf-8") as fh:
             fh.write("\n$ %s\n" % " ".join(stage))
             fh.flush()
-            rc = subprocess.run(argv, stdout=fh, stderr=subprocess.STDOUT, check=False).returncode
+            rc = proc.run(argv, stdout=fh, stderr=subprocess.STDOUT, check=False).returncode
         took = (datetime.datetime.now() - started).total_seconds() / 60.0
         text += log.read_text(encoding="utf-8", errors="replace")
         print("stage done rc=%d in %.1f min" % (rc, took))

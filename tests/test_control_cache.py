@@ -20,9 +20,11 @@ BASE = {
     "boundary": None,
     "diag_every": None,
     "band": 0.25,
+    "g_target": None,
     "deterministic": True,
     "sketch_k": 0,
     "acts": False,
+    "opt": "adam",
 }
 
 
@@ -70,3 +72,19 @@ def test_report_separates_the_default_config_from_lr_and_fp32_files(tmp_path, ca
     out = capsys.readouterr().out
     assert "same config run 2 times: spread 0.0056" in out
     assert "control steps paid: 3" in out
+
+
+def test_the_signature_carries_a_code_stamp_so_a_fix_invalidates_the_cache():
+    # learned 2026-11-27: a fixed live_mass() was invisible to the key and 9 stale runs were reused
+    stamp = control_cache.code_stamp()
+    assert len(stamp) == 12 and all(c in "0123456789abcdef" for c in stamp)
+    sig = json.loads(control_cache.signature(**BASE))
+    assert sig["code"] == stamp
+
+
+def test_the_optimizer_is_in_the_key():
+    """Muon sees the same STE gradient but walks a different path, so its rows must never satisfy an
+    Adam arm's signature (PLAN X.6 item 2 runs both through one harness)."""
+    adam = control_cache.signature(**BASE)
+    muon = control_cache.signature(**{**BASE, "opt": "muon"})
+    assert adam != muon

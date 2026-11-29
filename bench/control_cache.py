@@ -39,10 +39,29 @@ KEY_FIELDS = (
     "boundary",
     "diag_every",
     "band",
+    "g_target",
     "deterministic",
     "sketch_k",
     "acts",
+    "opt",
 )
+
+
+CODE_FILES = ("trainer/gctrl.py", "trainer/qat.py", "trainer/loop.py", "trainer/model.py")
+
+
+def code_stamp() -> str:
+    """A short hash of the files that decide the NUMBERS but were never in the signature.
+
+    Learned the hard way (2026-11-27 03:22): `trainer/gctrl.py::live_mass` was fixed to stride every
+    wrapped tensor, and the controller screen "reused 9 of 9 seed-runs" -- the old, biased-sampler runs --
+    because no knob had changed. The cache had no way to see the code change.
+    """
+    h = hashlib.sha1()
+    for f in CODE_FILES:
+        p = pathlib.Path(f)
+        h.update(p.read_bytes() if p.exists() else b"")
+    return h.hexdigest()[:12]
 
 
 def signature(**kw):
@@ -50,7 +69,7 @@ def signature(**kw):
     missing = [f for f in KEY_FIELDS if f not in kw]
     if missing:
         raise ValueError("control signature is missing %s" % ", ".join(missing))
-    return json.dumps({f: kw[f] for f in KEY_FIELDS}, sort_keys=True, default=repr)
+    return json.dumps({f: kw[f] for f in KEY_FIELDS} | {"code": code_stamp()}, sort_keys=True, default=repr)
 
 
 def load(path="logs/controls.json"):

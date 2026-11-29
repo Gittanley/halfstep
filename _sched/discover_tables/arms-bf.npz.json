@@ -1,0 +1,1 @@
+{"name": "arms", "features": ["step_ratio", "ln_step_ratio", "is_muon"], "kind": "tabular", "note": "target = equal-step gain in nats; law 1.29 says gain = A + B ln r", "has_order": false, "has_groups": false}

@@ -89,3 +89,41 @@ def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path():
     second, _ = gqa.forward_cached(x[:, 1:2], past, 1)
     assert torch.allclose(first[:, 0], full[:, 0], atol=1e-5)
     assert torch.allclose(second[:, 0], full[:, 1], atol=1e-5)
+
+
+def test_the_graph_step_matches_the_static_step():
+    # A captured graph that changes the numbers is the same failure as a cache that does: pin equality
+    # against `forward_cached_static`, which is the path the exporter and every bench already trust.
+    torch.manual_seed(0)
+    model = TinyLM(get("tiny").model).eval()
+    ids = torch.randint(0, get("tiny").model.vocab, (2, 1))
+    ctx = model.cfg.ctx
+    a = model.new_cache(2)
+    b = model.new_cache(2)
+    with torch.no_grad():
+        for p in range(6):
+            want = model.forward_cached_static(ids, a, p)
+            got = model.forward_cached_graph(ids, b, torch.tensor([p]))
+            assert torch.allclose(got, want, atol=1e-5), f"step {p} diverged"
+        assert ctx > 6
+
+
+def test_the_chunk_step_matches_the_single_steps():
+    """A T-token verify pass must equal T single-token passes, or speculative decoding changes the text."""
+    torch.manual_seed(0)
+    model = TinyLM(get("micro").model).eval()
+    idx = torch.randint(0, 8192, (1, 6))
+    draft = torch.randint(0, 8192, (1, 4))
+    with torch.no_grad():
+        one = model.new_cache(1)
+        for p in range(idx.shape[1]):
+            logits = model.forward_cached_static(idx[:, p : p + 1], one, p)
+        step = torch.stack(
+            [model.forward_cached_static(draft[:, i : i + 1], one, idx.shape[1] + i)[0, -1] for i in range(4)]
+        )
+        two = model.new_cache(1)
+        for p in range(idx.shape[1]):
+            model.forward_cached_static(idx[:, p : p + 1], two, p)
+        chunk = model.forward_cached_chunk(draft, two, idx.shape[1])[0]
+    assert torch.allclose(step, chunk, atol=1e-5)
+    assert logits.shape[0] == 1

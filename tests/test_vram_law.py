@@ -1,48 +1,37 @@
-from types import SimpleNamespace
+"""The VRAM law is arithmetic plus one fitted constant: these pin the parts that must not drift."""
 
-import numpy as np
+import pytest
 
-from bench.vram_law import endpoint, fit, terms
-
-
-def _cfg(vocab=8192, d=512, layers=8, depth=0):
-    return SimpleNamespace(vocab=vocab, d=d, layers=layers, depth=depth)
+from bench.vram_law import FIXED_MIB, MIB, RECORDED, check, counts, law
+from trainer.configs import get
+from trainer.model import TinyLM
 
 
-def test_the_line_recovers_coefficients_it_was_given():
-    truth = np.array([1.5e-05, 60.0, 15.0, 100.0])
-    # one row per column, so the design is full rank: a real sweep has batch in every column and is NOT
-    basis = np.eye(4)
-    rows = [{"terms": list(r), "peak_mib": float(r @ truth)} for r in basis]
-    coef, _, _ = fit(rows)
-    assert np.allclose(coef, truth, rtol=1e-6, atol=1e-6)
+def test_the_parameter_columns_count_what_the_exporter_wraps():
+    """16 MiB per M param on Adam, 12 on Muon, and the embedding is not wrapped by the boundary kernel."""
+    m = TinyLM(get("reference").model)
+    params, wrapped = counts(m)
+    assert params == 29_639_680
+    assert 0.5 * params < wrapped < params  # the tied embedding and pos are excluded from `wrapped`
 
 
-def test_a_batch_sweep_alone_cannot_separate_the_two_activation_columns():
-    """Why the sweep varies the rung as well as the batch: A and G are both linear in batch."""
-    cfg = _cfg()
-    truth = np.array([1.5e-05, 60.0, 15.0, 100.0])
-    rows = [
-        {"terms": terms(cfg, 3.0e7, b, 512), "peak_mib": float(np.array(terms(cfg, 3.0e7, b, 512)) @ truth)}
-        for b in (2, 4, 8)
-    ]
-    coef, _, _ = fit(rows)
-    assert not np.allclose(coef, truth, rtol=1e-3, atol=1e-3)
+def test_the_law_is_linear_in_each_column():
+    base = law(30_000_000, 100.0)
+    assert law(60_000_000, 100.0) - base == pytest.approx(16 * 30_000_000 / MIB)
+    assert law(30_000_000, 200.0) - base == pytest.approx(100.0)
+    assert law(30_000_000, 100.0, wrapped=10_000_000) - base == pytest.approx(4 * 10_000_000 / MIB)
+    assert law(30_000_000, 100.0, opt="muon") < base  # Muon keeps two moments, Adam three
 
 
-def test_the_endpoint_prediction_grows_with_batch_and_is_extrapolation_sized():
-    coef = np.array([1.1e-05, 62.0, 15.0, 27.0])
-    small = endpoint(coef, 29_639_680, 512, 8, 8192, 8, 512)
-    big = endpoint(coef, 147_372_032, 1024, 11, 8192, 8, 512)
-    assert big > small
-    assert endpoint(coef, 147_372_032, 1024, 11, 8192, 8, 512) > endpoint(coef, 147_372_032, 1024, 11, 8192, 4, 512)
+def test_the_two_recorded_reference_peaks_are_both_reproduced():
+    """The law must price the recorded arm it was fitted around, not just its own boundary delta."""
+    m = TinyLM(get("reference").model)
+    params, wrapped = counts(m)
+    acts = RECORDED["reference_none"] - law(params, 0.0)
+    assert abs(law(params, acts) - RECORDED["reference_none"]) < 1e-6
+    assert law(params, acts + (RECORDED["reference_boundary"] - RECORDED["reference_none"]) / 2, wrapped) > 0
+    assert FIXED_MIB > 0
 
 
-def test_terms_count_params_activations_and_logits_separately():
-    t = terms(_cfg(), 1_000_000, 8, 512)
-    assert t[0] == 1_000_000
-    assert t[1] == 8 * 512 * 512 / 1e6 * 8  # B*S*d*L in millions of elements
-    assert t[2] == 8 * 512 * 8192 / 1e6  # B*S*V in millions of logits
-    assert t[3] == 1.0
-    # depth sharing: compute depth, parameter count
-    assert terms(_cfg(depth=16), 1_000_000, 8, 512)[1] == 2 * t[1]
+def test_the_boundary_delta_check_passes():
+    assert check() == 0

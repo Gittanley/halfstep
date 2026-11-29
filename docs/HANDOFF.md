@@ -1,6 +1,6 @@
 # HANDOFF -- state at 2026-11-27 00:05, written for a fresh session
 
-Repo `J:/ai code gen/FLOAT_OPS`, working tree clean, HEAD `469901e`. Read `AGENTS.md` first, then
+Repo the repository root, working tree clean, HEAD `469901e`. Read `AGENTS.md` first, then
 `docs/INDEX.md` -> `docs/SKELETON.md` -> one offset read. Standing rules that cost real time to learn:
 one GPU job at a time, quote a run's cost in minutes before launching, dry-run a new arm for 20 steps
 first, `encoding="utf-8"` on every read/write, no unasked runs, no emoji, ASCII docs, and a run's

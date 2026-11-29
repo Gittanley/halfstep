@@ -38,6 +38,8 @@ ARMS = {
     "int_dw": {"int_gemm": True, "int_dw": True},
     "int_head": {"int_gemm": True, "int_dw": True, "int_head": True},
     "muon": "muon",
+    # P2.1: GQA costs no step time and -12.5% params at the reference rung; only quality is unmeasured
+    "gqa2": {"n_kv": 2},
     "muon_lr10": "muon_lr10",
     # eval protocol matched to the small rung so losses are comparable across rungs
     "ctx512": "ctx512",
@@ -48,6 +50,7 @@ ARMS = {
     "q8": "q8",
     "adamw_time": "adamw_time",
     "muon_time": "muon_time",
+    "muon_fast": "muon_fast",
     "bigbatch": "bigbatch",
     "bigbatch_lion": "bigbatch_lion",
     "qknorm": "qknorm",
@@ -66,6 +69,19 @@ ARMS = {
     "combo_rot": {"layers": 4, "depth": 8, "share_attn": True, "norm": "rms", "rot": True},
     # gate*up at 2/3 width: the parameter count stays level with the GELU FFN
     "swiglu": {"swiglu": True},
+    # position encodings that carry position in attention instead of a learned table
+    # (rope and alibi each drop the ctx*d table: -262,144 parameters at the reference rung)
+    "rope": {"pos_enc": "rope"},
+    "alibi": {"pos_enc": "alibi"},
+    # one shared key/value head for every query head: the far end of the GQA axis
+    "mqa": {"n_kv": 1},
+    # the same levers composed: a modern-recipe stack against the classic one
+    "rope_swiglu": {"pos_enc": "rope", "swiglu": True},
+    "rope_gqa2": {"pos_enc": "rope", "n_kv": 2},
+    "rope_swiglu_gqa2": {"pos_enc": "rope", "swiglu": True, "n_kv": 2},
+    # exact reparameterisation of the residual stream (needs rms norm), and an untied head
+    "rot_rms": {"norm": "rms", "rot": True},
+    "untied": {"tied": False},
     # one extra block predicting t+2 through the same head; discarded at export
     "mtp": {"mtp": 0.3},
     "mtp01": {"mtp": 0.1},
@@ -175,6 +191,8 @@ RELATIVE = {
     "ctx512": lambda _cfg: {"ctx": 512, "batch_size": 12, "seq_len": 512},
     "adamw_time": lambda _cfg: {"_steps": 1716},
     "muon_time": lambda _cfg: {"opt": "muon", "lr": 0.02, "_steps": 1332},
+    # the same wall clock, two arithmetic changes: batched Newton-Schulz and the embedding on Adam
+    "muon_fast": lambda _cfg: {"opt": "muon_batch_noemb", "lr": 0.02, "_steps": 1332},
     "muon": lambda _cfg: {"opt": "muon"},
     "muon_lr10": lambda cfg: {"opt": "muon", "lr": cfg.lr * 10},
     # effective batch 252 sequences by accumulation, with steps divided so tokens match the base arm
@@ -197,6 +215,11 @@ def main():
     ap.add_argument(
         "--steps", type=int, default=None, help="overrides an arm's own _steps, so --dry can shorten any arm"
     )
+    ap.add_argument(
+        "--allow-unequal-steps",
+        action="store_true",
+        help="permit arms that resolve to different step counts (only for a deliberate wall-clock match)",
+    )
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--seed-start", type=int, default=0)
     ap.add_argument("--train", default="data/shards_wt2")
@@ -205,6 +228,20 @@ def main():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     rung = RUNGS[args.rung]
+    # A run is only readable if every arm sees the same number of steps. It was silent until
+    # 2026-11-28 13:25: `--arms base muon_time` ran base 700 steps (the default) and muon_time 1,332
+    # (its own `_steps`), and the pair was written down as an equal-steps -0.50 nats when it was -0.19.
+    if args.steps is None and not args.allow_unequal_steps:
+        counts = {}
+        for arm in args.arms:
+            counts[arm] = dict(resolve(arm, rung.train)).get("_steps", 700)
+        if len(set(counts.values())) > 1:
+            raise SystemExit(
+                "arms resolve to different step counts (%s): pass --steps to match them, or "
+                "--allow-unequal-steps if the difference is the point of the run"
+                % ", ".join("%s=%d" % kv for kv in counts.items())
+            )
+
     print(
         "%s: %s steps, batch %d x %d, %d seeds, arms %s, train %s"
         % (

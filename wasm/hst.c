@@ -1,0 +1,290 @@
+/* halfstep -- ternary TinyStories inference in WebAssembly.
+ *
+ * The model is 29.6M parameters, but almost all of them are ternary: two bits each, four codes per
+ * byte, plus one fp32 scale per output row. One token therefore costs 29.6M multiply-accumulates and
+ * almost no memory traffic --- the whole weight file is ~10 MiB and stays in L3 --- so the kernel is
+ * written for the CPU rather than for a GPU: a 256-entry lookup table turns one weight byte into four
+ * floats, and one f32x4 fused multiply-add consumes them.
+ *
+ * Everything is fp32 except the weights. That is deliberate: the arithmetic has to agree with the
+ * PyTorch reference to within a few 1e-3 on the logits, which the Node harness checks token by token.
+ */
+
+#include <stdint.h>
+#include <wasm_simd128.h>
+
+typedef unsigned long usize;
+
+#define MAX_LAYERS 24
+
+typedef struct {
+    const uint8_t *codes;
+    const float *gamma;
+    int rows;
+    int cols;
+} tmat;
+
+static const uint8_t *model;
+static int n_vocab, n_ctx, n_d, n_layers, n_heads, n_ffn, tied, swiglu;
+static tmat wqkv[MAX_LAYERS], wproj[MAX_LAYERS], w1[MAX_LAYERS], w2[MAX_LAYERS];
+static const int8_t *emb;
+static const float *emb_scale;
+static const int8_t *pos;
+static const float *pos_scale;
+static const float *ln1w[MAX_LAYERS], *ln1b[MAX_LAYERS], *ln2w[MAX_LAYERS], *ln2b[MAX_LAYERS];
+static const float *lnfw, *lnfb;
+
+/* scratch, sized for the shipped reference config (d=512, ffn=2048, vocab=8192) */
+#define MAX_D 1024
+#define MAX_FFN 4096
+#define MAX_VOCAB 32768
+static float x_buf[MAX_D], xn_buf[MAX_D], qkv_buf[3 * MAX_D], attn_buf[MAX_D], ffn_buf[MAX_FFN];
+static float logits_buf[MAX_VOCAB];
+/* one KV cache per layer: 2 * layers * ctx * d floats, checked against the arena at init */
+#define KV_FLOATS (2 * 8 * 512 * 512)
+static float kv_arena[KV_FLOATS];
+static float *kptr[MAX_LAYERS], *vptr[MAX_LAYERS];
+static int cur_pos;
+
+/* Freestanding wasm has no libm, and pulling one in would cost a kilobyte of imports for three
+ * functions. These are the three: sqrtf is a wasm instruction, expf is a range-reduced polynomial, and
+ * erff is the Abramowitz-Stegun 7.1.26 approximation (max error 1.5e-7, far inside fp32 on the logits). */
+static inline float fsqrt(float v) { return __builtin_sqrtf(v); }
+
+static float fexp(float v) {
+    if (v < -87.0f) return 0.0f;
+    if (v > 88.0f) return 3.4e38f;
+    float n = __builtin_floorf(v * 1.44269504088896341f + 0.5f);
+    float r = v - n * 0.69314718055994531f;
+    float p = 1.0f + r * (1.0f + r * (0.5f + r * (0.16666667f + r * (0.041666668f + r * 0.008333334f))));
+    union { float f; int32_t i; } u;
+    u.i = ((int32_t)n + 127) << 23;
+    return p * u.f;
+}
+
+static float ferf(float v) {
+    float sign = v < 0.0f ? -1.0f : 1.0f;
+    float a = v < 0.0f ? -v : v;
+    float t = 1.0f / (1.0f + 0.3275911f * a);
+    float y = ((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t - 0.284496736f) * t + 0.254829592f) * t;
+    return sign * (1.0f - y * fexp(-a * a));
+}
+
+/* 256 four-float rows: byte -> the codes it carries, as {-1, 0, +1}. */
+static float lut[256][4] __attribute__((aligned(16)));
+
+static uint32_t rd32(const uint8_t **p) {
+    uint32_t v;
+    __builtin_memcpy(&v, *p, 4);
+    *p += 4;
+    return v;
+}
+
+int hst_init(const uint8_t *p, int len) {
+    if (len < 40 || p[0] != 'H' || p[1] != 'S' || p[2] != 'T' || p[3] != '1') return -1;
+    const uint8_t *q = p + 4;
+    (void)rd32(&q); /* version */
+    n_vocab = (int)rd32(&q);
+    n_ctx = (int)rd32(&q);
+    n_d = (int)rd32(&q);
+    n_layers = (int)rd32(&q);
+    n_heads = (int)rd32(&q);
+    n_ffn = (int)rd32(&q);
+    tied = (int)rd32(&q);
+    swiglu = (int)rd32(&q);
+    if (n_d > MAX_D || n_ffn > MAX_FFN || n_vocab > MAX_VOCAB || n_layers > MAX_LAYERS) return -2;
+    if (n_ctx > 512) return -3;
+    if ((usize)2 * n_layers * n_ctx * n_d > KV_FLOATS) return -4;
+    for (int l = 0; l < n_layers; l++) {
+        kptr[l] = kv_arena + (usize)l * n_ctx * n_d;
+        vptr[l] = kv_arena + (usize)(n_layers + l) * n_ctx * n_d;
+    }
+    for (int b = 0; b < 256; b++) {
+        for (int i = 0; i < 4; i++) {
+            int c = (b >> (2 * i)) & 3;
+            lut[b][i] = (c == 0) ? -1.0f : (c == 2 ? 1.0f : 0.0f);
+        }
+    }
+    /* explicit, ordered read: the same order the exporter writes */
+    for (int l = 0; l < n_layers; l++) {
+        int sizes[4][2] = {{3 * n_d, n_d}, {n_d, n_d}, {swiglu ? 2 * n_ffn : n_ffn, n_d}, {n_d, swiglu ? n_ffn : n_ffn}};
+        tmat *ms[4] = {&wqkv[l], &wproj[l], &w1[l], &w2[l]};
+        for (int k = 0; k < 4; k++) {
+            ms[k]->rows = sizes[k][0];
+            ms[k]->cols = sizes[k][1];
+            ms[k]->codes = q;
+            q += (usize)ms[k]->rows * (ms[k]->cols / 4);
+            ms[k]->gamma = (const float *)q;
+            q += (usize)ms[k]->rows * 4;
+        }
+    }
+    emb = (const int8_t *)q;
+    q += (usize)n_vocab * n_d;
+    emb_scale = (const float *)q;
+    q += (usize)n_vocab * 4;
+    pos = (const int8_t *)q;
+    q += (usize)n_ctx * n_d;
+    pos_scale = (const float *)q;
+    q += (usize)n_ctx * 4;
+    for (int l = 0; l < n_layers; l++) {
+        ln1w[l] = (const float *)q;
+        q += (usize)n_d * 4;
+        ln1b[l] = (const float *)q;
+        q += (usize)n_d * 4;
+        ln2w[l] = (const float *)q;
+        q += (usize)n_d * 4;
+        ln2b[l] = (const float *)q;
+        q += (usize)n_d * 4;
+    }
+    lnfw = (const float *)q;
+    q += (usize)n_d * 4;
+    lnfb = (const float *)q;
+    q += (usize)n_d * 4;
+    model = p;
+    cur_pos = 0;
+    return (int)(q - p);
+}
+
+int hst_reset(void) {
+    cur_pos = 0;
+    return 0;
+}
+
+int hst_pos(void) { return cur_pos; }
+float *hst_logits(void) { return logits_buf; }
+int hst_vocab(void) { return n_vocab; }
+int hst_ctx(void) { return n_ctx; }
+
+static inline float hsum(v128_t a) {
+    return wasm_f32x4_extract_lane(a, 0) + wasm_f32x4_extract_lane(a, 1) + wasm_f32x4_extract_lane(a, 2) +
+           wasm_f32x4_extract_lane(a, 3);
+}
+
+/* one output row: sum over the row's codes times the input vector */
+static inline float row_dot(const tmat *m, int row, const float *v) {
+    const uint8_t *c = m->codes + (usize)row * (m->cols / 4);
+    int nb = m->cols / 4;
+    v128_t acc = wasm_f32x4_splat(0.0f);
+    int i = 0;
+    for (; i + 4 <= nb; i += 4) {
+        v128_t a0 = wasm_f32x4_mul(wasm_v128_load(&lut[c[i]][0]), wasm_v128_load(&v[4 * i]));
+        v128_t a1 = wasm_f32x4_mul(wasm_v128_load(&lut[c[i + 1]][0]), wasm_v128_load(&v[4 * i + 4]));
+        v128_t a2 = wasm_f32x4_mul(wasm_v128_load(&lut[c[i + 2]][0]), wasm_v128_load(&v[4 * i + 8]));
+        v128_t a3 = wasm_f32x4_mul(wasm_v128_load(&lut[c[i + 3]][0]), wasm_v128_load(&v[4 * i + 12]));
+        acc = wasm_f32x4_add(acc, wasm_f32x4_add(wasm_f32x4_add(a0, a1), wasm_f32x4_add(a2, a3)));
+    }
+    for (; i < nb; i++) acc = wasm_f32x4_add(acc, wasm_f32x4_mul(wasm_v128_load(&lut[c[i]][0]), wasm_v128_load(&v[4 * i])));
+    return hsum(acc);
+}
+
+static void matvec(const tmat *m, const float *v, float *out) {
+    for (int r = 0; r < m->rows; r++) out[r] = row_dot(m, r, v) * m->gamma[r];
+}
+
+static void layer_norm(const float *v, const float *w, const float *b, float *out, int d) {
+    v128_t acc = wasm_f32x4_splat(0.0f), acc2 = wasm_f32x4_splat(0.0f);
+    int i = 0;
+    for (; i + 4 <= d; i += 4) {
+        v128_t t = wasm_v128_load(&v[i]);
+        acc = wasm_f32x4_add(acc, t);
+        acc2 = wasm_f32x4_add(acc2, wasm_f32x4_mul(t, t));
+    }
+    float n = (float)d;
+    float mean = hsum(acc) / n;
+    float var = hsum(acc2) / n - mean * mean;
+    float inv = 1.0f / fsqrt(var + 1e-5f);
+    for (i = 0; i < d; i++) out[i] = (v[i] - mean) * inv * w[i] + b[i];
+}
+
+static void gelu_ip(float *v, int n) {
+    for (int i = 0; i < n; i++) v[i] = 0.5f * v[i] * (1.0f + ferf(v[i] * 0.70710678118654752f));
+}
+
+static void attention(int layer, int head, float *out) {
+    const int hd = n_d / n_heads;
+    float *q = qkv_buf + head * hd;
+    const float *k = kptr[layer], *vv = vptr[layer];
+    float sc[512];
+    float best = -1e30f;
+    for (int t = 0; t <= cur_pos; t++) {
+        v128_t acc = wasm_f32x4_splat(0.0f);
+        for (int i = 0; i + 4 <= hd; i += 4)
+            acc = wasm_f32x4_add(acc, wasm_f32x4_mul(wasm_v128_load(&q[i]), wasm_v128_load(&k[(usize)t * n_d + head * hd + i])));
+        float s = hsum(acc) / fsqrt((float)hd);
+        sc[t] = s;
+        if (s > best) best = s;
+    }
+    float sum = 0.0f;
+    for (int t = 0; t <= cur_pos; t++) {
+        sc[t] = fexp(sc[t] - best);
+        sum += sc[t];
+    }
+    float inv = 1.0f / sum;
+    for (int i = 0; i < hd; i++) out[head * hd + i] = 0.0f;
+    for (int t = 0; t <= cur_pos; t++) {
+        float wgt = sc[t] * inv;
+        for (int i = 0; i < hd; i++) out[head * hd + i] += wgt * vv[(usize)t * n_d + head * hd + i];
+    }
+}
+
+/* debug hooks: the check harness needs to see one stage at a time when a diff appears */
+static int layer_limit = 0; /* 0 = all */
+
+void hst_layers(int n) { layer_limit = n; cur_pos = 0; }
+int hst_buf(int which) {
+    static float *bufs[5];
+    bufs[0] = x_buf;
+    bufs[1] = xn_buf;
+    bufs[2] = qkv_buf;
+    bufs[3] = attn_buf;
+    bufs[4] = ffn_buf;
+    return (int)(usize)bufs[which & 7] + (which == 5 ? 0 : 0);
+}
+float hst_probe(int what, int a, int b) {
+    if (what == 0) return (float)emb[(usize)a * n_d + b];
+    if (what == 1) return emb_scale[a];
+    if (what == 2) return x_buf[b];
+    if (what == 3) return row_dot(&wqkv[0], a, x_buf);
+    return 0.0f;
+}
+
+int hst_dim(int which) { return which == 0 ? n_d : (which == 1 ? n_ffn : (which == 2 ? 3 * n_d : n_d)); }
+
+int hst_step(int token) {
+    if (cur_pos >= n_ctx) return -1;
+    for (int i = 0; i < n_d; i++) x_buf[i] = (float)emb[(usize)token * n_d + i] * emb_scale[token];
+    if (pos) {
+        for (int i = 0; i < n_d; i++) x_buf[i] += (float)pos[(usize)cur_pos * n_d + i] * pos_scale[cur_pos];
+    }
+    int n_lay = layer_limit < 0 ? 0 : (layer_limit > 0 && layer_limit < n_layers ? layer_limit : n_layers);
+    for (int l = 0; l < n_lay; l++) {
+        layer_norm(x_buf, ln1w[l], ln1b[l], xn_buf, n_d);
+        matvec(&wqkv[l], xn_buf, qkv_buf);
+        for (int i = 0; i < n_d; i++) {
+            kptr[l][(usize)cur_pos * n_d + i] = qkv_buf[n_d + i];
+            vptr[l][(usize)cur_pos * n_d + i] = qkv_buf[2 * n_d + i];
+        }
+        for (int h = 0; h < n_heads; h++) attention(l, h, attn_buf);
+        matvec(&wproj[l], attn_buf, xn_buf);
+        for (int i = 0; i < n_d; i++) x_buf[i] += xn_buf[i];
+        layer_norm(x_buf, ln2w[l], ln2b[l], xn_buf, n_d);
+        matvec(&w1[l], xn_buf, ffn_buf);
+        gelu_ip(ffn_buf, w1[l].rows);
+        matvec(&w2[l], ffn_buf, xn_buf);
+        for (int i = 0; i < n_d; i++) x_buf[i] += xn_buf[i];
+    }
+    layer_norm(x_buf, lnfw, lnfb, xn_buf, n_d);
+    for (int v = 0; v < n_vocab; v++) {
+        v128_t acc = wasm_f32x4_splat(0.0f);
+        const int8_t *row = emb + (usize)v * n_d;
+        int i = 0;
+        for (; i + 4 <= n_d; i += 4) {
+            int32_t e0 = row[i], e1 = row[i + 1], e2 = row[i + 2], e3 = row[i + 3];
+            v128_t e = wasm_f32x4_make((float)e0, (float)e1, (float)e2, (float)e3);
+            acc = wasm_f32x4_add(acc, wasm_f32x4_mul(e, wasm_v128_load(&xn_buf[i])));
+        }
+        logits_buf[v] = hsum(acc) * emb_scale[v];
+    }
+    cur_pos++;
+    return 0;
+}

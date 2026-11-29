@@ -13,6 +13,8 @@ so nothing is scored on the data that built the bound.
 """
 
 import argparse
+import glob
+import pathlib
 
 import numpy as np
 import torch
@@ -64,16 +66,48 @@ def int_quantise(w, bits):
 
 
 def block_names(model):
-    return [n for n, m in model.named_modules() if n.startswith("blocks.")
-            and isinstance(m, torch.nn.Linear) for n in [n + ".weight"]]
+    return [
+        n
+        for n, m in model.named_modules()
+        if n.startswith("blocks.") and isinstance(m, torch.nn.Linear)
+        for n in [n + ".weight"]
+    ]
 
 
-def main(argv=None):
+def token_counts(shard_dir, vocab):
+    """Corpus occurrences of every token id: how often each embedding row is READ."""
+    cnt = np.zeros(vocab, dtype=np.float64)
+    for f in sorted(glob.glob(str(pathlib.Path(shard_dir) / "*.npz"))):
+        with np.load(f) as z:
+            ids = z[z.files[0]]
+        b = np.bincount(np.asarray(ids).ravel().astype(np.int64), minlength=vocab)
+        cnt += b[:vocab]
+    return torch.from_numpy(cnt.astype(np.float32))
+
+
+def main(argv=None):  # noqa: PLR0912, PLR0915
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--rung", default="reference")
     ap.add_argument("--artifact", default="model_ref_codes.npz")
     ap.add_argument("--fit-batches", type=int, default=256)
     ap.add_argument("--eval-batches", type=int, default=128)
+    ap.add_argument(
+        "--mixed",
+        action="store_true",
+        help="also price the mixed-precision embedding curve (fraction of rows at 8 bits)",
+    )
+    ap.add_argument(
+        "--rank",
+        choices=("fisher", "freq", "blend", "all"),
+        default="all",
+        help="how the mixed mask ranks embedding rows: Fisher mass, corpus token count, or both",
+    )
+    ap.add_argument(
+        "--blend-powers",
+        default="",
+        help="comma list of p: rank by mass * freq**(1/p), which walks from frequency (p=1) to Fisher",
+    )
+    ap.add_argument("--count-shards", default="data/shards_wt2")
     args = ap.parse_args(argv)
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -144,6 +178,42 @@ def main(argv=None):
         pred = predict(h, deltas)
         got = float(arr.mean() - base.mean())
         print("  %-14s %12.6f  %12.6f  %7.2f" % (label, pred, got, pred / got if got else float("nan")))
+
+    if args.mixed:
+        # The artifact's own budget decision: the top f% of rows stay at 8 bits, the rest at 4.
+        # TWO rankings are priced because they disagree: the Fisher mass says "this row moves the loss",
+        # the corpus count says "this row is read". The recorded arms used the Fisher mask, so the
+        # frequency ranking is the out-of-sample test of the mechanism.
+        print("\nmixed-precision embedding, rows ranked by Fisher mass / corpus token count")
+        RECORDED = {10: 0.0023, 15: 0.0018, 20: 0.0014, 30: 0.0009}
+        p = model.get_parameter("emb.weight")
+        w = p.detach()
+        ranks = {}
+        mass = (h["emb.weight"] * w**2).sum(dim=1)
+        freq = token_counts(args.count_shards, w.shape[0]).to(w.device)
+        if args.rank in ("fisher", "all"):
+            ranks["fisher"] = torch.argsort(mass, descending=True)
+        if args.rank in ("freq", "all"):
+            ranks["freq"] = torch.argsort(freq, descending=True)
+        if args.rank in ("blend", "all"):
+            # the row's damage is neither "moves the loss" alone (Fisher, under-predicts 1.7-6x) nor
+            # "is read" alone (frequency, over-predicts 3-4x): the product is the blended score.
+            ranks["blend"] = torch.argsort(mass * freq, descending=True)
+        for p in [float(x) for x in args.blend_powers.split(",") if x]:
+            # The product is dominated by the Zipf skew, so one exponent family interpolates the two:
+            # freq alone over-predicts 3-4x, Fisher alone under-predicts 1.7-6x, and p sets the mix.
+            ranks["f^1/%g" % p] = torch.argsort(mass * freq ** (1.0 / p), descending=True)
+        print("   rows@8 %s   measured   ratio(s)" % "".join("%12s" % r for r in ranks))
+        for pct in (10, 15, 20, 30):
+            k = int(len(w) * pct / 100)
+            preds = []
+            for order in ranks.values():
+                q = torch.from_numpy(int_quantise(w.detach().cpu().numpy(), 4)).to(w.device)
+                keep = order[:k]
+                q[keep] = torch.from_numpy(int_quantise(w[keep].detach().cpu().numpy(), 8)).to(w.device)
+                preds.append(predict(h, {"emb.weight": q - w}))
+            ratios = "".join("%12.2f" % (v / RECORDED[pct]) for v in preds)
+            print("  %5d%% %s %10.5f  %s" % (pct, "".join("%12.5f" % v for v in preds), RECORDED[pct], ratios))
 
 
 if __name__ == "__main__":

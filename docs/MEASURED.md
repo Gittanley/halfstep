@@ -1384,7 +1384,7 @@ tokenizers (vocab 8192 but different merges, so their token ids mean different b
 
 ## The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)
 
-First completed Kaggle session of the reference rung (`ratormouse/floatops-tinystories-qat`, version 16):
+First completed Kaggle session of the reference rung (`<your-kaggle-user>/floatops-tinystories-qat`, version 16):
 `--rung reference --layers 4 --depth 8 --int --act-ckpt --gpus 2 --batch 8 --steps 47000`, per-GPU batch 8
 so the global batch is 16, 47,000 updates, non-deterministic.
 
@@ -4821,7 +4821,7 @@ class balance (one setting holds 54% of these runs), not a weaker channel.
 
 ## The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect
 
-v24 (kernel `ratormouse/floatops-tinystories-qat`, version 24) was the reference rung with GQA:
+v24 (kernel `<your-kaggle-user>/floatops-tinystories-qat`, version 24) was the reference rung with GQA:
 26,493,952 params, 72,000 steps x 8,192 tokens = 589,824,000 tokens (1.52 passes), `qat acts`,
 `opt rule_grad`, `boundary 0.5 0.05`, `--int`, 2xT4 DDP, activation checkpointing. It finished in
 21,092.8 s at 27,963 tok/s, peak VRAM 1,101 MiB, train loss 9.1456 -> 1.8066.
@@ -4866,7 +4866,7 @@ worth. The Kaggle artifact (`kaggle/out/ck.pt`, 26,493,952 params with `n_kv 2`,
 1.52 passes) exports to 8.102 MiB and scores **1.7731 nats +- 0.0057, ppl 5.889, 0.6079 BPB** against
 the shipped 1.5050. Every explanation that can be read off the code was checked and dismissed:
 
-- Not stale code. `python -m kaggle datasets download ratormouse/floatops-code` and a file-by-file
+- Not stale code. `python -m kaggle datasets download <your-kaggle-user>/floatops-code` and a file-by-file
   comparison against the working tree leaves only `trainer/export.py` and `trainer/steopt.py`, and the
   `steopt.py` difference is formatting plus a resume guard. The kernel log's "opt rule_grad" also
   proves the upload carried `trainer/steopt.py`.
@@ -6111,6 +6111,2897 @@ Three candidate laws fitted to all nineteen points:
 
 So the drift is linear over 0-85k steps at 3.9e-7 per step and accelerates only in the last twenty. At `a = 0.5`
 that walks the amplification `G = (1+a)/(1+a(2p-1))` from 2.68 to 2.50 (-7%), which is harmless; at `a = 0.9315`
-it walks `G` from 10.85 to 7.51 (-31%), which leaves the measured optimum band and is exactly why `a = 0.95`
-diverges on TinyStories (small, +7.9958) and at the reference rung (`val 10.0641`), while measuring -0.1219 on
-wt2. The aggressive boundary is corpus-dependent; only `a = 0.5` is safe to set and forget.
+it walks `G` from 10.85 to 7.51 (-31%), which leaves the measured optimum band and is why `a = 0.95`
+diverges on TinyStories (`logs/a_ts_small.json`, small rung, same run: 10.2975/10.1322 against 2.1226/2.1434
+for `a = 0.5`), while measuring -0.1219 on wt2. The aggressive boundary is corpus-dependent; only `a = 0.5` is
+safe to set and forget.
+
+CORRECTION (2026-11-27 00:14): the `val 10.0641` reference-rung figure quoted above is NOT evidence of
+divergence. `bench/rule_screen.py:246` defaults `--val` to `data/shards_wt2_valid`, and that run trained on
+`data/shards_full` (TinyStories), so every arm was scored cross-corpus and landed at 10.06-10.07 regardless of
+amplitude. The run was killed mid-arm-3 and the reference-rung TinyStories question is still open.
+
+## 2026-11-27 00:22 -- rank-2 table delta against the free scale refit: NULL
+
+    PYTHONPATH=. python -u -m bench.patch_delta --artifact _tmp/w15.npz --only tables --rank 2 --steps 400 --out _tmp/delta_tables_r2.npz
+
+Shipped artifact 1.4845 nats. Rank-2 delta on the 2 block weights (4.5M parameters, 400 steps, 150 s):
+train 1.5478 -> 1.4966, packed patch 0.019 MiB, reloaded score 1.4837 nats. Delta -0.0008 against the
+-0.0010 gate (must beat the free scale refit, not the shipped file), so the delta does not pay for its bytes.
+The patch reproduces on reload (1.4837 against 1.4966 in-sample), so this is a real null, not a packing bug.
+
+## 2026-11-27 00:32 -- the zero-byte scale refit is a pure value change, checked on the bytes
+
+`_tmp/w15.npz` (free per-row scale refit, 1.4845 nats on the 512-batch protocol) against the shipped
+`model_ref_codes.npz` (1.5050 nats):
+
+    identical: 108 keys, same shapes, same dtypes, raw 9,537,284 B each
+    changed  : 35 arrays, all of them `*|gamma` (max |d gamma| 0.014 on qkv, 0.007-0.009 elsewhere)
+    unchanged: every `*.npy` code array and every `*|scale` array
+
+So the 0.0205 nats costs nothing in parameters and nothing in raw bytes: `trainer/export.py:107`
+dequantises as `gamma[:, None] * codes`, and only gamma moved. The zipped file is 1,508 B larger
+(7,814,371 against 7,812,863), which is compression noise, not payload.
+
+## 2026-11-27 00:34 -- per-row amplification spread, and why the "cold row" channel is not the collapse
+
+`ck.pt-090000.pt` (reference, wt2, 36,864 rows over 34 two-D weights, s = 0.05): row `p` at the 1st/5th/
+50th/99th percentile is 0.0499 / 0.0597 / 0.0870 / 0.1399. Per-row amplification `(1+a)/mean(k_r)` spans
+2.56-2.83 at `a = 0.5` and 9.06-18.05 at `a = 0.95`, so no row runs away on wt2 weights. The suspected
+channel -- rows whose bump mass is 0 get `(1+a)/(1-a)` = 3.0x at `a = 0.5` but 39x at `a = 0.95` -- is
+measurable with `python -m bench.p_drift` (`zero` column): 0.000 on the five local checkpoints
+(0k-90k) and 0.0189 on `kaggle/out/ck.pt` (94k), i.e. 2% of rows at the latest step. On this corpus the
+channel exists but is too small to explain a collapse, so the `a = 0.95` TinyStories failure is still
+open on the weights side. The amplitude bound that IS derived is `p_crit` in MATH 1.19.
+
+## 2026-11-27 00:37 -- holding `G` beats fixing `a`: -0.0196 +- 0.0053 nats (3 seeds, paired)
+
+    PYTHONPATH=. python -u -m bench.rule_screen --rules adam --rung micro --steps 700 --seeds 3       --boundary 0.9315 --boundary-s 0.05 --g-ctrl 13 --g-ctrl-s 0.05 --train data/shards_wt2 --out logs/gctrl.json
+
+micro/wt2, 700 steps, target 5.2897 (train loss). Per-seed val:
+
+    adam                 5.4194 5.4171 5.4103
+    adam_bnd0.9315s0.05  5.2639 5.2535 5.2755   vs adam -0.1513 (sd 0.0148, se 0.0086)
+    adam_gctrl13         5.2349 5.2430 5.2560   vs adam -0.1710 (sd 0.0154, se 0.0089)
+                                                 ctrl vs const -0.0196 (sd 0.0092, se 0.0053, t 3.7)
+
+So the amplification is the thing worth holding: the same amplitude left alone drifts out of the band (p
+walks 0.0588 -> 0.1012 over 90k steps on the reference checkpoints, which takes `G` from 10.85 to 7.51 at
+`a = 0.9315`), and compensating for that drift is worth 0.02 nats at 700 steps. Caveat: this run started
+after `trainer/gctrl.py::bump_mass` was corrected to return `E[g]` (the normaliser's quantity) instead of
+the hard fraction, so the controller now steers to the `G` it claims; the constant arm `a = 0.9315` sits at
+`G` 12.8-13.9 depending on p, so the pair is the fair comparison the docstring promised.
+
+CAVEAT on the run above (found 2026-11-27 00:41): `trainer/gctrl.py::live_mass` averaged only the first
+eight wrapped weights, reading `p = 0.0786` against a full-sweep 0.0882 on `ck.pt-090000.pt` (-11%), so the
+realised amplification was ~10-12 rather than the nominal 13. `live_mass` now strides rows over EVERY
+wrapped tensor (bias +0.0002 on the same checkpoint, `tests/test_gctrl.py`), and the run is being repeated
+into `logs/gctrl2.json`; the -0.0196 stands as measured with the biased sampler until that lands.
+
+## 2026-11-27 00:55 - Muon coefficient frontier measured with no GPU (`bench/ns_poly.py`)
+
+`python -m bench.ns_poly`-family sweep, band = max |s_k - 1| over `np.linspace(0.01, 1, 400)` after `k`
+iterations of `s <- sum_i coef[i] s**(2i+1)`, each refit a minimax Nelder-Mead over 6-24 starts (CPU, 157 s
+for the grid, 600 s for the warm-seeded high-step points).
+
+| family | matmuls/step | 3 steps | 4 steps | 5 steps | 6 steps |
+|---|---|---|---|---|---|
+| cubic (s, s^3) | 2 | 0.8341 | 0.6281 | 0.3588 | 0.1758 |
+| stock quintic | 3 | 0.5999 | 0.3182 | 0.3182 | - |
+| refit quintic | 3 | 0.4481 | 0.1206 | 0.0295 | 0.00625 |
+| refit degree-7 | 4 | 0.4458 | 0.1207 | 0.0292 | - |
+
+Verdicts: the extra s^7 term is DEAD (equal band for 33% more matmuls at every step count); the quintic
+family at its own best coefficients dominates the cubic at equal matmuls (12 matmuls: 0.1206 vs 0.6281);
+and the same five-step cost that ships at 0.3182 can be had at 0.0295. Refits above five steps need warm
+starts: a cold start reported `nan` because the minimax basin it fell into diverges on the grid.
+
+## 2026-11-27 00:50 - the boundary lever is not a short-training artifact (two points, no control)
+
+Same harness (micro, wt2, batch 16, seq 256, bnd_hi family). No `a = 0` control exists in either family, so
+the width is read between `a = 0.25` and `a = 0.9`: 200 steps 6.0226 -> 5.9068 (-0.1158), 700 steps
+5.3443 -> 5.2406 (-0.1037). The lever keeps ~90% of its width at 3.5x the steps, i.e. it is a property of
+the optimiser geometry, not of an under-trained model. Absolute values are not comparable across rows
+(different step counts); only the within-row width is.
+
+## 2026-11-27 01:18 - the boundary lever is a speed lever: gap(s) = c * s^-alpha
+
+`python -c "from bench.gain_curve import lever_decay; print(lever_decay('logs/rule_ts_small.json','adam','adam_bnd0.5'))"`
+on the 3000-step TinyStories small-rung curves (3 seeds for adam/grad arms, 2 for the older file), gap =
+mean-over-seeds of `curve[bnd] - curve[base]` at each step, log-log least squares over steps >= 250.
+
+| family | -delta(s) | mean gap 250-3000 | final held-out gap |
+|---|---|---|---|
+| adam -> adam_bnd0.5 | 2.2514 * s^-0.393 | -0.1358 at 250, -0.0874 at 2500 | -0.0829 |
+| grad -> grad_bnd0.5 | 0.7282 * s^-0.273 | -0.1029 at 250, -0.0731 at 2500 | -0.0698 |
+
+The in-run gap decays and the final held-out gap sits on the same law (predicted 0.099 at 3000 steps
+against a measured 0.083), so the lever moves the path, not the asymptote. Fitted as a log law over steps
+>= 100, which fits the same data at least as well (MAE 0.0206 vs 0.0224) and predicts a finite horizon:
+`gap = -0.3454 + 0.0295 ln s` (adam) reaches zero at 1.2e5 steps, `-0.2070 + 0.0147 ln s` (grad) at 1.3e6
+(`bench/gain_curve.py::lever_horizon`). That horizon is the falsifiable part: a 100k-step run of the adam
+family should show no boundary benefit. Caveat: the
+final-VAL gap decays slower than the in-run train gap in the short-horizon wt2 family (200 -> 700 steps
+keeps 90% of the width, where the in-run law predicts 65%), because the end-of-run LR decay freezes the
+gain. Cross-rung absolute values are not comparable; only within-family gaps are.
+
+## 2026-11-27 01:35 -- Newton-Schulz is launch-bound: 0.45 TFLOP/s of a 1.88 TFLOP/s card
+
+Arithmetic from the muon2 wall-clock steps (micro rung, 242 s per arm, batch 16, seq 256): adam 2,398
+steps = 100.9 ms/step; `muon_refit4` 1,891 = 128.0 ms (overhead 27.1 ms, 4 iterations = 12.08 GFLOP);
+`muon_refit5` 1,705 = 141.9 ms (overhead 41.0 ms, 15.10 GFLOP). The overhead is the Newton-Schulz chain,
+and it runs at 0.45 TFLOP/s, i.e. 24% of what cuBLAS fp32 reaches here -- the chain is
+18 matrices x 3 matmuls x 5 iterations = 270 wave-limited small kernels per step, not a bad algorithm.
+
+Two consequences, both free and both queued as `_tmp/muon3.sh` arms:
+
+1. The tied embedding is 36.1% of those flops (1.09 of 3.02 GFLOP per iteration). This implementation
+   orthogonalises every `p.dim() >= 2` tensor, embedding included, which the reference Muon does not;
+   `Muon2(exclude=[...])` sends it to Adam instead. Predicted overhead at 4 iterations: 27.1 -> 17.3 ms.
+2. Same-shape matrices can be orthogonalised with one `bmm` each (`bench/ns_batch.py`), 18 launches -> 5
+   per multiplication, with a measured max abs diff of 4.5e-07 against the per-matrix path. At 4x on the
+   chain the overhead would fall to ~7 ms, which is Muon at adam step parity.
+
+## 2026-11-27 01:44 -- Muon2: every arm loses at equal wall clock; the loss is the Newton-Schulz overhead
+
+`python -m bench.muon2 --budget 242 --seeds 2` (micro, wt2, batch 16, seq 256, 8 arms, `logs/muon2.json`):
+
+| arm | val | se | steps | delta vs adam |
+|---|---|---|---|---|
+| adam | 4.8628 | 0.0081 | 2392 | -- |
+| muon_refit4 | 4.9913 | 0.0009 | 1886 | +0.1285 |
+| muon_refit5 | 5.0084 | 0.0036 | 1702 | +0.1456 |
+| muon_refit4_r2 | 5.0203 | 0.0132 | 1915 | +0.1575 |
+| muon_stock5 | 5.0237 | 0.0003 | 1741 | +0.1610 |
+| muon_wide5 | 5.0410 | 0.0042 | 1543 | +0.1782 |
+| muon_refit4_r4 | 5.0517 | 0.0128 | 1971 | +0.1889 |
+| muon_refit5_half | 5.1371 | 0.0060 | 1647 | +0.2743 |
+
+Read with the v1 result (`bench/method_screen.py`: Muon is -0.1877 nats at equal STEPS), the trade is
+explicit: the orthogonalised direction buys ~0.19 nats per step and the Newton-Schulz chain costs 21-29%
+of the steps, which is worth 0.13-0.19 nats here. The two cancel, so Muon is a measured near-tie that
+loses on this card. Refitting the polynomial helps monotonically (stock 0.16 -> refit4 0.128) and a
+near-exact polar factor hurts (refit5_half 0.27), and reusing a stale direction does not recover the
+overhead (r2 0.158, r4 0.189). The physics point is 1.23: the chain runs at 0.45 TFLOP/s because it is
+launch-bound, so the way Muon could pay is batching (18 -> 5 launches) and dropping the tied embedding
+(36% of the flops) -- both queued as `_tmp/muon3.sh`.
+
+## 2026-11-27 02:05 -- the holding controller has a horizon in p (ceiling G <= (1+a_max)/(1-a_max+2 a_max p))
+
+Traced from the recorded p-drift series (`p = 0.0595 + 3.86e-7 t`) through `gctrl.g_of`, no GPU:
+
+| t | 0 | 5k | 15k | 40k | 60k | 75k | 90k |
+|---|---|---|---|---|---|---|---|
+| p | 0.0588 | 0.0648 | 0.0681 | 0.0724 | 0.0786 | 0.0882 | 0.1012 |
+| a needed for G=13 | 0.9622 | 0.9744 | 0.9812 | 0.9903 | 1.0036 | 1.0250 | 1.0555 |
+| a_max = 0.98 realises | 13.3 | 13.0 | 12.9 | 12.6 | 11.9 | 10.3 | 9.1 |
+
+So `G = 13` stops being reachable at 20.7k steps and `G = 11` at 57k, and by 90k the controller is nine.
+`amplitude()` clips at `a_max`, so this degrades silently rather than diverging -- the fix is to widen the
+bump (`s`) as `p` grows, raise `a_max`, or re-fit the optimum band at larger `p`. `_tmp/gsweep.sh` (G 10
+then 16 at 700 steps) brackets the ceiling but cannot see the horizon, because at 700 steps p is 0.059.
+
+## 2026-11-27 03:00 -- the boundary safety is a RUNG property, not a corpus property: a=0.95 does NOT diverge at the reference rung
+
+`logs/a_ref2.json`: TinyStories (`data/shards_full`, 387M tokens) at the reference rung, 2930 steps, 1 seed,
+scored on `data/shards_valid` (the corpus it trained on -- the earlier 10.06 figures were a wrong-`--val`
+artifact, see the 00:14 correction above):
+
+| arm | val | steps to target | vs adam |
+|---|---:|---:|---:|
+| adam | 2.3227 | 2611 | -- |
+| adam_bnd0.5s0.05 | 2.2551 | 2251 | -0.0676 |
+| adam_bnd0.95s0.05 | 2.3169 | 2475 | -0.0058 |
+
+So `a = 0.95` is *safe* here (it converged and lands 0.006 better), while the same amplitude on the small
+rung of the same corpus collapsed to 10.2975/10.1322 against 2.1226/2.1434 for `a = 0.5`
+(`logs/a_ts_small.json`). Combine with the wt2 measurements (`a = 0.95` measured by far the best there,
+5.2495 at 700 micro steps) and the reading is: the cliff a given amplitude sits on is set by the bump mass
+`p`, and `p` moves with the *width of the model* and the *number of steps*, not with the corpus alone. The
+MATH 1.19 bound `p*(a) = ((1+a)/G_c - 1 + a)/(2a)` is the right form; what the corpus/rung decides is `p`.
+Practical rule: `a = 0.5` is safe everywhere measured; `a >= 0.9` has to be re-checked per rung, and the
+controller (1.20) is the form that carries across rungs because it reads `p` instead of assuming it.
+
+## 2026-11-27 03:21 -- Muon reaches adam parity once the chain is batched and the embedding is spared
+
+`logs/muon3.json` (same protocol as muon2: micro, wt2, 242 s per arm, 2 seeds; adam from `logs/muon2.json`):
+
+| arm | val | steps | ms/step | note |
+|---|---:|---:|---:|---|
+| adam | 4.8628 | 2392 | 100.9 | control |
+| muon_refit4 (plain) | 4.9913 | 1886 | 128.0 | muon2 |
+| muon_refit4_noemb | 4.8765 | 1940 | 125.7 | -0.115 vs plain |
+| muon_refit4_batch | 4.9662 | 2147 | 113.6 | -0.025 vs plain |
+| **muon_refit4_batch_noemb** | **4.8583** | **2293** | **106.4** | -0.133 vs plain, -0.0045 vs adam |
+
+The two changes do what MATH 1.23 predicted and compose. Batching alone buys 14% more steps (1886 -> 2147),
+sparing the embedding alone buys 3% (1886 -> 1940), and together 22% (1886 -> 2293, 96% of adam's step
+count). The implied Newton-Schulz rate of the combined arm is 1.72 TFLOP/s on 7.72 GFLOP per step (91% of
+this card's cuBLAS fp32 rate), against 0.45 TFLOP/s for the per-matrix chain: the chain was launch-bound
+and is now compute-bound. At equal wall clock Muon is a tie with adam (-0.0045, inside the 0.008-0.011 seed
+se), while keeping its equal-steps advantage (v1: -0.1877), so the recipe's optimiser question is now
+"either, at equal wall clock" rather than "AdamW, because Muon loses".
+
+## 2026-11-27 03:57 -- the rule and the boundary substitute MORE, not less, when the boundary is pushed hard
+
+`logs/stack_grad_gctrl.json` (micro, wt2, 700 steps, 3 seeds, one invocation, determinism on; adam from
+`logs/gctrl2.json` at the same protocol, 5.4156):
+
+| arm | val | vs adam | ms/arm |
+|---|---:|---:|---:|
+| adam | 5.4156 | -- | 68 |
+| grad (the PySR rule) | 5.3174 | -0.0982 | 151 |
+| grad + boundary 0.9315 | 5.2146 | -0.2010 | 167 |
+| **grad + controller G=13** | **5.2039** | **-0.2117** | 175 |
+
+Composition: sum of parts is -0.2692 (grad -0.0982 + controller -0.1710) against a measured -0.2117, so the
+pair keeps **78.6%**. With the fixed `a = 0.5` boundary of `docs/PAPER.md` 3.5 the same pair kept **93%**.
+The rule and the boundary are two ways to move the same quantity -- the gradient at the ternary threshold --
+so pushing the boundary harder saturates the mechanism and the second lever buys less. Keep-fraction is
+therefore a function of the amplitude, not a constant of the pair -- and 79% here matches the 78% measured at
+the reference rung with `a = 0.05`, which says the reference-rung drop in 3.6 was this saturation, not a
+capacity effect.
+
+The controller adds -0.011 over the equivalent fixed amplitude on top of the rule (5.2039 against 5.2146,
+inside the 0.009 arm se): at 700 steps `p ~ 0.059` puts `G = 13` within reach, so the controller is doing
+what the tuned constant already did. Its value is that it costs nothing to leave in a run whose `p` moves.
+
+Caveat that the recipe has to carry: this is a steps-and-nats result. Per-step the rule costs 2.2x (151 s
+against 68 s per 700-step arm), so to adam's own target loss the stack is 80,500 step-seconds against
+43,044 -- 1.19x SLOWER in eager wall clock. The 1.37x speed win in `docs/PAPER.md` needs the fused kernel.
+
+## 2026-11-27 04:22 -- the controller's live-mass fix is neutral at the micro rung (and the cache can no longer hide it)
+
+`logs/gctrl3.json`, micro/wt2/700 steps/3 seeds, `--fresh` after two cache bugs were fixed
+(`bench/control_cache.py` had no `g_target` in its key, so G=10 and G=16 hashed identically, and no code
+stamp, so a fixed `live_mass` reused stale rows):
+
+| arm | val | vs adam | before the fix |
+|---|---:|---:|---:|
+| adam | 5.4114 | -- | 5.4156 |
+| adam_bnd0.9315s0.05 | 5.2643 | -0.1471 | -0.1513 |
+| adam_gctrl13 | 5.2406 | -0.1708 | -0.1710 |
+
+So the sampler bias was worth less than 0.005 nats on this model: the controller's advantage over a tuned
+constant (+0.024 here, 2.5 se) stands, and it now stands on a run whose code is recorded in the key.
+
+## 2026-11-27 05:23 -- the G knob is monotone at 700 steps, and the lnG law underestimates it
+
+`logs/gsweep10b.json`, `logs/gctrl3.json`, `logs/gsweep16b.json` (all micro/wt2/700 steps/3 seeds, same
+control 5.4114, run `--fresh` after the control-cache key was fixed so `g_target` can no longer collide):
+
+| arm | val | vs adam | a at p=0.059 | G_max(0.98) |
+|---|---:|---:|---:|---:|
+| adam | 5.4114 | -- | -- | -- |
+| fixed bnd 0.9315 | 5.2643 | -0.1471 | 0.9315 | 14.6 |
+| gctrl G=10 | 5.2586 | -0.1527 | 0.90 | 14.6 |
+| gctrl G=13 | 5.2406 | -0.1708 | 0.952 | 14.6 |
+| **gctrl G=16** | **5.2311** | **-0.1803** | 0.98 (capped) | 14.6 |
+
+Monotone in G at roughly -0.01 per 3 units, with the G=16 arm pinned at the amplitude cap and still the best:
+pushing the amplitude to 0.98 beats 0.95 by 0.0095 (2.2 se). This FALSIFIES the "flat basin" reading of the
+lnG law (MATH 1.17) above G=12: that law was fitted on the `bnd_hi` family which only spans G = 9.2-12.0, and
+it predicts -0.006 for G=10 -> G=13 against a measured -0.018. The law's vertex at G=40.7 is an
+extrapolation across the cliff at a=1 and should not be read as headroom.
+
+## 2026-11-28 08:24 -- the boundary lever does NOT decay: -0.0988 nats at 60k steps, 33% fewer steps to target
+
+`logs/lever_horizon60k.json`, micro, TinyStories (`data/shards_full`), one seed, 60,000 steps per arm,
+scored on `data/shards_valid`:
+
+| arm | val | steps to adam's target | s |
+|---|---:|---:|---:|
+| adam | 2.0868 | 42,324 | 5,793 |
+| adam_bnd0.9315s0.05 | **1.9880** | **28,254 (-33.2%)** | 6,083 |
+
+This FALSIFIES the horizon claim of `docs/MATH.md` 1.22. That law said the boundary lever's in-run gap
+follows `-0.3454 + 0.0295 ln s` and is gone by 1.2e5 steps; at 6e4 steps it predicts -0.021 and the measured
+gap is -0.0988, i.e. the same size as at 700 steps. Refitting both forms on this run's own 59,901-point gap
+curve (`python -m bench.horizon_fit logs/lever_horizon60k.json`):
+
+```
+log   gap = -0.2331 +0.0119 ln s   MAE 0.0140   zero at 3.1e+08 steps
+power -gap = 0.2737 s^-0.0893      MAE 0.0139
+```
+
+Both forms now agree with each other and with "no decay in any feasible run": the exponent drops from 0.393
+(fitted on a 3,000-step window) to 0.089, and the zero-crossing moves from 1.2e5 to 3e8 steps. The lesson is
+the one at the top of this file: a power exponent fitted inside a window where the curve has not plateaued
+is not a horizon -- 3,000 steps was too short to see that the decay had already flattened.
+
+Consequence for the recipe: the boundary row is not a short-run lever, it is a permanent one, and the
+"re-justify past 1e5 steps" caveat is withdrawn.
+
+## 2026-11-28 12:45 -- Muon IS the small-rung optimizer: -0.5016 nats at equal steps (not yet at equal wall clock)
+
+The first experiment submitted through the AiO queue (`python -m tools.sched add muon-time --seeds 2`,
+26 min, `logs/muon-time-20261128-121859.log`): `bench.method_screen --rung small --arms base muon_time
+--seeds 2 --train data/shards_wt2 --val data/shards_wt2_valid`, batch 12 x 512, Muon lr 0.02.
+
+| arm | seed 0 | seed 1 | mean | tok/s | s/seed |
+|---|---|---|---|---|---|
+| base (AdamW) | 5.3150 | 5.3343 | **5.3246** | 18,291 | 239 |
+| muon_time | 4.8324 | 4.8137 | **4.8231** | 15,460 | 531 / 546 |
+| paired | | | **-0.5016** (sd 0.0268, se 0.0190) | | |
+
+The paired gain is 26x the -0.03 gate, on the rung where the model is 6 layers x 384 wide instead of
+4 x 256, i.e. the micro-rung tie (1.23) was a step-time artefact of a 101 ms step, not a limit on the
+quality of the iterate. `train_last` splits the same way: 4.21 for Muon against 5.14 for AdamW.
+
+Caveat that must travel with the number: this is equal STEPS (1,332), and Muon's step here is 2.2x
+slower in this harness (531 s vs 239 s), so the equal-wall-clock claim is NOT yet measured at this rung.
+Two `--steps`-matched runs settle it: base 1,332 steps vs Muon 592 steps, both about 240 s per seed.
+
+Consequence for the recipe: the optimizer row of PLAN X.1 stops being "Muon ties" and becomes
+"optimizer = Muon (lr 0.02) if the equal-wall-clock pair confirms; otherwise Muon only where the step is
+not NS-bound".
+
+## 2026-11-28 13:12 -- Muon wins at equal WALL CLOCK too, and the exchange law predicts the size
+
+The equal-seconds pair on the small rung (batch 12 x 512, wt2, 2 seeds, Muon lr 0.02):
+
+| arm | steps | s/seed | val |
+|---|---|---|---|
+| AdamW | 1,332 | 239 | 5.3246 (12:45 run) |
+| Muon | 592 | 239 / 414 | **5.1653** |
+
+So Muon is **-0.159 nats at equal seconds**, not the -0.5016 of equal steps: the 2.2x step cost eats
+two thirds of the equal-steps edge. That is exactly the exchange law (MATH 1.29), `g + b*ln r` with
+`b = 0.422` fitted from Muon's own 592 -> 5.1653 and 1,332 -> 4.8231 points: predicted -0.1689, measured
+-0.159 (0.010 off, one parameter, no free fit).
+
+Action that follows: `r` is an artifact of the per-matrix Newton-Schulz, not of the optimizer. `trainer/loop.py`
+now ships `muon_batch_noemb` (one bmm per shape, tied embedding and position table on the Adam path), which
+MATH 1.23 measured at 4x the NS throughput on the micro rung. If `r` lands near 1.1, the law turns the same
+equal-steps edge into about -0.46 nats at equal seconds. Queued: the small-rung `muon_fast` arm, same steps
+and seeds, so the two Muon numbers differ only in arithmetic, not in budget.
+
+## 2026-11-28 13:30 -- CORRECTION: the Muon small-rung numbers were a mismatched-budget pair
+
+The 13:12 section above compared AdamW at **700** steps (239 s, the arm default) with Muon at **1,332**
+steps (531 s, the arm's own `_steps`) and reported -0.5016 as an equal-steps gain. It is not one. The
+matched run `logs/sched/method_screen-id8-20261128-130445.log` puts AdamW at 1,332 steps, same corpus,
+same seeds:
+
+| arm | steps | s/seed | val |
+|---|---|---|---|
+| AdamW | 1,332 | 440 / 450 | 5.0168 |
+| Muon | 1,332 | 531 | 4.8231 |
+
+Equal-steps gain: **-0.1937** nats (not -0.5016). Step cost 0.334 vs 0.399 s = `r = 1.18`, not 2.2x.
+The equal-wall-clock figure stands independently: Muon at 592 steps (239 s, id 5) 5.1653 vs AdamW at
+700 steps (239 s) 5.3246 = **-0.159 nats at equal seconds**, and the exchange law (MATH 1.29) predicts
+-0.12 from the matched pair, so the two agree within their noise (sd 0.027).
+
+Fix that makes the bug impossible: `bench/method_screen.py` now refuses any run whose arms resolve to
+different step counts unless `--steps` matches them or `--allow-unequal-steps` says the difference is the
+point. Cost of the bug: one 15-minute run and a wrong row in MATH for 18 minutes.
+
+## 2026-11-28 13:52 -- Muon verdict at the small rung, and law 1.30 lands on its prediction
+
+`logs/sched/method_screen-id9-20261128-133053.log` (the log name follows the supervisor's stamp), small
+rung, batch 12 x 512, wt2, 1,332 steps, 2 seeds, arm `muon_fast` = `{"opt": "muon_batch_noemb",
+"lr": 0.02}` (batched Newton-Schulz, tied embedding on the AdamW path):
+
+| arm | val (2 seeds) | s/step | steps |
+|---|---:|---:|---:|
+| AdamW (`logs/sched/method_screen-id8`) | 5.0168 | 0.334 | 1,332 |
+| Muon batched, no-emb | **4.7435** (4.7323 / 4.7547) | 0.380 | 1,332 |
+
+- Equal steps: **-0.2733 nats**, se of the arm mean 0.0112 (seed spread 0.0224), i.e. 7.7 se of the
+  baseline-pair repeatability floor. This is 1.41x the -0.1937 that the per-matrix, embedding-included
+  Muon arm measured at the same budget, so batching and sparing the embedding are not only cheaper,
+  they also reach a better iterate at the same step count.
+- Step cost: `r = 0.380 / 0.334 = 1.138`, against MATH 1.30's prediction of 1.139 for the small rung.
+  The prediction assumed the batched chain, and the batched chain lands on it to 0.1%; the earlier
+  measured 1.18 was the per-matrix chain, which the MACs model deliberately does not describe.
+- Equal wall clock, law 1.29 with `b` in the measured spread (1.32): `-0.2733 + b ln 1.138` is
+  -0.219 (b = 0.422), -0.199 (b = 0.572, the 393-curve median) and -0.176 (b = 0.751). The independent
+  time-matched pair measures -0.159 at 592 vs 700 steps, and the extrapolated curve agrees within the
+  lower bound. **Muon at equal seconds is the small-rung optimizer, by roughly -0.18 to -0.22 nats.**
+
+What is still missing for this to be a law rather than a fit: a stored Muon curve, so `b` comes from
+inside the arm (`tools/sched.py` id 10 runs `--opt muon --steps 2000` for exactly that). Until it lands,
+read the equal-time figure as "between -0.16 and -0.22".
+
+## 2026-11-28 14:06 -- Muon and the boundary lever do not stack, and they anti-stack
+
+`logs/muon_bnd.json` (queue id 6), micro rung, wt2, 700 steps, 3 seeds, `--opt muon` (per-matrix NS,
+lr = the rung's AdamW lr), paired by seed against the plain Muon arm in the same run:
+
+| arm | val | delta vs plain Muon | se |
+|---|---:|---:|---:|
+| `muon_grad` | 5.3417 | -- | -- |
+| `muon_grad_bnd0.9315s0.05` | 5.3776 | **+0.0360** | 0.0017 |
+| `muon_grad_gctrl16` | 5.3686 | **+0.0269** | 0.0014 |
+
+The same two levers on the STE rule (`logs/adam_bnd_ctrl.json`, id 7, same rung, same 700 steps) are
+**-0.1471** (fixed 0.9315) and **-0.1803** (GCtrl 16). So the interaction is not "less stacking", it is a
+sign flip: under Muon the boundary lever costs 0.027-0.036 nats at 15-25 se.
+
+Why, mechanistically: the boundary lever is a selectively amplified STE gradient -- it works by changing
+which weights the update pushes and how hard, per weight. Muon replaces the update direction with the
+orthogonalised gradient (`UV^T` of the momentum), which keeps the *direction* of the shaped gradient but
+discards its elementwise magnitude structure; what survives is a perturbation of the direction that the
+STE rules exploit and that the spectral update does not want. The cheap falsifier for this reading: an
+arm where Muon's NS is fed the **unshaped** gradient but the model still trains with the bumped forward
+(so the forward benefit of the bump is kept and only the gradient shaping is removed). If that arm ties
+plain Muon, the mechanism is "Muon discards the gradient shaping" and the recipe should use Muon alone.
+
+Recipe consequence: Muon, boundary+GCtrl and the STE rules are OR, not AND. At the small rung Muon alone
+is -0.2733 (MEASURED 13:52) against -0.2 for grad+bnd+gctrl (-0.2010 at micro with 78.6% retention), so
+the two recipes are close in value and the cheaper one wins on simplicity -- but that comparison is
+across rungs and must be re-read once id 12 lands the reference-rung Muon number.
+
+## 2026-11-28 14:08 -- the data path: cold memmap costs 25% of a step, and both call sites were paying it
+
+Measured on this machine, batch 8 x 512, 100 calls after 5 warmup calls:
+
+| mode | ms/batch |
+|---|---:|
+| `Shards("data/shards_full")` memmap, **cold page cache** | **51.6** |
+| `Shards("data/shards_full")` memmap, warm (files just re-read) | 0.18 |
+| `Shards(..., cache=True)` copied into the process | 0.12 |
+
+`data/shards_full` is 739 MiB. The first case is the one a real run starts in: 16k scattered reads over a
+memmap fault the pages in, and 51.6 ms is **25% of the 204.3 ms reference step** from the profile -- the
+same step that `_tmp/prof_step.py` times with `Shards(...)` uncached inside the loop. By law 1.29 that is
+`0.572 * ln(1/0.748)` = **0.166 nats-equivalent** if it applies to every step, but it is a risk, not a
+banked gain: a run whose shards are already in the OS page cache pays 0.18 ms. The variance is the point
+-- a lever whose cost depends on page-cache state is a silent tax on whichever run happens to start cold.
+
+Fix landed (`trainer/data.py::open_shards`, used by `trainer/train.py:328` and `bench/rule_screen.py:82`):
+`open_shards(dir, budget_gib=2.0)` caches the corpus in RAM when it fits the budget and prints the
+decision and the size, so the mode is never guessed:
+
+    data: data/shards_full is 739.4 MiB, cached in RAM (a memmap batch costs ~50 ms/step)
+
+Over budget it prints that it is memmapping and why. Verified by running both call sites (`rule_screen`
+micro 4 steps and `trainer.train --rung tiny --device cpu`), each printing the banner; `tests/test_data.py`
+9 passed. What is NOT measured: the end-to-end nats on a GPU run with the cache on, because the GPU was
+busy; the claim is the per-batch cost above, which is CPU-side and independent of the device.
+
+## 2026-11-28 14:12 -- why Muon cannot use the bump: the bump IS a direction, and Muon keeps 15% of it
+
+`bench/muon_shape.py` (CPU, micro rung, one fixed wt2 batch, 8 x the rung's ctx, same seed, QAT token,
+bump `a = 0.9315 s = 0.05` against no bump at all):
+
+| quantity | value |
+|---|---:|
+| forward loss, no bump / with bump | 9.0439 / 9.0439 |
+| cos(g_plain, g_bump) over all matrix grads | **0.4354** |
+| \|g_bump\| / \|g_plain\| | **2.2941** |
+| cos(NS(g_plain), NS(g_bump)) after Muon's 5 Newton-Schulz steps | **0.1508** |
+| lowest per-matrix step cos | `blocks.1.proj` 0.077, `blocks.3.qkv` 0.078, `blocks.3.proj` 0.080 |
+
+This settles the falsifier written at 14:06. The bump is not a rescaling Muon could ignore: it rotates the
+STE gradient to 44 deg from the plain one and doubles its norm (2.29x). Orthonormalising throws that
+rotation almost entirely away -- the two Muon steps are 81 deg apart (cos 0.151) -- because NS replaces
+the direction by the nearest semi-orthogonal matrix, and the bump's per-weight selectivity is exactly what
+that projection removes. So Muon does not merely "lose the bump's benefit": it steps in a direction the
+bump did not ask for, which is the measured +0.027/+0.036 (MEASURED 14:06).
+
+One more fact from the same tool, and it explains why the bump is invisible early: the forward loss is
+**identical** (9.0439 both) at random init. The bump only changes the ternary mapping for weights near
+`theta`; at init almost none are, so early in training the lever is pure backward shaping and its cost/
+benefit appears only once the weights settle near the threshold. That is the "why" for the F-row that the
+bump's gain is not present at step 0 and grows with training -- a checkable prediction: the per-step val
+difference between bumped and plain runs should be ~0 for the first few hundred steps, then open.
+
+## 2026-11-28 14:10 -- SDPA backend A/B at the reference shape (id 11): the default is already the fast one
+
+`bench/attn_math.py`, reference shape (B=8, H=8, T=512, D=64), 40 steps, 2 seeds, each backend forced
+through `torch.nn.attention.sdpa_kernel`:
+
+| backend | ms/step | vs efficient |
+|---|---:|---:|
+| efficient (default) | 407.8 | -- |
+| math | 456.3 | **+11.9% step** |
+
+Both arms use the same seed and data order, losses differ in the 4th decimal (7.1883 vs 7.1485), i.e. the
+difference is backend arithmetic, not data. Efficient attention is the default and is 48.5 ms/step faster;
+switching backends is worth nothing, but the pair prices the attention backend at **-0.13 nats** by law
+1.29 if a build ever fell back to math. Worth keeping as a regression guard, not as a lever.
+
+## 2026-11-28 14:13 -- FALSIFIED (my own prediction, one hour old): the bump's gap is immediate, not delayed
+
+At 14:50 I reasoned from `bench.muon_shape.py` that the bump cannot matter early because the forward loss
+at init is unchanged (9.0439 with and without it), and wrote the prediction "the per-step val gap is ~0
+for the first few hundred steps and opens later" into MEASURED 14:12 and MATH 1.34. The recorded 60k
+curve refutes it. `logs/lever_horizon60k.json`, paired gap `L_bump - L_adam` (200-step mean):
+
+| step | 150 | 500 | 1,000 | 2,000 | 4,000 | 8,000 | 16,000 | 30,000 | 59,000 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| gap | -0.166 | **-0.212** | -0.187 | -0.153 | -0.121 | -0.109 | -0.114 | -0.117 | -0.099 |
+
+The gap is at **-0.17 by step 150**, peaks near **-0.22 at step 500**, and then decays logarithmically
+(+0.0106 per e-fold between 1k and 60k, i.e. the same `-0.2331 + 0.0119 ln s` form already recorded in
+MATH 1.22). So the lever's value is front-loaded, not back-loaded: it is a transient that a short run
+collects in full and a long run amortises away.
+
+Why the single-batch test missed it: one batch at random init is not the training trajectory. 100-200
+AdamW steps at the run's LR move many weights into the threshold band the bump acts on, so the lever is
+live almost at once. The single-batch reading remains correct as a statement about step 0 (the forward
+function is identical there) and wrong as a statement about the first 150 steps.
+
+Consequence for how to read a lever: measure its gap on the curve, never infer its onset from an init-time
+snapshot. The 150/500-step points here are inside LR warmup, so a warmup-free repeat would separate the
+lever from the schedule -- that is the one confound to check before quoting the peak.
+
+## 2026-11-28 14:15 -- the boundary lever's gain is linear in (G-1), and p drift is why it decays
+
+Two facts measured separately, which combine into a law:
+
+1. **Bump mass at init is already half the trained value.** `gctrl.live_mass()` on a fresh `TinyLM` with
+   the bump applied: p = **0.0520** (same for micro and small rungs), against **0.0905** on
+   `ck.pt-090000.pt`. So the band the bump acts on is populated from step 1 -- that is why the gap is
+   immediate (14:58), and it also means the amplitude cap is already at its edge at init:
+   `a` needed for G=16 is **0.978** at p=0.052 (reachable, just), and **unreachable** once p >= 0.0595.
+2. **G_max(p) at a pinned a**, from `gctrl.g_of`:
+   p 0.0520 -> G 16.24 (a=0.98) / 11.68 (a=0.9315); p 0.0905 -> G 10.03 / 8.15.
+
+So a pinned amplitude's amplification *falls* as training proceeds, purely because the weight
+distribution moves into the band. Read as gain per unit G on the recorded 60k curve
+(`logs/lever_horizon60k.json`, arm `adam_bnd0.9315s0.05`, a pinned 0.9315):
+
+| step | gap (200-step mean) | G at that p | gap/(G-1) |
+|---|---:|---:|---:|
+| 150 | -0.166 | 11.68 (p = init 0.052) | 0.0155 |
+| 59,000 | -0.099 | 8.15 (p = 0.0905) | 0.0138 |
+
+The coefficient is stable to 11% across the two ends of a 60k run, and the third independent arm lands in
+the same place: id 7 `adam_bnd0.9315s0.05` at micro gives -0.1803 with G = 10.71 at p = 0.06, i.e.
+0.0186. Range 0.014-0.019, so **gap ~ -0.015 (G-1) +/- 25%**.
+
+Prediction this makes checkable (queued id 15, `logs/gctrl_decay.json`): a *pinned* amplitude loses 32% of
+its gap between p = 0.052 and p = 0.0905 (ratio (11.68-1)/(8.15-1) = 1.49), while GCtrl re-solving a to hold
+G = 16 keeps its gap flat. If the controller leg drifts with the pinned one, the p-drift explanation is
+wrong and the decay has another cause.
+
+
+## 2026-11-28 14:26 -- the dead zone is not a lever: t = 0.5 is the exact MSE optimum for this exporter
+
+`bench/quant_physics.py`. With the exporter's fixed cells {0, +-gamma}, gamma = mean|w| per row, the
+quantisation loss is
+
+    L(t) = E[(r - 1)^2 * 1{r >= t}] + E[r^2 * 1{r < t}],    r = |w| / gamma >= 0,
+    dL/dt = (2t - 1) * f(t),
+
+so for any row distribution with f(0.5) > 0 the minimiser is **exactly t = 0.5**. A "wider dead zone suits
+heavy-tailed rows" argument is only true when the surviving cell value is re-fitted to `mean(r | r >= t)`,
+which this exporter does not do. Measured, not assumed:
+
+| model | p | selectivity sd(k)/mean(k) | best t | L(0.50) | L(0.55) | L(0.60) |
+|---|---:|---:|---:|---:|---:|---:|
+| synthetic uniform rows | -- | -- | 0.50 | 0.2087 | -- | -- |
+| synthetic heavy-tailed rows | -- | -- | 0.50 | 0.0870 | -- | -- |
+| micro at init | 0.0521 | **2.976** | 0.50 | 0.4128 | 0.4142 | 0.4185 |
+| `ck.pt-090000.pt` | 0.0907 | **2.439** | 0.50 | 0.5866 | 0.5890 | 0.5948 |
+
+Two consequences. (a) `t` is closed as a tuning knob for this format: it is already at the optimum, and its
+"0.5 is the BitNet rule" comment is not a convention but a theorem here. (b) The lever's decay has a
+nameable cause on the forward side too: the ternary loss itself grows 0.4128 -> 0.5866 (+42%) between init
+and 90k, while the backward selectivity falls 2.976 -> 2.439 (-18%); their product moves by 1.73x against
+the measured 1.68x gap decay. Two points cannot separate a product from a coincidence, so this is recorded
+as a hypothesis, not a law: the discriminating run is the same bump on two warm starts (init weights vs
+90k weights) at equal steps and corpus, which separates weight state from step count.
+
+## 2026-11-28 14:38 -- the loss curve is a power law inside its regime, and it prices a lever in steps
+
+`bench/curve_law.py` fits two candidate shapes to every recorded run in `logs/*.json` and then tests the
+only thing that matters for planning: does the shape predict a point it has not seen?
+
+    power law   L(s) = A + B s^-c
+    log law     L(s) = A + B ln s            (the form already recorded for the lever's gap)
+
+Exponent, only on curves the shape actually describes (fit R2 > 0.9 and c not at the grid edge):
+
+| population | curves | c median | IQR |
+|---|---:|---:|---|
+| >= 2,000 steps | 45 | **0.194** | 0.185..0.197 |
+| >= 400 steps | 321 | 0.033 | 0.020..0.041 |
+
+So `c` is **not** one universal number: on long runs the exponent is tight around 0.19, while a 400-2,000
+step curve is still flat enough that the fit collapses toward zero (only 173 of 321 curves are described by
+the shape at all, the rest are the plateau/warmup region). The first version of this fit reported a tight
+0.130 because `bins()` used 0-based block midpoints -- the first bin sat at `s = 0.5`, a step that does not
+exist; the corrected 1-based centre changes the exponent to 0.18-0.19. Recorded as a caught error, not a
+silent one: the synthetic test in `tests/test_curve_law.py` fails with the old centre.
+
+Extrapolation, fit the first 25% of each curve and predict its last recorded point. The error is quoted as
+a fraction of the curve's own total fall, so short and long curves are comparable:
+
+| predictor | >= 2,000 steps | >= 400 steps |
+|---|---:|---:|
+| power law `A + B s^-c` | **0.023** (p90 0.084) | **0.059** (p90 0.107) |
+| log law `A + B ln s` | 0.163 (p90 0.190) | 0.069 (p90 0.133) |
+| repeat the last fitted block mean | 0.119 (p90 0.202) | 0.196 (p90 0.224) |
+
+The power law beats both baselines by 5x and 3x on the long population; on the short one it ties the log
+law and still beats the last-value baseline 3.3x. So the shape has predictive content exactly where the
+exponent is tight, and the log law is only competitive where neither is trusted.
+
+Steps to a target: target = the curve's own loss at 60% of its length, fitted on the first 40%.
+
+| test | >= 2,000 steps | >= 400 steps |
+|---|---:|---:|
+| absolute steps to a target, median error | 1.26x | 1.25x |
+| RATIO of steps between two arms of one log | 1.04x (n=1) | 1.11x (n=5) |
+
+The ratio is the number a recipe needs, and a common bias in the fitted shape cancels in it: on the
+60k-step `lever_horizon60k.json` pair (adam vs the boundary lever) the step saving is predicted to ~4% from
+the first 40% of both curves, i.e. without running either arm to the target. Caveat carried with the
+number: one to five two-arm logs is a small population, so this is an estimate of the error, not a bound.
+
+## 2026-11-28 14:35 -- where the diagonal Fisher bound is allowed to be used
+
+`python -m bench.hess_bound --mixed --fit-batches 24 --eval-batches 16` re-derives the bound from this
+artifact's own Fisher (24 batches, seed 12345) and scores it on 16 different batches (seed 999). The
+uniform-width rows reproduce the recorded table; the mixed-precision rows do not.
+
+| scheme | bound | measured | ratio bound/measured |
+|---|---:|---:|---:|
+| emb 4 bits | 0.014291 | 0.012193 | 1.17 |
+| emb 3 bits | 0.085379 | 0.083560 | 1.02 |
+| pos 4 bits | 0.001124 | 0.001082 | 1.04 |
+| emb 2 bits | 0.683405 | 2.841760 | 0.24 |
+| pos 3 bits | 0.004336 | 0.008785 | 0.49 |
+| emb mixed, top 10% at 8 bits | 0.00133 | 0.00230 | 0.58 |
+| top 15% | 0.00076 | 0.00180 | 0.42 |
+| top 20% | 0.00044 | 0.00140 | 0.31 |
+| top 30% | 0.00014 | 0.00090 | 0.16 |
+
+(rows ranked by `sum_i H_ii w_i^2`; recorded mixed table from the 64-batch run in `docs/MEASURED.md`)
+
+Reading: the bound is accurate to 2-17% in the regime it was written for -- a whole tensor moved to a
+coarser uniform width, damage in the linear-response range (4 and 3 bits of the 8,192x512 embedding). It
+fails in two directions at once, and both failures are known mechanisms rather than noise: deep
+quantisation (2 bits, 3 bits of `pos`) leaves the quadratic regime, and a Fisher-masked scheme selects
+rows whose damage the diagonal ignores (cross terms and the mask's own selection), so it underprices the
+saving by 1.7-6x. The mixed numbers are also 0.001-0.002 nats, i.e. at the noise floor of a 16-batch
+eval, so they bound the direction, not the value. Rule: use the bound to price uniform bit widths; do not
+use it to argue for or against a per-row precision mask.
+
+## 2026-11-28 14:42 -- the Muon/boundary anti-stack widens with the horizon
+
+Same rules as id 6, but 2,000 steps instead of 700 (`logs/muon_slope.json`, micro rung, wt2, 2 seeds,
+per-matrix NS at the rung's AdamW lr). Paired by seed:
+
+| rule | val (2 seeds) | delta vs plain Muon | delta at 700 steps (id 6) |
+|---|---:|---:|---:|
+| `muon_grad` | 4.9680 / 4.9566 | -- | -- |
+| `muon_grad_bnd0.9315s0.05` | 5.0778 / 5.0656 | **+0.1094** | +0.0360 |
+| `muon_grad_gctrl16` | 5.0607 / 5.0509 | **+0.0935** | +0.0269 |
+
+Under the STE rule the same two levers are worth -0.1471 and -0.1803 at 700 steps. So the sign flip is not
+a small effect that shrinks with training: it triples between 700 and 2,000 steps, exactly the direction
+MATH 1.34's mechanism predicts (the lever's per-weight selectivity is what NS removes, so the longer the
+spectral step runs the more of the lever it throws away). Recipe rule unchanged: `Muon XOR (boundary +
+GCtrl)`.
+
+Muon's own log-slope from these curves: `b = 0.448` (plain), 0.338 and 0.342 (bumped arms) at the 60%
+window -- the bumped arms' curves are flatter, which is the same anti-stack seen as a slope. The pool median
+0.572 of MATH 1.32 stays the value to quote, because a single arm's b moves by 0.099 with the window.
+
+## 2026-11-28 14:48 -- `b` is where you read the curve, not a property of the arm
+
+`bench/slope_law.py` tests the consequence of MATH 1.37 on the curves themselves. If `L = A + B s^-c` then
+the local log-slope is not a constant at all:
+
+    dL/d ln s = -c B s^-c = -c (L(s) - A),
+
+i.e. a curve's slope decays in step with the distance it still has to fall. Measured over 432 windows of 12
+log-spaced windows each, on 19 curves of >= 2,000 steps (fit on the first 60%, slopes read on the whole
+curve):
+
+| quantity | value |
+|---|---|
+| within one curve, corr(`c(L-A)`, measured window slope) | median **0.539**, IQR 0.468..0.626 |
+| per-curve median ratio measured/predicted | median **0.898**, IQR 0.865..0.923 |
+| control: same test with the asymptote shifted by +0.05 | median rel err 0.196 (vs 0.01-0.02 for the right one) |
+
+So the trend and the scale are right (the fitted `c` is within 10% of the local behaviour) but the identity
+is not exact enough to replace a measurement: within a curve, half the variation in `b` is not explained by
+the distance-to-asymptote term. What it does settle is the reading of MATH 1.32: a per-frame `b` is an
+average over a slope that is falling with training, which is why moving the fit window by 0.3 moves that
+average by 0.099 -- same mechanism, two measurements.
+
+Recorded with the bug that preceded it: the first version of this tool reported a perfect identity
+(R2 1.000000, median rel err 0.00000) because the honest arrays were built with `*_, p` destructuring on
+4-tuples, which picks the LAST field twice, so predicted and measured were the same array. The synthetic
+test (`tests/test_slope_law.py`) caught it; the fix is explicit indices. Lesson: a perfect fit is a bug
+report, and a self-check must include a case the metric can fail.
+
+## 2026-11-28 14:56 -- no regimes: a change-point method finds breaks in curves that have none
+
+`bench/curve_breaks.py` asks the question MATH 1.37 assumes away: is one power law enough, or does the curve
+change regime (warmup end, LR decay, a saddle)? `ruptures` PELT with an RBF cost on the block-mean curve,
+penalty `3 ln n`:
+
+| population | interior breakpoints per curve | breakpoint position (fraction of curve) |
+|---|---:|---|
+| all 45 curves >= 2,000 steps | median 2 | 0.042 (IQR 0.014..0.133) |
+| same, ignoring the first 5% | median 1 | 0.221 (IQR 0.221..0.225) |
+
+Every curve gets a breakpoint, which would mean every run has a regime. The control kills that reading: a
+**synthetic pure power law** (20000 steps, `A + B s^-0.19`, no regimes by construction) also gets breakpoints
+from the same call, because a smooth convex curve is well approximated by two straight pieces in log-log
+space. And splitting there destroys the forecast:
+
+| extrapolating the last 75% from the first 25% | median error (fraction of the curve's own fall) |
+|---|---:|
+| one power law | **0.0232** (p90 0.084) |
+| two segments split at the detected breakpoint | 0.4774 (p90 0.543) |
+| same, breakpoints after ignoring the first 5% | 0.2289 (p90 0.263) |
+
+So the breakpoints are artefacts of piecewise-constant segmentation on a smooth curve, not evidence of
+regimes, and the single power law is the right model inside the measured horizon. Both claims are pinned by
+`tests/test_curve_breaks.py`, including the negative control (a breakpoint alone proves nothing).
+
+## 2026-11-28 15:02 -- the loss curve is predictable; the lever's gap is not
+
+Following MATH 1.37: if both arms of a comparison are power laws with the same exponent, the gap between them
+must be `dA + dB s^-c` too -- not the `-0.2331 + 0.0119 ln s` recorded in MATH 1.22. `bench/curve_law.py
+--gap-form` fits the first 25% of a paired gap and predicts its last recorded point.
+
+`logs/lever_horizon60k.json` (adam vs boundary lever, 59,916 points, gap at the last point -0.0978):
+
+| form | fitted exponent | prediction at s=58,916 | error |
+|---|---:|---:|---:|
+| power, c free | 0.446 | -0.4473 | -0.3495 |
+| power, c = 0.194 (the curves' own) | 0.194 | -0.6345 | -0.5367 |
+| log | -- | -0.9822 | -0.8844 |
+
+Every form over-predicts the decay by 0.35-0.88 nats, and the log form -- the one MATH 1.22 quotes, fitted on
+the whole curve -- is the worst when it only sees a quarter of it. The reason is visible in the paired curve
+already recorded at 14:13: the gap is not monotone. It is about -0.17 at step 150, peaks near -0.22 around
+step 500, and only then decays toward -0.098; a monotone law fitted to the first 25% has seen the rise and
+not the turn.
+
+Consequence for the repo, stated as a rule: the LEVEL of a run extrapolates (0.023 of its fall, MATH 1.37),
+a LEVER's gap does not. Do not price a lever's future value from an early gap; run it on the curve, or price
+it in steps by the paired-ratio test (1.04-1.11x), which is measured and holds.
+
+## 2026-11-28 15:14 -- the curve is fitted, not identified: eval noise is 0.28 nats
+
+MATH 1.37's law is equivalent to an ODE, `dL/d ln s = -c (L - A)`, so it can be *identified* rather than
+fitted: `bench/sindy_curve.py` runs `pysindy` STLSQ on `{1, L, L^2}` over log-spaced samples of each curve.
+The only way to know whether that works is a synthetic curve whose law is known:
+
+| curve | true c | ODE identification | level fit (`curve_law`) |
+|---|---:|---|---|
+| synthetic `2 + 2 s^-0.19`, exact | 0.190 | c 0.319, A 1.69 (R² affine 0.996) | c **0.189**, tail err 0.0003 |
+| same + 0.2765 noise | 0.190 | c **5.677**, A 1.25 (R² affine 0.000) | c **0.194**, tail err 0.080 |
+| 45 recorded curves | -- | c median 1.91 (IQR 0.66..2.93), R² median 0.014 | c 0.194 (long curves) |
+
+The reason is measured, not assumed: **the per-point eval noise of a recorded curve is 0.2765 nats** (median
+over 45 curves of the residual sd against the best power law). A derivative at that noise level is almost all
+noise; the level fit survives because it averages. VERDICT printed by the tool: identify fails, fit the level
+curve. Pinned by `tests/test_sindy_curve.py`, which requires the level fit to be right to 0.02 and the ODE
+estimate to be at least twice as wrong on the same noisy curve.
+
+Consequence for every later forecast in this repo: quote the level estimator and its 0.023-of-the-fall
+extrapolation error (MATH 1.37), and never a slope fitted from adjacent recorded points -- the same noise
+figure is why `bench/slope_law.py` needed windows of ~12 blocks to see a slope at all.
+
+## 2026-11-28 15:32 -- two different noise floors, and the 0.2765 above was neither
+
+`bench/noise_floor.py` (new) separates three quantities that the 15:14 section had merged. Over every
+recorded run: 139 arm groups with >= 2 seeds, 321 curves (>= 400 points), 45 curves (>= 2,000 points).
+
+| quantity | how | value |
+|---|---|---|
+| **seed-to-seed spread of the FINAL val** | sd within (rule, log) groups, 2-4 seeds | median **0.0107**, p75 0.0141, p90 0.0180, p99 0.0616 |
+| **along-curve wiggle** | robust sd of first differences / sqrt2 | median **0.069** (<=400 pts), **0.103** (>=2,000 pts) |
+| **power-law misfit** | sd of residual after the best `A + B s^-c` | median **0.100** (<=400), **0.140** (>=2,000) |
+
+Reading:
+- Every paired gate quoted so far (the Muon -0.0360 se 0.0017, the boundary -0.0988, the Muon at the small
+  rung -0.2733 se 0.0112) sits at 2-20x the **0.0107** seed floor, so those deltas are real effects, not noise.
+- A **single point of one curve** cannot be compared with a single point of another to better than ~0.10 nats;
+  that is why every lever in this repo is quoted as a paired multi-seed delta and never as one val.
+- The 15:14 section's "eval noise is 0.2765 nats" is **overstated and mis-attributed**: 0.2765 is the residual
+  sd of a curve against a shape the curve does not obey (long curves weighted, before detrending), i.e. misfit,
+  not measurement noise. The pysindy conclusion is unchanged and gets stronger: the ODE estimator fails against
+  a 0.10 wiggle, not merely against 0.28. Corrected wording: an unpaired curve point carries 0.10 nats of wiggle;
+  a repaired absence of model error is not needed to explain the 5.68 exponent.
+- Corollary for curve fitting: the law's own residual (0.14) is larger than the noise floor by 13x, so
+  **the power law is a good summary, not a description of the curve's shape to measurement precision** —
+  and its extrapolation error (0.023 of the fall) is still 6x below the misfit, which is why it predicts.
+
+## 2026-11-28 15:48 -- what a MiB of artifact costs: 0.01 nats, so bytes are the cheap lever
+
+`bench/byte_price.py` (new) prices the byte lever with the exporter's real layout: block weights packed
+4 ternary codes per uint8 against the row gamma, embedding and position table int8, one fp32 scale per row,
+zlib-9 per array. Source `ck.pt-090000.pt` (34 wrapped 2-D weights, 226 MiB fp32).
+
+| group | 8-bit coded | floor (ternary) | what is left to sell |
+|---|---:|---:|---:|
+| blocks (25M weights, 32 tensors) | 23.4 MiB int8 | **6.07 MiB packed** | 0 -- the format is already at 2 bits |
+| embedding (8192x512) | 3.66 MiB | **1.65 MiB at 4 bits** | 2.01 MiB |
+| position (512x512) | 0.235 MiB | 0.107 MiB at 4 bits | 0.13 MiB |
+
+Whole shipped layout: **8.90 MiB of per-array zlib vs the 7.45 MiB file** (its raw sum is 9.08), so the
+model describes the file to 20% -- enough to rank levers, not to predict a file size.
+
+Price of selling the embedding, at the measured `nats ~ 0.6 * relMSE` (the law `bench/quant_damage.py` fitted):
+
+| embedding bits | MiB freed | nats predicted | nats/MiB | nats recorded (file format) |
+|---|---:|---:|---:|---:|
+| 8 -> 6 | 0.86 | +0.0013 | 0.001 | -- |
+| 8 -> 4 | 2.14 | +0.0246 | 0.012 | **+0.0120** |
+| 8 -> 3 | 2.64 | +0.1267 | 0.048 | **+0.0759** |
+| 8 -> 2 | 3.63 | +0.4187 | 0.115 | **+2.9009** |
+
+Reading: **a MiB is worth about one hundredth of a nat.** The price model is 2x pessimistic at 4-3 bits and
+7x optimistic at 2 bits, i.e. it holds only below the rel-MSE knee at 0.11 that `quant_damage` measured.
+Consequence for the ship decision (`docs/SHIP.md`): the 0.0205-nat refit is worth ~2 MiB at this price, and
+paying +138 KiB for a further 0.0042 nats (`w15_b2`) is buying accuracy at 1/30th of the byte price, so it is
+a good trade -- bytes are the cheapest of the four levers (speed, nats, VRAM, bytes), not a constraint.
+
+## 2026-11-28 16:05 -- `--int` silently disables `--qat` and the boundary lever (an arm class was invalid)
+
+Four warm-start arms (ids 16-19, 20-23) were built to test whether the boundary lever's decay is a property
+of the WEIGHT STATE or of the STEP COUNT. Two of them came back **bit-identical** to arms that never set the
+lever at all: step 0 loss 9.1297, step 100 6.8048, val 6.8268, unchanged to four decimals. Two separate
+causes, both silent:
+
+| symptom | cause | fix |
+|---|---|---|
+| id 18 == id 16 exactly | `--boundary` does nothing without `--qat` (`trainer/train.py` only calls `apply_qat` when `--qat != none`) | refuses to start, `_refuse_silent_flags` |
+| id 17/19 "0 steps in 0.0 s -> 0 tok/s" and a success rc | `--resume ck.pt-090000.pt --steps 700` means `steps = until - start = 700 - 90000 < 0` | refuses to start; new `--warm-start PATH` loads weights with a fresh schedule at step 0 |
+| id 20 (with `--qat acts --int`) == id 16 (no qat at all) | on the `--int` path `trainer/model.py:146` calls `int_linear(x, m.weight, ...)`, and the dp4a kernels quantise the weights themselves: the QAT wrapper, its ternary STE **and the boundary gradient weighting are never reached** | refuses to start when `--int` is combined with `--qat`/`--boundary` |
+
+Verification of the third row (it decides whether earlier recorded boundary results are still valid): on the
+CPU fp32 path the same flags change the trajectory -- `--qat acts` step 1 loss 8.9717 vs `--qat acts
+--boundary 0.9315 0.05` 8.9719, and without `--qat` step 1 is 8.9599 -- so the QAT/boundary path is live
+when `--int` is absent. Nothing already recorded is invalidated: the reference-rung pairs behind MATH 1.26
+(`logs/a_ref2.json`) ran at 0.495 s/step, i.e. fp32, and the small-rung boundary result (`rule_screen`) never
+sets `int_gemm`.
+
+Consequence: **`--int` is a speed flag that also selects a different quantiser, so it may not be combined with
+the QAT levers.** The 2x2 is re-queued without `--int` (ids 25-28) at a 0.47 s/step reference cost.
+
+## 2026-11-28 15:30 -- every lever priced at equal wall clock: the boundary is ~5% of step time, `a=1.0` is not
+
+Law 1.29 (`equal-time gain = g_step + b ln r`) was fitted on optimizers. Every recorded arm stored its
+seconds, so the same exchange can price the *recipe* levers. Step cost is the minimum `sec/step` seen for an
+arm over all logs that compared it with a control, and a log is skipped when its own control ran contended
+(control above 1.15x the log's fastest arm) -- the logs were collected while jobs shared the GPU, so the
+minimum is the closest thing to an uncontended step. `python -m bench.lever_time` (`--all` for per-log rows).
+
+| arm | equal-step gain (median) | step ratio r | equal-time at b=0.572 | at b=0.422 | verdict |
+|---|---:|---:|---:|---:|---|
+| `grad_bnd0.5s0.05` | -0.1513 | 1.019 | -0.1408 | -0.1436 | ships |
+| `adam_gctrl16` | -0.1803 | 1.079 | -0.1368 | -0.1482 | ships |
+| `adam_bnd0.5s0.05` | -0.1018 | 0.946 | -0.1334 | -0.1251 | ships |
+| `adam_gctrl13` | -0.1710 | 1.072 | -0.1313 | -0.1417 | ships |
+| `adam_bnd0.9315s0.05` | -0.1513 | 1.050 | -0.1234 | -0.1308 | ships |
+| `grad` (the rule itself) | -0.0896 | 0.983 | -0.0996 | -0.0970 | ships |
+| `adam_bnd0.5` | -0.0733 | 1.008 | -0.0687 | -0.0699 | ships |
+| `grad_bnd0.9315s0.05` | -0.0721 | 1.104 | -0.0157 | -0.0305 | ties |
+| `adam_bnd1s0.5` | -0.0475 | 1.090 | +0.0019 | -0.0110 | ties |
+| `grad_gctrl16` (grad rule) | -0.0513 | 1.193 | +0.0495 | +0.0231 | loses |
+| `grad_bnd1s0.1` | +0.0440 | 1.089 | +0.0927 | +0.0799 | loses |
+| `muon_grad_bnd0.9315s0.05` | +0.0727 | 1.056 | +0.1039 | +0.0957 | loses |
+| `grad_bnd1s0.05` | +0.0655 | 1.071 | +0.1049 | +0.0946 | loses |
+| `adam_bnd1s0.1` | +0.0561 | 1.094 | +0.1076 | +0.0941 | loses |
+
+Three things this settles:
+
+1. **The boundary kernel is not free but it is cheap:** r = 1.05 at `a=0.9315` (5% of step time) and r =
+   1.07-1.09 at `a=1.0`. Its equal-step gain at `a=0.9315` survives the conversion (-0.151 -> -0.123).
+2. **`a=1.0` is the wrong end of the lever at equal wall clock**, not just at equal steps: the boundary at
+   `a=1` with `s = 0.05-0.1` *costs* 0.09-0.11 nats once the 7-9% slower step is paid. The recipe's
+   `a = 0.9315` is the setting where the lever is strong AND nearly free.
+3. **The GCtrl controller costs a little more than the pinned boundary** (r 1.072-1.079 vs 1.050) but keeps a
+   larger equal-step gain, so it wins the conversion (-0.131..-0.137 vs -0.123). Its r grows with `G`
+   (1.072 at 13, 1.079 at 16), so the recipe target G=16 is still right.
+4. Muon still loses with either lever attached (positive exchange), which is law 1.34 read the same way.
+
+Rule recorded: a lever is worth buying while `-g_step > b ln r`; at b=0.572 that threshold is 0.037 nats at
+r=1.05, 0.045 at 1.08, 0.070 at 1.13.
+
+## 2026-11-28 16:45 -- the boundary lever decays with the WEIGHT STATE, not with the step count
+
+Four arms, reference rung, 700 steps each, `--qat acts`, `--fresh-opt`, no `--int` (it bypasses
+QAT), wt2 train / wt2 valid, 4 eval batches. Logs `logs/sched/train-id26..30-*.log`.
+
+| arm | weights | boundary | val |
+|---|---|---|---|
+| id26 | init | none | 5.5442 |
+| id30 | init | 0.9315 / 0.05 | **5.4114** |
+| id27 | `ck.pt-090000.pt` | none | 4.8372 |
+| id28 | `ck.pt-090000.pt` | 0.9315 / 0.05 | **4.7610** |
+
+Gap at init **-0.1328**, gap on the trained state **-0.0762**: the lever HALVES (ratio 0.574) when
+the starting weights are trained, at identical step count, identical rule, identical corpus. So the
+decay is a property of the weight distribution, not of how many steps have been taken -- 1.22's
+"lever is permanent" holds only for a fixed weight state, and 1.35's `c` is a function of the state.
+
+Two candidate mechanisms, neither discriminated yet:
+- peak gradient multiplier after unit-mean normalisation falls 31.25 -> 14.48 (ratio 0.46, MEASURED 14:26);
+- bump mass p rises 0.0520 -> 0.0905 and selectivity falls 2.976 -> 2.439 (ratio 0.82).
+The product of the second and the ternary-loss growth (0.4128 -> 0.5866) over-predicts (0.38-0.48
+vs 0.574 measured). A run that bumps a partially-trained state (e.g. 20k, 40k) would test whether
+the ratio follows S continuously.
+
+Consequence for the recipe: the boundary term is worth measuring on the state where it will be
+used. On a warm start, its equal-wall-clock price is `-0.0762 + 0.572*ln(r)`; with r = 1.05 that is
+-0.048, i.e. still positive but a third of the init-rung estimate.
+## 2026-11-28 16:52 -- Muon at the reference rung: the equal-wall-clock edge is rung-independent
+
+`logs/sched/method_screen-id25-20261128-155703.log`, reference rung (8 x 512, wt2), 1,332 steps,
+2 seeds, arm `muon_fast = {"opt": "muon_batch_noemb", "lr": 0.02}` vs AdamW:
+
+| arm | seed 0 | seed 1 | mean | s/step |
+|---|---|---|---|---|
+| base (AdamW) | 5.1895 | 5.2331 | 5.2113 | 0.450 |
+| muon_fast | 4.8362 | 4.8272 | **4.8317** | 0.608 |
+
+Paired **-0.3796 nats at equal steps** (sd 0.0372, se 0.0263), step ratio **r = 1.35**.
+Equal wall clock (law 1.29 with the pooled b = 0.572, passed explicitly -- `exchange()`'s default is
+the stale OPT_SLOPE = 0.422): **-0.2079**; with Muon's own b = 0.542: -0.2169.
+
+Small rung (1,332 steps, 2026-11-28 13:52): -0.2733 at r = 1.138 -> **-0.1994** at equal time.
+So the equal-step edge grows with the rung (-0.273 -> -0.380) while the equal-time edge does not
+(-0.199 -> -0.208): the extra step cost (r 1.138 -> 1.35) eats exactly the extra gain. The two
+rungs' pair implies b_eff = 0.62, which brackets the pooled 0.572 used above.
+
+Consequence: Muon is the optimizer for both measured rungs, worth about **-0.20 nats at equal wall
+clock**, and the reward for a faster NS (law 1.23) is a bigger edge, not a wash -- buying back the
+0.35 of step time would lift it toward the equal-step number. Recipe constraint stays law 1.34:
+Muon XOR (boundary + GCtrl), since those levers are worth +0.03 to +0.11 under Muon.
+
+Caveat on law 1.30: it predicted r = 1.206 at the reference rung, measured 1.35. The missing 0.14 is
+NS's low achieved rate at this shape mix (launch-bound, law 1.23), so 1.30 is a lower bound until the
+NS chains are batched across layers at the reference rung too.
+## 2026-11-28 17:04 -- symbol regression prefers the wrong law in-sample: the power law is the extrapolator
+
+`python -m bench.curve_law --symreg` (pyoperon `SymbolicRegressor`, population 500, 400 generations,
+`max_length=12` so the output is a form rather than bloat, 305 log-spaced bins of the 60k adam curve):
+
+- `L vs ln s`: R2 **0.96930**; `L vs s`: R2 **0.97337**. Both are good in-sample fits and both read as
+  near-logarithmic (`A + B ln s` with an algebraic correction), which is why a search on held-in data
+  will never choose the power law.
+- Out of sample the ordering reverses: fitting the first 25 % of a curve and predicting its last point
+  (51 curves >= 2,000 points) errs by **0.0206** of the curve's own fall for `A + B s^-c`, **0.1603**
+  for `A + B ln s`, **0.1195** for repeating the last block mean -- 7.8x and 5.8x worse.
+- Pooled exponent with the interior filter: c median **0.191**, IQR 0.039..0.197, 29 of 51 curves pass
+  R2 > 0.9.
+- The paired GAP is not a function of ln s at all in the pooled sample (R2 0.065): a gap depends on the
+  pair, so it must be fit per pair (MATH 1.22), not from a population.
+
+Lesson: in-sample R2 cannot choose between laws here, and a genetic program optimising it will pick the
+log form. Price a law by out-of-sample extrapolation, which is the only thing a law is for.
+## 2026-11-28 17:10 -- the bump mass is a fast transient, not a slow drift; and on a trained state the optimum G moves DOWN
+
+`logs/sched/train-id32-*.log`, reference rung, `--qat acts --warm-start ck.pt-090000.pt --g-ctrl 16`,
+the controller prints `a`, `p`, `G` at every log interval:
+
+| step | p | a chosen | G |
+|---|---|---|---|
+| 0 | 0.0907 | 0.9800 (`a_max`, target 16 unreachable so it sits at the ceiling) | 10.01 |
+| 100 | 0.0063 | 0.8929 | 16.00 |
+| 200 | 0.0064 | 0.8931 | 16.00 |
+| 300 | 0.0048 | 0.8905 | 16.00 |
+| 400 | 0.0041 | 0.8892 | 16.00 |
+
+So `p` is not a slow drift: from a trained state with a fresh LR schedule it falls **14x inside 100
+steps** (0.0907 -> 0.0063). A pinned `a = 0.98` then drives `G = (1+a)/(1+a(2p-1))` from 10.0 to **61**,
+which is 3.4x above the `G_MAX = 18` cliff. The "pinned amplitude bleeds the lever" mechanism is
+therefore much more violent than the 3.86e-7/step drift recorded from an init-state run: a trained state
+loses its bump mass fast, so a fixed `a` stops meaning a fixed amplification almost immediately.
+
+Warm-start boundary sweep at 700 steps (base = id27 4.8372):
+
+| arm | val | gap vs base |
+|---|---|---|
+| a = 0.9315, s = 0.05 (id28) | 4.7610 | -0.0762 |
+| a = 0.98, s = 0.05 (id31) | 4.8089 | -0.0283 |
+| **GCtrl(16) (id32)** | **4.7131** | **-0.1241** |
+| a = 0.70 / 0.85 / 0.50 (ids 33-35) | queued | -- |
+
+The GCtrl arm wins, and it wins *because* it re-solves the amplitude: as `p` fell to 0.0038 it held
+`G = 16` with `a = 0.8887`, while the two pinned arms had already dropped to G = 8.1 (a=0.9315) and
+G = 10.0 (a=0.98) at the same `p`. So the ranking is not "less amplification is better on a trained
+state" -- it is **G is the invariant, `a` is not**: at p = 0.0905 the target G=16 is unreachable
+(a would have to exceed a_max), so both pinned arms are under-amplified and pay for it, and the
+controller recovers the full -0.124 once `p` collapses.
+
+Consequence for the recipe: the lever's price belongs to `G`, and the same G = 16 that is best at init
+(-0.1803 on the G sweep) is the best arm on a 90k state (-0.1241), i.e. 69 % survives the weight
+change instead of the 57 % measured for a pinned a=0.9315 (1.35b). A pinned amplitude is the thing that
+loses the lever, which is exactly what MATH 1.20 predicted and what id32 now measures.
+
+## 2026-11-28 17:2x -- an endpoint-anchored log-log plot is NOT a test of a power law
+
+`bench/curve_law.py::loglog` normalised each curve by its own last recorded loss,
+`frac = (L - L[-1]) / (L[0] - L[-1])`, and fitted `log10(frac)` against `log10(s/s_max)`. Over
+**399 recorded curves** it returns a slope median **1.005** (IQR 0.977..1.025) -- tight enough to
+look like a law -- and on a synthetic curve whose true exponent is `c = 0.19` it returns **0.996**
+(R2 0.755); at `c = 0.5` it returns 0.864. R2 never exceeds 0.95 on any recorded curve (median
+0.668, 0 of 399 above 0.95).
+
+Why: subtracting `L[-1]` assumes the asymptote has been reached. For a slow power law it has not,
+so the offset `s_max^-c` survives the normalisation and dominates the right edge -- `frac` is driven
+to a zero *at* `s_max`, which is a slope of -1 in log-log for any slowly-decaying curve.
+`bench/curve_law.py::fit_power` (fitted asymptote, tested against a synthetic c=0.13 in
+`tests/test_curve_law.py`) recovers a synthetic exponent exactly; that is the estimator to trust.
+
+Consequences (both tools DELETED, not kept as broken flags):
+- `bench.curve_law.loglog` removed; the pooled exponent stays **c = 0.191** (IQR 0.039..0.197) from
+  `fit_power`.
+- a per-curve "normalised shape" table (`bench.discover.table_curve_shape`, `x = log10(s/s_max)`,
+  `y = fraction of the fall remaining`) was added and removed the same hour: its fitted `R2 0.449`
+  and its `white` residual are artefacts of the same endpoint anchor, not physics.
+
+Lesson: a metric whose range is defined by the last sample of the data cannot test a law that has
+not converged. The self-check on a synthetic curve with a known exponent is the only thing that
+caught this -- the recorded-curve numbers looked like a clean, tight result.
+
+## 2026-11-28 17:4x -- the boundary lever's real size: a 28x step for the threshold weights, set by the least-bumped row
+
+The boundary kernel looks like a `1 +- a` modulation. Measured, after the unit-row-mean normalisation,
+the strongest step in a wrapped tensor is **28.2x** at the micro init state (max over rows 41.2) and
+**14.5x** on `ck.pt-090000.pt` (max 24.8) at `a = 0.98`, `s = 0.05`, `t = 0.5`.
+
+Exact reason (`bench/quant_physics.py::peak_closed`, `tests/test_formulas.py`, 4e-07 relative error on
+every row of both models): `k = 1 + a(2g - 1)` with `g <= 1`, and each row is divided by its own
+`mean(k)`, so the biggest multiplier belongs to the **row with the smallest bump mass**:
+
+    peak = max_row (1 + a(2 g_max,row - 1)) / (1 - a + 2 a m_row),   m_row = mean exp(-((|w|/gamma - t)/s)^2)
+
+The denominator is `1 - a + 2a m`; at `a = 0.98` it is `0.02 + 1.96 m`, so a row with `m = 0.02` is
+amplified **50x**, and a row with `m = 0.06` only 15x. Two consequences:
+
+- the lever is a sharp amplifier, not a gentle one, and its strength is **inversely sensitive** to the
+  weight density at the threshold -- which is exactly the quantity that moves during training (bump mass
+  p 0.052 at init -> 0.091 on the 90k checkpoint, `MATH 1.20`/`1.35`);
+- `peak -> 1/(m)` as `a -> 1`, so the amplitude cap sits on the cliff by construction: this is the
+  measured `a = 1.0` loss of 0.09-0.11 nats at equal wall clock (`bench/lever_time.py`), not a
+  separate phenomenon.
+
+Consistency with the lever's decay (`MATH 1.35b`): `peak - 1` falls 27.2 -> 13.5 = **2.02x** from init to
+90k, while the same amplitude's measured gain falls 0.1803 -> 0.1241 = **1.45x** (GCtrl16, reference
+rung, 700 steps). Same direction, same order; two states cannot separate a proportionality from a
+coincidence, so this is recorded as the mechanism candidate, not a fitted coefficient.
+
+Also recorded (correction of a mid-run read): `logs/sched/train-id34-*.log` at step 200 shows
+`val 5.5727`, which is NOT the arm's result -- that run was still training and its step-400 value was
+4.9813. Never read a `val` line from a job that `sched status` still lists as running; the entry's
+final number is the only one that goes into a table.
+
+## 2026-11-28 17:5x -- VRAM is four terms, and the boundary lever costs one fp32 copy of the weights
+
+`bench/vram_law.py` (activations measured on CPU with `torch.autograd.graph.saved_tensors_hooks`,
+counted once per storage; totals compared against the peaks every arm prints):
+
+| term | reference rung, 8x512 | share |
+|---|---|---|
+| weights + grads + 2 Adam moments (16 B/param, 29.64M) | 452.3 MiB | 21% |
+| activations (measured) | 1153.7 MiB | 54% |
+| boundary kernel (4 B per wrapped weight, 25.17M) | 96.0 MiB predicted / **102.0 measured** | 5% |
+| CUDA context + allocator slack (fitted) | 460 MiB | 21% |
+
+Predicted vs recorded: **2066 vs 2127 MiB** without the lever (2.9% under), **2162 vs 2229 MiB** with it
+(3.0% under). The dp4a path keeps no fp32 activations and measures **157 MiB lower** (1970 vs 2127), which
+is the same term seen from the other side.
+
+Two things worth keeping:
+
+- the boundary lever is the cheapest lever in the stack by VRAM: one fp32 multiplier per ternary weight,
+  i.e. `4 * wrapped_params` bytes, exactly the size of the tensor the kernel multiplies. It is NOT free
+  (96 MiB on a 4 GB card) and it is not a function of the batch shape.
+- MEMSET/allocator slack is a fifth of the footprint and is not modelled by any parameter count: a
+  prediction from params alone would be 25% low here. `bench/vram_law.py::--check` asserts the boundary
+  term to 15% so a driver change that breaks the decomposition is caught.
+
+## 2026-11-28 18:0x -- warm-start boundary sweep complete: the trained state wants the SMALLEST amplitude, and G is what transfers
+
+Reference rung, 700 steps, `--qat acts`, `--fresh-opt`, wt2 train / wt2 valid, warm start
+`ck.pt-090000.pt`, one seed per arm, base (no lever) **4.8372**:
+
+| arm | final val | gain | peak multiplier (median) |
+|---|---|---|---|
+| pinned a = 0.50 | 4.7248 | **-0.1124** | 2.68 |
+| pinned a = 0.70 | 4.7373 | -0.0999 | 4.43 |
+| pinned a = 0.85 | 4.7532 | -0.0840 | 7.36 |
+| pinned a = 0.9315 | 4.7610 | -0.0762 | 10.75 |
+| pinned a = 0.98 | 4.8089 | -0.0283 | 14.46 |
+| **GCtrl(16)** | 4.7131 | **-0.1241** | 14.46 at step 0, rising as p decays |
+
+Gain falls monotonically as the fixed amplitude rises -- the opposite of the init state, where the
+amplitude cap (a = 0.98, G = 16) was the best arm (-0.1803). The controller still wins on the trained
+state because it holds G = 16 while the bump mass p collapses (0.0907 -> 0.0038 in 400 steps), so the
+early phase gets amplification the fixed grid cannot keep.
+
+Correction of my own mid-run read: an earlier note called the a = 0.85 arm a collapse
+(`val 5.5727`); that was the step-200 value of a run that was still training. Its final value is
+4.7532. `sched status` must say `done` before a `val` line is quoted.
+
+Measured peak multipliers (a function of a and the weight state, `MATH 1.36b`): init 2.85 / 5.05 / 9.58 /
+17.16 / 27.84 at a = 0.5 / 0.7 / 0.85 / 0.9315 / 0.98; 90k state 2.68 / 4.43 / 7.36 / 10.75 / 14.46.
+Two states, same amplitude: the trained state amplifies 1.4-1.9x less, which is why a pinned amplitude
+loses there and why the same gain needs a higher a (or the controller) -- but gain is NOT a single
+function of the peak (init at peak 17.2 gives -0.1328, the trained state at peak 14.5 gives -0.0283), so
+peak alone does not price the lever.
+
+## 2026-11-28 18:1x -- the whole toolbox on this repo's own curves: what 26 tools actually said
+
+`bench/discover.py` routes each table to the tools whose assumptions fit it (kind, rows, feature count,
+cardinality, flags) and runs every tool in its own process so a native crash is one row, not the run.
+Deep profile: **26 findings in 316.8 s** (`logs/discover.json`, report `_tmp/discover_report.md`).
+
+Findings worth keeping (table `curve_slope`: one row per recorded curve, target = its late log-slope):
+
+| tool | result | reading |
+|---|---|---|
+| OLS on 5 features | R2 0.9805, strongest `final_val` t = 9.18 | **circular** -- `final_val` and the target come from the same curve. A high R2 here is a leak, not a law |
+| lightgbm + SHAP | R2 0.2052; shares total_fall 0.52, log10_steps 0.42, has_boundary 0.05, has_gctrl 0.01 | levers barely move the late slope: consistent with `MATH 1.32` (b is a protocol property, the boundary lever flattens it by 2%) |
+| residual of that fit | **structured**: sd 3199, corr with total_fall -0.907, linear R2 0.822, symbolic holdout R2 -0.000 | the misfit is `y - pred ~ -total_fall`; a 10-generation symbolic search cannot express it, so trust the linear reading |
+| imodels rulefit / figs / hstree | acc 0.709 / 0.962 / 0.932 | the features separate curve regimes almost perfectly -- again because `final_val` is in them |
+| interpret EBM | R2 0.9998, 4 terms | same leak, with monotone shape functions |
+| mlxtend apriori | top lift 2.01 `{log10_steps > median} -> {total_fall > median}` | the only honest association: longer runs fall more |
+| bruteforce (gplearn x2 + pyoperon + pysr, holdout) | best holdout rmse 0.3634, R2 -0.070 | **honest null** on the 43-row arms table: no form beats the mean |
+| dowhy / econml on the same table | ATE(log10_steps->y) -733.3 / DML +98.5 | they disagree in SIGN, both are conditional associations on a derived target: not physics, never quote |
+| hdbscan + umap | 2 clusters | the recorded curves split cleanly into two families (rung sizes) |
+| tsfresh / stumpy / lifelines | 10 features / best discord step 9 / null | shape descriptors of a loss curve are not a lever law |
+
+Refusals, recorded so nobody re-tries them blind: pyoperon **segfaults** (exit 0xC0000005) on Python
+3.14 even on 600 synthetic rows; stumpy costs 38 s on 200 points (deep mode only); doWhy 0.12 calls
+`nx.algorithms.d_separated`, removed in networkx 3.6 (shimmed); econml needs explicit nuisance models.
+
+Two design lessons from building this:
+
+- a tool must be routed by the SHAPE of the data, not by its own confidence. OLS/EBM/FIGS all returned
+  R2 > 0.9 on a table whose target was algebraically derived from one of the features; the router now
+  caps rows and the report marks the derived-target tables, but the numbers above are why every
+  "predictive" score in this repo must name the arm it predicts from what is available at decision time.
+- error is data, and the residual of the best fit is the second table (`residual(scipy-curve_fit)`
+  produced the `white` verdict on `curve_level`), which is how the endpoint-anchored log-log artefact
+  (section 17:2x) was caught rather than published as a law.
+
+## 2026-11-28 18:2x -- the controller at the reference rung, and the cliff formula gets a real p(t) trace
+
+Two arms at the reference rung, 700 steps, `--qat acts`, `--fresh-opt`, wt2 (`logs/sched/train-id36-*`,
+`train-id32-*`; base 5.5442 at init / 4.8372 warm):
+
+| state | arm | final val | gain |
+|---|---|---|---|
+| init | pinned a = 0.9315 (bnd only) | 5.4114 | -0.1328 |
+| init | **GCtrl(16)**, boundary (0.98, 0.05) | **5.3944** | **-0.1498** |
+| warm 90k | pinned a = 0.50..0.98 | 4.7248..4.8089 | -0.1124..-0.0283 |
+| warm 90k | **GCtrl(16)** | **4.7131** | **-0.1241** |
+
+One seed per arm and a seed-to-seed sd of 0.0107, so the init pair (-0.1498 vs -0.1328) is 1.6 sd:
+the controller is ahead in both states and is the arm to ship, but this budget cannot resolve the
+difference. The controller's own trace is the interesting measurement:
+
+`p` at init (log every 100 steps): 0.0520 -> 0.0040 -> 0.0048 -> 0.0032 -> 0.0030 -> 0.0024, with `a`
+re-solved each time 0.9782 -> 0.8891 -> 0.8904 -> 0.8877 -> 0.8874 -> 0.8864 to hold **G = 16.00 exactly**
+for all 700 steps. So the whole boundary lever on a fresh schedule lives in the first ~100 steps: the
+bump mass falls 13x and then oscillates around 0.003, and a pinned amplitude keeps amplifying a bump that
+is no longer there.
+
+That trace tests `bench/gain_curve.py::steps_to_cliff` for the first time (p0 0.0520, rate 0.0256/step):
+a pinned `a = 0.98` crosses the measured cliff G = 21 at step **12**, a pinned `a = 0.9315` at step **55**
+-- matching the measured ordering (0.9315 -0.1328 > 0.98 -0.0283 at the warm state). Found while writing
+the test: `p_crit` goes NEGATIVE below `a = 20/22 = 0.909`, i.e. that amplitude's own ceiling
+`G_max = (1+a)/(1-a)` is under the cliff and no amount of training can cross it; the function used to
+raise `ValueError: expected a positive input` there and now returns `math.inf` (never crosses), with the
+boundary cases pinned by a test.
+
+## 2026-11-28 18:3x -- the step time has TWO terms, and the attention T^2 term is not measurable here
+
+`bench/seq_scale.py` + ids 40/41/42: reference rung, batch 8, `--qat acts`, deterministic, 60 steps each,
+only the sequence length changed.
+
+| seq | measured ms/step | MAC-only price (0.784 T-MAC/s) | err | two-term price | err |
+|---|---|---|---|---|---|
+| 128 | 143.3 | 116.5 | -18.7% | 140.0 | -2.4% |
+| 256 | 248.3 | 233.6 | -5.9% | 249.0 | +0.3% |
+| 384 | 341.7 | 351.5 | +2.9% | 356.1 | +4.2% |
+
+The MAC-only law is 19% low at short context because it has no constant: the optimizer (16 ms) and the
+launch/latency per step (~16 ms more) do not scale with tokens. Fitting `t = MACs/R + t0` on the reference
+rung's four lengths gives **R = 0.849 T-MAC/s, t0 = 32.4 ms**, worst error 4.2%; refitting on the three
+short lengths alone predicts the 512 point at 444.6 ms vs 470.0 measured (**-5.4%**), so the two-term form
+extrapolates in T.
+
+Negative result worth as much: the attention `4*B*T^2*d` term is **not resolvable** by this sweep. At
+T=512 it is 1.2% of the MAC count and at T=128 it is 0.3%, so adding it to the fit moves the RMS residual
+by 0.2 ms and a free coefficient fits to 0.000. Any claim about context scaling above 512 tokens needs
+longer sequences, not a better fit on these.
+
+`python -m bench.step_cost` still reports the one-parameter band (0.746 T-MAC/s, 10.9% spread) because that
+is the honest price of an architecture change; `bench.step_cost.step_ms()` is the two-term price to use
+when the sequence length is not the rung's default.
+
+## 2026-11-28 18:3x -- the bump mass is a fast transient, not a slow drift; and the cliff formula is a
+short-horizon approximation
+
+`logs/sched/train-id37-*` is the controller at the reference rung on a warm `ck.pt-090000.pt` state with
+`--log-every 25`, so the monitor trace is dense enough to fit the decay of `p` directly:
+0.0907 -> 0.0664 (25 steps) -> 0.0251 (50) -> 0.0169 (75) -> 0.0116 (100) -> 0.0097 -> 0.0079 -> 0.0068
+-> 0.0065 (200) -> 0.0058 -> 0.0057 -> 0.0055 -> 0.0049 (300) -> 0.0050.
+
+Two regimes, not one: `rate = ln(0.0907/0.0251)/50 = 0.0258` per step for the first 50 steps, then
+`ln(0.0251/0.0049)/250 = 0.0065` per step after. `bench/gain_curve.py::steps_to_cliff` assumes one rate, so
+its answer (a pinned `a = 0.98` crosses the cliff at step 12-33) is a short-horizon statement: the p that
+matters for the crossing is gone inside ~50 steps at either state, and after that the amplitude has nothing
+left to amplify. That matches the measured warm sweep, where the whole boundary gain is decided in the
+first few dozen steps and a pinned amplitude keeps its shape (and loses the lever) for the remaining 650.
+
+The same trace is the strongest evidence for the controller: `a` is re-solved 0.9800 -> 0.9262 (50) ->
+0.9021 (100) -> 0.8932 (200) -> 0.8891 (300) -> 0.8898, holding **G = 16.00** exactly while `p` falls 18x.
+A pinned amplitude does the opposite: at `a = 0.98` the same decay takes G from 10.0 to 61, i.e. past the
+measured cliff of 21 for most of the run -- which is what id31 (pinned 0.98, -0.0283) measures versus
+GCtrl(16) (-0.1241).
+
+## 2026-11-28 17:55 -- gain(G) saturates, and the steady-state bump mass scales as G^-0.87
+
+Protocol: warm `ck.pt-090000.pt`, reference rung, 700 steps, 1 seed per arm, `--qat acts --fresh-opt`,
+`--g-ctrl G --g-ctrl-s 0.05`, base (no lever) 4.8372 and warm-state sd 0.0107. Controller logs give the
+bump-mass trace; `bench/p_decay.py` fits `p = p_inf + A exp(-rate t)` to each (worst rms 3.1% of p(0)).
+
+| arm | val | gain vs base | final `a` | p_inf | rate/step |
+|---|---|---|---|---|---|
+| id38 GCtrl(4) | 4.7254 | -0.1118 | 0.6129 | 0.01442 | 0.0207 |
+| id39 GCtrl(8) | 4.7182 | -0.1190 | 0.7874 | 0.00784 | 0.0355 |
+| id32 GCtrl(16) | 4.7131 | -0.1241 | 0.8898 | 0.00433 | 0.0386 |
+
+Two fits, on purpose, because one is unidentifiable alone:
+
+1. **Gain saturates.** The linear form `-c(G-1)` fails (c = 0.037 / 0.017 / 0.0083 at G = 4/8/16); a
+   saturating hyperbola `gain = -g_max (G-1)/((G-1)+k)` gives **g_max = 0.125, k = 0.36** and reproduces
+   G=8 exactly (0.11896 vs 0.1190) and G=15 to 1.6%. Its testable consequence: G=2 should already deliver
+   about **-0.092 nats**, i.e. almost the whole lever sits in merely having a target.
+2. **The floor is a power of the target.** `p_inf * G^0.87` = 0.0483 / 0.0483 / 0.0489 across the three
+   arms -- constant to **1.2%**. The equilibrium mass falls almost as `1/G`, which is the mechanism behind
+   fit 1: the lever's price scales like `(G-1)` while the mass carrying it scales like `G^-0.87`, so the
+   product is nearly flat and rises only as `G^0.13`.
+
+Caveat: the three arms span 0.0123 nats, 1.2x the seed sd, so the SHAPE is not resolved by these arms; the
+scaling of `p_inf` is (three points, one state, 1.2% residual). Falsifier queued (id44): GCtrl(2) on the
+same state -- hyperbola predicts -0.092, p_inf law predicts p_inf = 0.0264.
+
+## 2026-11-28 18:05 -- post-hoc quantisation damage does NOT grow with tokens seen (Kumar 2024 does not transfer here)
+
+`bench/damage_ladder.py` (new, CPU, 2 tests) applies the exporter's own embedding quantiser to all 19
+checkpoints of the one 90k run and reads the relative forward MSE. Protocol: `python -m bench.damage_ladder
+--bits 4` (and `--bits 3`), `scale = max|w_row| / (2^(b-1)-1)`, err = w - clip(round(w/scale)) * scale,
+rel MSE = MSE / signal variance. Predicted nats = 0.6 * rel MSE (the recorded slope up to rel MSE 0.11).
+
+| step | 4-bit rel MSE | 3-bit rel MSE |
+|---|---|---|
+| 0 | 1.809e-02 | 1.020e-01 |
+| 10,000 | 2.445e-02 | 1.043e-01 |
+| 20,000 | 2.158e-02 | 1.055e-01 |
+| 45,000 | 2.010e-02 | 1.030e-01 |
+| 55,000 | 1.955e-02 | 1.033e-01 |
+| 70,000 | 2.003e-02 | 1.050e-01 |
+| 90,000 | 2.099e-02 | 1.111e-01 |
+
+VERDICT FAIL on the prediction "damage grows with pretraining tokens": the curve is not monotone (rises to
+a maximum at 10k, falls to a minimum at 55k, then rises 1.5% / 5.8% over the last 13 checkpoints), and the
+late rise is at most **+0.0036 predicted nats at 3 bits and +0.0002 at 4 bits**, both far below the 0.0107
+seed noise floor. So within this format the answer is "no trend we can measure", not "a small trend".
+
+Mechanism note: the exporter's scale is per row and derived from `max|w_row|`, so a global shrink of the
+embedding (mean|w| falls 0.0575 -> 0.0374 over the run) does not by itself move the relative error; what
+moves it is the shape of the row's distribution inside its own range, which is what the U-shape traces.
+Consequence: P3.2 ("train the embedding at 4 bits") cannot be justified by a growing post-hoc penalty with
+budget, and a 4-bit training arm measured at 12k steps would not understate its value at 90k.
+
+Tool verdict is gated on the noise floor by construction (`tests/test_damage_ladder.py` shows a 0.01-nat
+trend FAILs and a 0.02-nat monotone trend PASSes, and a non-monotone ladder FAILs).
+
+## 2026-11-28 18:12 -- the bump mass has TWO signs of drift, and the floor belongs to the controller
+
+`bench/p_ladder.py` (new, CPU) reads the soft bump mass (`gctrl.bump_mass`, the quantity the controller
+targets) off all 19 checkpoints of the one 90k-step run, instead of trusting the 300-step controller traces.
+
+| step | p (all tensors) | min tensor | max tensor | G_max(p) at a_max |
+|---|---|---|---|---|
+| 0 | 0.0520 | 0.0636* | 0.1169* | 16.23 |
+| 10,000 | 0.0593 | -- | -- | 14.54 |
+| 30,000 | 0.0629 | -- | -- | 13.81 |
+| 50,000 | 0.0669 | -- | -- | 13.11 |
+| 70,000 | 0.0758 | -- | -- | 11.75 |
+| 90,000 | 0.0907 | 0.0636 | 0.1169 | 10.01 |
+
+(*per-tensor range shown is the 90k row.)
+
+Plain training **grows** the band monotonically: `dp/dstep = +2.42e-07` over the first half (R2 0.859) and
+**+5.71e-07** over the second (R2 0.970) — the drift accelerates 2.4x, and p is 1.74x its initial value at
+90k. Consequently `G_max(p)` at the amplitude cap falls 16.23 -> 10.01 across the run: any pinned `a`
+loses amplification as training proceeds, which is the mechanism behind MATH 1.35's bleed.
+
+Under GCtrl the SAME quantity moves the other way: the warm-start trace (id37) shows p 0.0907 -> 0.0050 in
+300 steps, an 18x collapse, fitting `p_inf + A exp(-rate t)` to 3% of p(0). So the measured `p_inf`
+(0.0032-0.0144 by G target) is **not a property of ordinary training** — it is the fixed point of the
+amplified dynamics, reached because the boundary multiplier peaks exactly at the threshold and accelerates
+the escape of near-threshold weights.
+
+Two consequences. (1) The exponential-plus-floor form of `p_decay.fit` must only be applied to GCtrl
+traces; on a plain run the honest form is a growing power/linear drift. (2) The oscillation literature's
+EMA remedy (LITERATURE note 5, plan P2.7) does not address this: the mass change here is monotone in both
+regimes, not oscillatory. P2.7 is deprioritised, not because the idea is bad, but because the failure it
+was proposed for is not the failure measured.
+
+## 2026-11-28 18:15 -- Muon ships: -0.3796 nats at equal steps, -0.2089 at equal wall clock, reference rung
+
+`logs/sched/method_screen-id25-20261128-155703.log`, reference rung, `data/shards_wt2` -> `_valid`,
+1,332 steps, 2 seeds, arms `base` (AdamW) and `muon_fast` = `{"opt": "muon_batch_noemb", "lr": 0.02}`
+(batched Newton-Schulz, tied embedding + positional table left on AdamW):
+
+| arm | seed 0 | seed 1 | mean | s/step |
+|---|---|---|---|---|
+| AdamW | 5.1895 | 5.2331 | 5.2113 | 0.451 |
+| Muon batched+noemb | 4.8362 | 4.8272 | 4.8317 | 0.608 |
+
+Paired differences 0.3533 / 0.4059 -> **-0.3796 nats at equal steps (se 0.0263)**, and `r = 1.348`
+measured against the `r = 1.206` that law 1.30 predicted (12% low: the larger reference-rung matrices make
+the NS chain dearer than the MAC ratio says). By law 1.29 at b = 0.572 the equal-wall-clock gain is
+**-0.2089 nats** (penalty 0.1707).
+
+So the optimizer decision scales with the rung as the micro -> small trend suggested and does not reverse:
+-0.070 (micro, 700 steps) -> -0.2733 (small, 1,332) -> **-0.3796** (reference, 1,332), and at equal seconds
+-0.159 (small time-matched pair) / -0.2089 (reference, law 1.29). Muon alone is the recipe; it is the only
+lever measured so far whose worth grows with rung size.
+
+## 2026-11-28 18:16 -- the Muon x boundary anti-stack holds at the reference rung, and it is bigger there
+
+`logs/sched/rule_screen-id43-20261128-173757.log`, reference rung, 700 steps, 1 seed, `--opt muon`:
+
+| arm | val | vs plain |
+|---|---|---|
+| `muon_grad` | 5.6281 | -- |
+| `muon_grad_bnd0.9315s0.05` | 5.7329 | **+0.1048** |
+| `muon_grad_gctrl16` | 5.7160 | **+0.0879** |
+
+Against the AdamW control at the same rung and budget (base 5.5442, bump -0.1328, GCtrl(16) -0.1498) the
+signs are opposite, as at micro (+0.036/+0.027 at 700 steps, +0.109/+0.094 at 2,000). The anti-stack is
+therefore a property of the optimizer, not of the rung: **Muon XOR (boundary + GCtrl)**, with the penalty
+roughly doubling at the reference rung because the lever's worth is larger there.
+
+## 2026-11-28 18:20 -- the GCtrl(2) falsifier confirms the saturating hyperbola
+
+id 44 (`logs/sched/train-id44-20261128-180044.log`): warm `ck.pt-090000.pt`, reference rung, 700 steps,
+`--qat acts --g-ctrl 2` -> val **4.7514** against the warm base 4.8372 = **-0.0858**. The hyperbola
+`gain = -0.125 (G-1)/((G-1)+0.36)` predicted **-0.092** (7% high) and the `p_inf ~ G^-0.87` floor form
+predicted p_inf 0.0264, against a trace still at p = 0.0292 and `a = 0.3468` at the end (the mass had not
+fully settled at G = 2, which is why the gain is slightly under the fit). Measured gain(G) at the warm
+state, all 700 steps, 1 seed, sd 0.0107: G=2 -0.0858, G=4 -0.1118, G=8 -0.1190, G=16 -0.1241.
+
+So the boundary lever saturates: the first unit of amplification is worth ~70% of the whole lever, and
+G = 16 against G = 8 buys 0.005 nats, i.e. nothing measurable. Recipe consequence: any `G` in 4..16 is fine,
+`G = 2` is already most of the gain, and the level matters less than holding it (MATH 1.35c).
+
+Tool bug found on the way (fixed): `trainer/train.py::_opt_name` rejected every Muon arm at the CLI even
+though `make_optimizer` supports them ("argument --opt: unknown optimizer 'muon_batch_noemb'"), so queued
+run id 45 failed at argument parsing. The accepted set is now `startswith(("rule_", "muon"))`.
+
+## 2026-11-28 18:26 -- base-3 radix packing on the real codes: 1.9% of the block payload, as row 0.25 predicted
+
+`bench/trit_pack.py` (CPU, no GPU) ternarises `ck.pt-090000.pt` with the exporter's own rule
+(`gamma = mean|w|` per row, `code = round(w/gamma)` clipped to {-1,0,1}), then packs the 32 block matrices
+two ways and zlib-9s both:
+
+| packing | bits/trit before zlib | blocks, zlib-9 |
+|---|---|---|
+| 4 codes per byte (`trainer/export.py::_layer_state`, shipped) | 2.00 | **4.87 MiB** |
+| 5 trits per byte, base-3 radix (`3**5 = 243`) | 1.60 | **4.77 MiB** |
+| statistical floor H(p) | 1.585 | 4.75 MiB |
+
+25,165,824 block weights; the measured zero fraction is p0 = 0.33-0.36 per matrix (H = 1.58-1.60 bits).
+Base-3 is **0.981x zlib4, i.e. -0.09 MiB on 4.87 (-1.9%)**, and it lands within 0.4% of the entropy floor,
+so there is nothing left after radix packing. On the 7.45 MiB file that is **-1.2%** (7.45 -> 7.36 MiB).
+
+Why so small: deflate on the 2-bit stream already reaches 1.025x of H(p) (4.87 against 4.75), i.e. zlib is
+doing the entropy coding that radix packing would do explicitly. This confirms the prior recorded in MATH
+row 0.25 ("every packing scheme is worth under 1% of the file") with the real numbers rather than a bound.
+
+Cost side: 5-per-byte decode needs a divide by 3 per trit (or a 243-entry LUT) where 2-bit code reads a
+shift and a mask, so at inference the 1.9% of bytes is bought with a slower unpack path. Verdict: worth it
+only if the payload is the binding constraint; not worth it for speed.
+
+## 2026-11-28 18:2x -- Muon ships from a warm start too: -0.1107 nats at 700 reference steps
+
+`logs/sched/train-id46-20261128-182133.log`: warm start `ck.pt-090000.pt`, reference rung, 700 steps,
+`--qat acts --fresh-opt --opt muon_batch_noemb`, 421.4 s/700 (6804 tok/s, 1 seed).
+
+| arm (warm 90k, 700 steps) | val | delta vs warm AdamW 4.8372 |
+|---|---|---|
+| AdamW, plain | 4.8372 | -- |
+| **Muon (`muon_batch_noemb`, no levers)** | **4.7265** | **-0.1107** |
+| AdamW + GCtrl(16) | 4.7131 | -0.1241 |
+| AdamW + GCtrl(4) (id38) | 4.7254 | -0.1118 |
+
+So from the same warm state and the same 700 steps, Muon alone buys what the best
+controller arm buys, and the two cannot be combined (MATH 1.34, anti-stack confirmed at this rung).
+
+## 2026-11-28 19:15 -- a fixed `a` is not a control: the warm fixed-a sweep is a CLIFF sweep
+
+Six fixed-amplitude arms at the reference rung, 700 steps, `--qat acts --fresh-opt --boundary A 0.05`,
+warm start `ck.pt-090000.pt` (base 4.8372, seed sd 0.0107). The nominal `G` is computed with the warm
+state's own bump mass p = 0.0905, and the limit column is `G` as p -> 0, which is where the arm drifts
+because `a` never moves (`trainer/gctrl.py::g_of`):
+
+| arm | nominal G at p=0.0905 | G as p -> 0 | final val | gain |
+|---|---|---|---|---|
+| a = 0.50 (id35) | 2.54 | 3.0 | **4.7248** | **-0.1124** |
+| a = 0.70 (id33) | 3.98 | 5.7 | 4.7373 | -0.0999 |
+| a = 0.85 (id34) | 6.09 | 12.3 | 4.7532 | -0.0840 |
+| a = 0.9315 (id28) | 8.15 | 28.2 | 4.7610 | -0.0762 |
+| a = 0.95 (id48) | 8.79 | 39.0 | 4.7848 | -0.0524 |
+| a = 0.98 (id31) | 10.03 | 99.0 | 4.8089 | -0.0283 |
+
+Same state, same budget, controller instead (`--g-ctrl G`, `a` re-solved every step):
+
+| target | final `a` | final `p` | final val | gain |
+|---|---|---|---|---|
+| G = 4 (id38) | 0.6129 | 0.0132 | 4.7254 | -0.1118 |
+| G = 8 (id39) | 0.7874 | 0.0069 | 4.7182 | -0.1190 |
+| G = 16 (id32) | 0.8898 | 0.0050 | 4.7131 | -0.1241 |
+
+The two tables disagree in SIGN and that is the finding. For a fixed `a` the gain falls monotonically as
+`a` rises (0.084 nats from a=0.5 to a=0.98), while for a held `G` it rises monotonically with the target.
+Mechanism: `dG/dp = (1+a)*2a/(1+a(2p-1))^2 > 0`, so as the training itself collapses p (18x in 300 steps,
+MEASURED 18:3x) a fixed `a` drives G toward its p -> 0 limit - 3.0 at a=0.50, 99.0 at a=0.98. The high-a
+arms therefore spend the step inside the amplification band's cliff, which costs more than the lever pays.
+The controller is not a convenience: it is what keeps `G` at a value while p falls under the arm's own feet.
+Upper limit of the effect: a fixed a <= 0.5 has only a 18% G drift available and measured the best fixed
+arm, so at this warm state the damage of drift is ≈ 0.084 nats across a in [0.5, 0.98].
+
+Init state, same rung (`p = 0.0520`, G 11.68 / 13.10 / 16.24 for a 0.9315 / 0.95 / 0.98): id30 -0.1328,
+id47 **-0.1323**, GCtrl(16) id36 -0.1498. a = 0.95 and a = 0.9315 tie at init (one seed each, 0.0107 sd)
+because at p = 0.052 even a = 0.95 starts far from its own 39-limit; the drift needs a low-p state to bite.
+
+Oscillation dampening (`--dampen`, `trainer/qat.py::ternary_boundary(dampen=...)`) at the same warm
+pinned a = 0.9315: baseline 4.7610, **dampen 0.5 (id49) 4.7630 (+0.0020, null)**, dampen 2.0 (id50)
+4.7880 (**+0.0270, worse**). The Nagel-style remedy does not transfer to a lever whose oscillation is the
+mask's own selectivity, not a lag between quantised and master weights.
+
+## 2026-11-28 19:20 -- three Part-6 speculations tested on CPU: all three falsified
+
+1. **S3, "Muon's edge is the gradient spectrum's condition number" - FAIL.** `bench/spectrum_edge.py`, one
+   wt2 batch at each rung, per-matrix `svdvals` of the step-0 gradient (emb/pos excluded, 16 / 24 / 32
+   matrices): mean `ln(smax/smed)` 5.949 / 7.054 / 7.367, `ln(smax/smin)` 18.933 / 19.449 / 19.511,
+   `mean(smax)/smax` 0.0166 / 0.0084 / 0.0068. The recorded Muon edges are -0.070 / -0.273 / -0.380, a
+   growth of **5.43x**, while the condition numbers grow **1.24x / 1.03x** and the flatness *shrinks* 0.41x.
+   No ordering with a correct scale exists: Muon's rung growth is NOT the amount of spectrum there is to
+   flatten. What the flatness does order correctly (it shrinks as the edge grows) is a coincidence of sign,
+   and its ratio is 92% off. The measurable alternative left open is trajectory, not spectrum: the edge may
+   be set by how far AdamW's own per-parameter step is from isotropic, which no init snapshot can see.
+2. **S5, "c is a property of the corpus" - cannot be attributed, and the exponent is not one number.**
+   `bench/corpus_c.py`, 330 curves >= 400 pts from 44 files: within-experiment sd of c **0.008-0.010**,
+   between-experiment sd **0.096-0.098**, ratio **10.2-11.7x**. So c belongs to the experiment (corpus and
+   rung and arm together), never to a curve in isolation - and with only one labelled corpus pair in the
+   tree (wt2 `logs/a_small.json` vs TinyStories `logs/a_ts_small.json`) the corpus itself cannot be
+   separated from the rung. Sharper, and this is the part that matters: **the exponent is window-specific
+   inside a single curve.** Median c over the 28 curves with >= 3000 points: 0-10% of the curve **0.084**,
+   10-25% **0.005**, 25-50% **0.005**, 50-100% **0.005** (0.005 is the fit grid's floor: the late curve is
+   flatter than the flattest power law the grid can express). Extrapolating from a longer and longer prefix
+   helps monotonically (median |err| as a fraction of the curve's own fall: 0.0248 at 25%, 0.0151 at 50%,
+   0.0116 at 75%, 0.0104 at 90%), so MATH 1.37's "c = 0.194" is the FIRST-QUARTER exponent of long curves,
+   not a curve-wide constant. The whole-curve fit sets its asymptote at -0.026 of the final loss (median),
+   i.e. below the data, which is what a near-log tail looks like to a power law.
+3. **S6, "the embedding frontier is frequency-shaped, not Fisher-shaped" - FAIL, in the opposite direction.**
+   `python -m bench.hess_bound --mixed --rank all` (24 fit / 16 eval batches) prices the recorded mixed
+   arms from three row rankings: Fisher mass under-predicts 0.56 / 0.39 / 0.27 / 0.12 at 10/15/20/30% of
+   rows at 8 bits, **corpus frequency over-predicts 2.86 / 2.94 / 3.11 / 3.95**, and the product ranking is
+   bit-identical to the frequency ranking (Zipf is so skewed that frequency dominates the product). Neither
+   ranking is the mechanism, and the frequency one is wrong by MORE. Residue worth keeping: the true saving
+   sits between the two predictions, at a ratio of sqrt(fisher*freq) = 1.30 / 1.12 / 0.99 / 0.80, which is a
+   hint that a row's damage is set by "moves the loss" x "is read" with comparable weight, but four points
+   and two free exponents cannot separate a product from a coincidence.
+
+## 2026-11-28 19:35 -- the code stream sits at 99.94% of the ternary entropy ceiling, all run long
+
+The hard trit histogram of every block matrix, exporter rule (row gamma = mean|w|) applied to the whole
+tensor, on the 19-checkpoint ladder (`ck.pt-*.pt`, every third checkpoint shown):
+
+| checkpoint | p(0) | p(+1) | p(-1) | H (bits) |
+|---|---|---|---|---|
+| 000000 | 0.310 | 0.345 | 0.345 | 1.583 |
+| 015000 | 0.333 | 0.334 | 0.333 | 1.585 |
+| 030000 | 0.338 | 0.332 | 0.330 | 1.585 |
+| 045000 | 0.341 | 0.331 | 0.328 | 1.585 |
+| 060000 | 0.344 | 0.329 | 0.327 | 1.585 |
+| 075000 | 0.347 | 0.328 | 0.325 | 1.584 |
+| 090000 | 0.350 | 0.327 | 0.323 | 1.584 |
+
+`log2(3) = 1.58496`, so the code stream is at **99.94% of the maximum entropy a 3-symbol alphabet can carry
+at every checkpoint**: the zero fraction drifts 0.310 -> 0.350 away from 1/3 over 90k steps and costs 0.001
+bits/weight, i.e. 0.12 MiB millibytes per weight - nil, because H is stationary at its maximum. This closes
+S1's PREMISE by observation (the quantiser self-organises to the entropy ceiling without being asked) and
+pins the byte floor from both ends: `bench/trit_pack.py` already showed base-3 packing lands 0.4% off H(p),
+and H is 0.06% off log2(3), so **the block payload has 0.5% of headroom total** - no packing scheme, radix or
+otherwise, can win more than that without changing the code distribution.
+
+## 2026-11-28 19:37 -- the p_inf exponent is -0.914 +- 0.04, and exponent 1 is rejected
+
+Four controller arms at the warm 90k state (`p_inf` from `bench/p_decay.py`: 0.0292 / 0.01442 / 0.00784 /
+0.00433 at G = 2 / 4 / 8 / 16):
+
+- fit over the four points: exponent **-0.914**, rms 0.029 in ln p; leave-one-out exponent -0.868 / -0.922 /
+  -0.911 / -0.949, so the measured range is 0.87-0.95.
+- the naive invariant `p_inf * G` (exponent 1) is rejected: its residuals run -5.8% / -7.0% / +1.1% / +11.7%,
+  a monotone trend, while fixing the exponent at 0.91 gives +3.2% / -4.0% / -1.6% / +2.4% with no trend.
+- conclusion: the steady-state bump mass falls slightly SLOWER than 1/G, i.e. the amplified mass p*G still
+  grows with the target by G^0.09. That is why gain keeps rising past G=4 (0.1118 -> 0.1241) instead of
+  saturating flat, and it is the piece any derivation of the saturation law has to explain.
+
+## 2026-11-28 19:45 -- Muon's edge is a HORIZON effect, not a rung effect (corrects the "grows with size" line)
+
+Every Muon arm measured so far, grouped so the confounds are visible (reference rung, wt2, `--qat acts`):
+
+| rung | steps | Muon arm | AdamW | Muon | edge |
+|---|---|---|---|---|---|
+| micro | 700 | per-matrix, lr 0.02 | 5.4114 | 5.3417 | **-0.0697** |
+| reference (init) | 700 | per-matrix, lr 0.02 | 5.5442 | 5.6281 | **+0.0839** |
+| reference (warm 90k) | 700 | `muon_batch_noemb` | 4.8372 | 4.7265 | **-0.1107** |
+| small | 1332 | `muon_batch_noemb` | 5.0168 | 4.7435 | **-0.2733** |
+| reference (init) | 1332 | `muon_batch_noemb` | 5.2113 | 4.8317 | **-0.3796** |
+
+The reference rung LOSES 0.0839 with per-matrix Muon at 700 steps and WINS 0.3796 with the batched+no-emb arm
+at 1332 steps. Two things change at once there (NS batching + the embedding excluded + the horizon), so the
+"-0.070 micro -> -0.273 small -> -0.380 reference, the only lever that grows with size" reading in Part 1.4 is
+NOT supported by the record: at a fixed 700 steps the reference rung is the worst Muon arm measured, and the
+two large edges are both 1332-step arms. The candidate explanation is the HORIZON (Muon's advantage is a
+trajectory effect that needs steps to accumulate), not the rung.
+
+Arms queued to separate them: 57 = per-matrix Muon vs AdamW at 1332 reference steps (same protocol as id25,
+so batching/no-emb is the only difference from -0.3796); 59 = micro rung at 1332 steps with the same
+batched arm (so the horizon is the only difference from -0.0697); 58 = Muon warm 3000 steps against 53's
+warm base 3000. Until those land, no rung law should be quoted for Muon - the step count is the live variable.
+
+## 2026-11-28 19:52 -- the boundary lever's decay time constant is ~3-4.5k steps, and it is NOT Adam's beta2
+
+The 60k micro pair (`logs/lever_horizon60k.json`, AdamW vs AdamW + fixed boundary a=0.9315 s=0.05) has its
+paired gap `L_bnd - L_adam` fitted on 63 log-spaced block means:
+
+- exponential + floor: `gap(t) = -0.1074 - 0.0759 exp(-t/4500)`, rms 0.1817 nats in bin units
+- pure log: rms 0.1839 nats - **tied**, so the decay FORM is not resolved by this curve either
+- measured points: t=150 -0.1464, 500 **-0.2116** (peak, still inside LR warmup), 1k -0.1852, 2k -0.1497,
+  4k -0.1233, 8k -0.1108, 16k -0.1133, 30k -0.1150, 59k -0.1013
+
+**FALSIFIED mechanism:** I predicted the decay time constant would be Adam's second-moment absorption scale,
+`1/(1-beta2) = 1000` steps, because a persistent per-coordinate mask is absorbed into `v` on that timescale.
+Measured half-life is **3119 steps (tau 4500)**, 3-4.5x slower, and the floor (-0.107) is only reached near
+20k steps. So "Adam absorbs the mask in v" is not the mechanism at the measured scale; whatever the mechanism
+is, it lives on a several-thousand-step scale. This also bounds the lever's persistence seen at 60k (-0.099)
+and warns that any 700-step lever price overstates the long-run worth by roughly the ratio 0.183 -> 0.107.
+
+## 2026-11-28 20:0x -- real gradients live outside the Newton-Schulz grid: 47-63% of the update energy is below it
+
+`bench/ns_poly.py` refits the quintic on the scalar grid `s in [0.01, 1]`, which is where the refit-4 triple
+(3.187437, -4.434959, 2.13789) reaches band 0.1206 against stock-5's 0.3182 - more accurate for 12 matmuls
+instead of 15. `bench/ns_real.py` tests that claim on the ACTUAL first-step gradients of the actual rungs
+(one wt2 batch per rung, CPU, 34 s), splitting the error by whether the input direction was inside the grid:
+
+| rung | matrices | worst cond | frac of singular values below s=0.01 | below-grid energy share | in-grid mean abs(s-1): stock5 / refit4 | below-grid: stock5 / refit4 |
+|---|---:|---:|---:|---:|---|---|
+| micro | 16 | 4.47e9 | 0.700 | 0.473 | 0.1241 / **0.0761** (-38.7%) | 0.4132 / 0.6886 |
+| small | 24 | 1.14e10 | 0.853 | 0.601 | 0.1462 / **0.0751** (-48.7%) | 0.5074 / 0.7881 |
+| reference | 32 | 9.56e9 | 0.885 | 0.626 | 0.1438 / **0.0782** (-45.7%) | 0.5476 / 0.8147 |
+
+Two findings:
+1. **Inside the grid the 4-step refit wins at every rung by 39-49%.** The coefficient frontier in MATH F28 was
+   never grid-scoped on real data; it now is, and it transfers.
+2. **Real gradients are mostly OUTSIDE the grid.** After Muon's Frobenius normalisation 70-89% of the singular
+   values sit below s = 0.01, and those directions still hold **47-63% of the update's energy**. The quintic
+   map cannot rescue them - a direction starting at 1e-4 reaches at most `3.44**5 * 1e-4 = 0.048` after five
+   iterations - so "Muon orthogonalises the update" is a statement about the top 11-30% of directions only,
+   and the shipped update is dominated by partially-amplified ones. Same conclusion as the cliff in law 1.34,
+   from the spectrum side: the map is not a projection, it is a band-pass amplifier.
+
+Consequence for P2.13: the 12-matmuls-vs-15 saving is safe (in-grid error improves), but the below-grid
+degradation is not negligible, so the step-time saving must be arbitrated by an arm rather than assumed -
+`muon_batch_noemb_ns4` = 4 refit iterations is queued as id 61 against the recorded warm baseline 4.7265
+(`muon_batch_noemb`, 700 steps, same state). Gate: within 0.01 nats of the baseline for a 20% cheaper NS
+chain, i.e. worth about +0.03 nats at equal wall clock by law 1.29.
+
+## 2026-11-28 20:1x -- the bump's direction change and the orthogonaliser's view of it, on the a x rung grid
+
+`python -m bench.muon_shape --rungs micro reference --amps 0.5 0.9315 0.98` (CPU, 58 s, one fixed wt2 batch per
+rung, seed 0, QAT token, 2x2 coefficients `(a, 0.05)`). `grad cos` = cosine between the plain and bumped STE
+gradients; `Muon step cos` = the same after the batched Newton-Schulz map Muon applies:
+
+| rung | a | forward loss | grad cos | norm ratio | Muon step cos |
+|---|---|---:|---:|---:|---:|
+| micro | 0.5000 | 9.0447 | 0.9493 | 1.053 | 0.4415 |
+| micro | 0.9315 | 9.0447 | 0.4353 | 2.289 | 0.1458 |
+| micro | 0.9800 | 9.0447 | 0.3176 | 3.132 | 0.1080 |
+| reference | 0.5000 | 9.1295 | 0.9548 | 1.054 | 0.3417 |
+| reference | 0.9315 | 9.1295 | 0.4371 | 2.304 | 0.1056 |
+| reference | 0.9800 | 9.1295 | 0.3204 | 3.144 | 0.0789 |
+
+Three facts:
+1. **The bump does not change the forward loss at all** (identical to 4 decimals at every a): it is purely a
+   gradient shaping term, as the kernel's unit row mean requires (F31).
+2. **The grad cos collapses fast**: 0.949 at a=0.5, 0.435 at a=0.9315, 0.318 at a=0.98 - the useful modulation
+   is confined to a narrow amplitude band, which is why 0.9315 was ever interesting.
+3. **The orthogonaliser destroys almost all of it**, and destroys LESS at the weak amplitude: Muon step cos
+   0.44 (a=0.5) vs 0.15 (a=0.9315) at micro, 0.34 vs 0.11 at the reference rung.
+
+Falsifiable prediction written BEFORE the arm: if the retained fraction of a lever under Muon is its step
+cosine, then Muon + bnd(0.5) should keep 0.44 of the STE lever's worth, i.e. roughly -0.06 nats against plain
+Muon, where the strong bump (cos 0.15) measured +0.036 (a loss). Queued as the `muon x bnd(0.5)` arm; a null
+(+0.00) or a full (-0.14) result falsifies the cosine model. The STE side already refutes it: retention is
+0.93 at a=0.5 (cos 0.949) but still **0.82 at a=0.9315** (cos 0.435), so a single cosine does not price a
+composition of two gradient modulations - the two levers are redundant, not merely rotated.
+
+## 2026-11-28 20:2x -- no product of Fisher mass and corpus frequency reproduces the mixed-precision curve
+
+`python -m bench.hess_bound --mixed --rank all --blend-powers 2,4,8,16 --fit-batches 16 --eval-batches 12`
+(CPU, 9 min, `_tmp/hess_blend.log`). The 8-bit row mask was ranked by `mass * freq**(1/p)` for p = 2, 4, 8, 16 to
+walk from frequency (p=1) to Fisher (p->inf):
+
+| rows@8 | fisher | freq | blend | f^1/2 | f^1/4 | f^1/8 | f^1/16 | recorded |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10% | 0.00128 | 0.00657 | 0.00657 | 0.00657 | 0.00657 | 0.00657 | 0.00657 | 0.00230 |
+| 15% | 0.00069 | 0.00529 | 0.00529 | 0.00529 | 0.00529 | 0.00529 | 0.00529 | 0.00180 |
+| 20% | 0.00038 | 0.00435 | 0.00435 | 0.00435 | 0.00435 | 0.00435 | 0.00435 | 0.00140 |
+| 30% | 0.00011 | 0.00356 | 0.00356 | 0.00356 | 0.00356 | 0.00356 | 0.00356 | 0.00090 |
+
+**Every blend exponent is bit-identical to the frequency ranking** (0.00657 at 10% for all five), because the
+corpus count spans ~5 orders of magnitude across vocabulary and the Fisher mass spans about one: `freq**0.0625`
+still spans 2x, which is enough to dominate the product. So the recorded curve sits between an under-predicting
+and an over-predicting score with no multiplicative interpolation between them.
+
+Second finding, and the reason this is a dead end: the recorded mixed numbers (0.0009-0.0023 nats) are 5-12x
+BELOW the seed-to-seed noise floor of 0.0107 nats (`bench/noise_floor.py`). The 1.7-6x "Fisher under-predicts"
+reading compares two quantities at the noise scale, so it is not evidence about a mechanism. Recorded as a
+refusal, not a law: the mixed-precision embedding curve needs to be re-measured above the floor before any
+ranking is priced against it.
+
+## 2026-11-28 20:3x -- the shipped artifact's inference speed, measured on CPU (P1.8)
+
+`python -m bench.artifact_metrics --speed --batches 32 --stories 0 model_ref_codes.npz`. The timing runs
+on CPU on purpose: the GPU lane was training, and a contended timing is not a number. `speed()` does 2
+warmups then takes the median of 5 forwards over a full window at batch 8 x seq 512.
+
+- **1,683 ms/window = 2,434 tok/s** on CPU with the artifact dequantised to fp32 (fp32 footprint ≈ 115 MiB
+  for 30.2 M params).
+- Quality in the same run: nats 1.4866 +-0.0203, top1 61.299%, quarter losses 1.664 / 1.444 / 1.393 / 1.445.
+- File: 7.45 MiB = 2.109 bit/param, i.e. the shipped artifact is 15.4x smaller than its fp32 dequantisation.
+
+Why it belongs in the lever table: every other speed number in this file is a TRAINING step time. This is the
+only measured number for the artifact's own runtime, and it is the denominator for any claim that a packing
+or bit-width change "saves at inference": 2,434 tok/s is CPU fp32-dequant, so a real ternary kernel could
+only beat it by not dequantising at all.
+
+## 2026-11-28 20:2x -- no product of Fisher mass and corpus frequency reproduces the mixed-precision curve
+
+`python -m bench.hess_bound --mixed --rank all --blend-powers 2,4,8,16 --fit-batches 16 --eval-batches 12`
+(CPU, 9 min; `_tmp/hess_blend.log`). Saving predicted when the top f% of embedding rows keep 8 bits and the
+rest go to 4, ranked by Fisher mass, by corpus frequency, and by `mass * freq**(1/p)` for p = 2, 4, 8, 16:
+
+| rows@8 | fisher | freq | blend | f^1/2..f^1/16 | recorded | ratio fisher / freq |
+|---:|---:|---:|---:|---:|---:|---:|
+| 10% | 0.00128 | 0.00657 | 0.00657 | 0.00657 | 0.00230 | 0.56 / 2.86 |
+| 15% | 0.00069 | 0.00529 | 0.00529 | 0.00529 | 0.00180 | 0.39 / 2.94 |
+| 20% | 0.00038 | 0.00435 | 0.00435 | 0.00435 | 0.00140 | 0.27 / 3.11 |
+| 30% | 0.00011 | 0.00356 | 0.00356 | 0.00356 | 0.00090 | 0.12 / 3.95 |
+
+Two findings, both negative:
+1. **The whole one-parameter family is bit-identical to frequency.** `mass * freq**(1/p)` orders the rows the
+   same way as `freq` alone for every p up to 16, because the corpus count spans ~5 orders of magnitude while
+   the Fisher mass spans ~1, so any positive power of the count dominates the product. There is no
+   multiplicative interpolation between "moves the loss" and "is read".
+2. **The recorded curve sits 5-12x below the seed noise floor.** The recorded mixed savings are
+   0.0009-0.0023 nats; the seed-to-seed sd of a final val is 0.0107 nats (`bench/noise_floor.py`). The
+   earlier reading "the diagonal Fisher bound under-predicts the mixed mask 1.7-6x" was therefore comparing
+   two quantities that are both noise. Nothing can predict that curve because it is not resolved.
+
+Consequence: use the diagonal Fisher bound for UNIFORM bit widths only (it reproduces those to 1.0-1.2x), and
+do not rank embedding rows by a composite score. The SHIP frontier prices bit widths, not row masks.
+
+## 2026-11-28 20:4x -- shape selection on the recorded curves: the power law beats four richer forms
+
+`python -m bench.curve_form --min-pts 2000` (51 curves, log-spaced bins, nonlinear least squares on the
+PREFIX only, judged at the last recorded step, error as a fraction of that curve's own fall):
+
+| form | median 25% fit | p90 | median 50% fit | p90 |
+|---:|---:|---:|---:|---:|
+| power  A + B s^-c | **0.0150** | 0.0811 | **0.0166** | 0.0704 |
+| two    A + B s^-c + D/s | 0.0772 | 0.1086 | 0.0532 | 0.0743 |
+| hille  A + B/(1+(s/tau)^c) | 0.1552 | 0.1733 | 0.0982 | 0.1177 |
+| stretch A + B exp(-(s/tau)^beta) | 0.1740 | 0.1921 | 0.1040 | 0.1231 |
+| log    A + B/ln(s+1) | 0.2166 | 0.4185 | 0.1914 | 0.3431 |
+
+The plain 3-parameter power law wins the extrapolation test at both fit fractions (every richer form is
+3.2-14.5x worse). This is the right direction of the Occam argument: the extra parameters are fitted on the
+same prefix, so a better-parameterised form that extrapolates worse has overfitted the prefix — including
+the two-term form that the boundary lever's GAP needed (MATH 1.22); the LEVEL does not need it. `tests/
+test_curve_form.py` pins the harness: on synthetic power-law data the power form wins and the scoring is
+scale-free.
+
+## 2026-11-28 20:10 -- the shipped 1.5-nat artifact cost 12.05 h, and the 602 ms row was Muon, not QAT
+
+Asked to reconcile "12 h for the reference run" against the step table. `logs/train_resume.log` is the
+shipped run's own tail: it resumed at step 90,000 and finished 4,545 steps in 2,085.9 s at 8,925 tok/s =
+**459 ms/step**, so the whole 94,545-step run is **12.05 h**. The depth table's `11.8 h` row (90,000 steps
+x 470 ms, fp32 eager reference) agrees to 2%; nothing was inconsistent.
+
+Two errors in MY table, both corrected:
+1. The `reference + --qat acts = 602 ms` row is the **Muon** arm (id 46, 421.4 s / 700 steps, warm
+   `--opt muon_batch_noemb`). Muon's NS iterations cost the 1.31x, exactly law 1.30 at r=1.31, not QAT.
+   QAT's real reference cost is 383 -> 459 ms = **1.2x** (`--no-deterministic` baseline to shipped run).
+2. The `micro 16 ms/step` row is not this rung's step. Micro is batch 16 x ctx 256 = 4,096 tok/step, and the
+   hardware floor for that is `65.3 G-MAC / 0.94 T-MAC/s = 69 ms`, so 16 ms cannot be the same
+   configuration. Queue id 51 measured micro with `--qat acts` at **104 ms/step** (30,000 steps in 3,120 s),
+   which is also what the two-term law predicts (76.9 ms MACs + 32.4 ms t0 = 109 ms).
+
+Consequence, priced in code: `tools/sched.py` `STEP_MS["micro"]` 16 -> **104 ms**, `QAT_FACTOR["micro"]`
+5.6 -> **1.0** (the micro wall above already includes QAT), reference 1.2 kept (459/383 measured). The old
+numbers **over-quoted** every micro arm by up to 5.6x, which is the safe direction but the wrong queue ETA.
+`tests/test_sched.py::test_qat_quote_matches_the_measured_step_wall` now pins both quotes to the measured
+walls (micro 80-130 min for 60k steps; reference under 1.4x of the shipped run's 459 ms/step).
+
+## 2026-11-28 20:26 -- Kaggle probe, measured: our int8 GEMM is 1.4% of the T4's tensor peak
+
+Pushed `kaggle/tc_probe` (`python -m tools.kaggle_drive probe`, version 2, COMPLETE in one session, no
+training). Device: **Tesla T4, sm_75, 40 SMs, 1590 MHz**, two of them in the session (`nvidia-smi -L`).
+
+| kernel | T4 int8 (dp4a) |
+|---|---:|
+| qkv 16384x1536x512 | 20.113 ms, 0.64 T-MAC/s |
+| proj 16384x512x512 | 6.837 ms, 0.63 T-MAC/s |
+| w1 16384x2048x512 | 14.221 ms, 1.21 T-MAC/s |
+| w2 16384x512x2048 | 13.963 ms, 1.23 T-MAC/s |
+| **total per step** | **55.134 ms, 0.93 T-MAC/s = 1.4% of the 65 T-MAC/s T4 int8 tensor peak** |
+
+Correctness gate inside the probe: `verify 64x64x64: 0 of 4096 elements differ -> PASS`.
+
+What this settles:
+1. **The T4 runs our hand-written kernels 2.15x faster than the 1650 SUPER** (same GEMM work: 55.1 ms vs
+   118.5 ms from the local profile), which matches the fp32 SIMT ratio (8.14 vs 3.92 TFLOP/s = 2.08x). The
+   hero run (fp32 `--qat acts`, 459 ms/step here, 12.05 h) therefore lands at **~5.8-6.1 h** on a T4 at the
+   SAME efficiency this card achieves (45% of fp32 peak: MACs term 434 ms / 2.08 + 32 ms t0 = 233 ms/step;
+   assuming 87% of peak instead would print 3.6 h, which no measured wall here supports -- the local card
+   reaches 0.849 of a 1.878 TFLOP/s cuBLAS peak). The **int path** is measured end to end rather than
+   projected: 55.1 ms GEMM + non-GEMM 85.8 ms scaled 2.08 = 96 ms/step -> **2.5 h** -- but `--int` bypasses
+   QAT, so it cannot carry the hero recipe's levers.
+2. **The tensor cores are 70x away and untouched.** Our dp4a peak-reach is 1.4% of 65 T-MAC/s; a GEMM at
+   tensor-core rate (5.7 ms/step) would put the step at ~42 ms and the hero run at **1.10 h**. That is the
+   single largest speed item left in the project and it is now priced from a measurement, not a spec sheet
+   (PLAN P3.7).
+3. The probe's own advice string was stale (`python -m kaggle.drive status-probe`, a module that does not
+   exist); fixed to `python -m tools.kaggle_drive status-probe` -- the same silent-failure class as the
+   `sched launch` module collision.
+
+## 2026-11-28 20:28 -- the throughput table, and why tok/s must never cross a rung
+
+One table, one source of truth in code (`bench/walls.py`, torch-free; `tools/sched.py` prices from it and
+`tests/test_walls.py` pins it). This exists because a `15-20K tok/s` figure was quoted next to hero-run
+reasoning: that number came from the micro rung (4,096 tokens through a 5.3M model), not from the reference
+rung (4,096 tokens through a 29.6M model). Both move 4,096 tokens per step, so tok/s reads 4.4x higher on the
+smaller model while doing less work per second.
+
+| rung | params | tok/step | ms/step | tok/s | T-MAC/s | wall from |
+|---|---:|---:|---:|---:|---:|---|
+| tiny | 1,459,456 | 512 | 31.0 | 16,516 | 0.072 | 2026-11-19 rung table (launch-bound) |
+| micro | 5,313,024 | 4,096 | 104.0 | 39,385 | 0.628 | queue id 51, `--qat acts`, 30,000 steps in 3,120 s |
+| small | 13,969,152 | 6,144 | 334.0 | 18,395 | 0.771 | `bench.method_screen` AdamW arm |
+| **reference** | **29,639,680** | **4,096** | **459.0** | **8,924** | **0.793** | **`logs/train_resume.log`: 4,545 steps in 2,085.9 s (the hero run)** |
+
+Rule recorded with the table: tok/s is not comparable across rungs (4.4x spread at equal tokens/step); quote
+T-MAC/s or nats/hour, and tok/s only with its rung attached. `python -m bench.walls` prints this table and
+gates the ordering (`micro < small < reference` in T-MAC/s, never above the card's 0.94 fp32 SIMT peak).
+
+The hero run's own arithmetic, re-derived from its log: 94,545 updates x 4,096 tokens = 387.3M tokens, at
+8,925 tok/s = **12.0 h** including eval and checkpoints. Its speedups must therefore be quoted in nats per
+hour of THAT run, which is the number the Muon and controller prices in `bench/lever_time.py` are for.
+
+## 2026-11-28 20:34 -- two gradient levers compose through one damage term: kappa = 3.17 under Muon, 0.96 under AdamW
+
+`python -m bench.compose_law` (new, CPU, no GPU). The candidate form is
+
+    gain(A+B) = g_A + g_B + kappa * (1 - cos) * |g_A|
+
+with `cos` MEASURED rather than fitted: the cosine between Muon's orthogonalised steps with and without the
+bump (`bench.muon_shape`, 0.1056 at a=0.9315 on the reference rung) and the only cosine available under
+AdamW, the plain-versus-bumped STE gradient cosine (0.4353). `kappa` is then the single free constant.
+
+| pair | optimizer | cos | sum of parts | measured | interaction | law | resid |
+|---|---|---:|---:|---:|---:|---:|---:|
+| muon x bnd0.9315 | Muon | 0.1056 | -0.0489 | +0.1887 | +0.2376 | 0.2377 | -5e-05 |
+| muon x gctrl16 | Muon | 0.1056 | -0.0659 | +0.1718 | +0.2377 | 0.2377 | +5e-05 |
+| rule x bnd0.9315 | AdamW | 0.4353 | -0.2495 | -0.2010 | +0.0485 | 0.0530 | -4.5e-03 |
+| rule x gctrl13 | AdamW | 0.4353 | -0.2692 | -0.2117 | +0.0575 | 0.0530 | +4.5e-03 |
+
+**kappa = 3.167 under Muon, 0.956 under AdamW, ratio 3.3x.** Worst residual 4.5e-3 nats, below the 0.0107-nat
+seed floor. What this buys:
+1. The anti-stack is not a new phenomenon needing its own rule -- it is the SAME damage term the AdamW pairs
+   already carry, 3.3x larger because the orthogonaliser amplifies the part of the two levers that disagrees.
+   That is the quantitative form of the modular-duality reading in docs/LITERATURE.md (pass 2, Bernstein &
+   Newhouse): Muon's map lifts the step norm 2.29x at a=0.9315, and kappa 3.17 sits within 40% of that norm
+   ratio, so the interaction plausibly rides on the step's own gain rather than on the model.
+2. It PREDICTS the queued `muon x bnd0.5` falsifier (id 62): cos 0.4415, |g_A| +0.0839, kappa 3.17 ->
+   interaction +0.0573, so the composition should land at +0.0839 - 0.1328 + 0.0573 = **+0.008 nats** against
+   plain AdamW, i.e. still a loss but only a fifth of the strong-bump pair's. A null (+0.00) or a full lever
+   (-0.05) kills the form.
+3. Honest limit recorded: each family has one measured cosine and one `g_A`, so the law is a ONE-parameter
+   match to two numbers per optimizer, not a curve. It is consistent, not yet validated -- the falsifier in 2
+   plus a third pair at a different amplitude are what would validate it.
+
+## 2026-11-28 21:1x -- generation speed settled: the "900 tok/s compiled" path does not exist on this box, a hand-captured CUDA graph does
+
+Protocol: `python -m bench.decode_speed --steps 40 --device cuda --batch B [--skip-compiled] [--check-graph]`
+(`bench/decode_speed.py`), shipped artifact `model_ref_codes.npz`, reference rung **29,639,680 params**, both
+epochs free of the queue (ids 67-73). Prompt "Once upon a time there was a little girl who", 40 (batch 8: 64)
+greedy tokens, best of 3 reps, `identical` = the generated tokens equal the plain-recompute arm's,
+`repeatable` = a second call of the same arm gives the same tokens.
+
+| batch | arm | ms/step | tok/s | identical | repeatable |
+|---|---|---|---|---|---|
+| 1 | eager plain (recompute) | 8.45-8.84 | 113-118 | True | True |
+| 1 | eager KV cache | 14.10-15.31 | 65-71 | True | True |
+| 1 | `torch.compile(mode="reduce-overhead")` cache | 16.43 | 61 | True | True |
+| 1 | `torch.compile(backend="cudagraphs")` cache | 16.43 | 61 | True | True |
+| 1 | **hand-captured CUDA graph cache** | **5.40-5.54** | **181-185** | **True** | **True** |
+| 8 | eager plain | 9.04-11.63 | 688-885 | True | True |
+| 8 | eager KV cache | 14.15-14.40 | 555-565 | True | True |
+| 8 | compiled cache | 17.30 | 462 | True | True |
+| 8 | **hand-captured graph cache** | **6.07-7.40** | **1,082-1,318** | **True** | **True** |
+| 32 | eager plain | 26.53 | 1,206 | True | True |
+| 32 | eager KV cache | 18.03 | 1,775 | True | True |
+| 32 | **hand-captured graph cache** | **14.57** | **2,197** | True | True |
+
+CPU (6 threads, fresh process per arm): batch 1 plain 20.0-21.5 ms (46.5-49.9 tok/s), cache 16.9-18.0 ms
+(55.5-59.0); batch 8 plain 103.6 ms (77.2), cache 33.3 ms (240.3). CPU graph arms do not exist.
+
+**Why the previous agent's number cannot be reproduced here.** The 1.02 ms/step in `trainer/model.py`'s
+docstring is an inductor+CUDA-graph replay. Inductor is dead on this machine: every `torch.compile` reaches
+C++ codegen and dies `fatal error C1083: cannot open include file: omp.h: No such file or directory` (MSVC
+14.44 without OpenMP headers), and `torch._inductor.config.cpp.openmp = False` does not remove the `/openmp`
+flag. `backend="cudagraphs"` does run, but warns *"Unable to hit fast path of CUDAGraphs because outputs from
+a previous step still require backward ... call `torch.compiler.cudagraph_mark_step_begin()`"* and lands at
+16.4-17.3 ms -- slower than eager recompute. That is the whole "unstable" report: the graph never actually
+replays, so the compiled arm silently measures eager speed with extra dispatch.
+
+**The stable replacement is a hand-captured graph** (`bench/decode_speed.py::graph_cache`), no compile step:
+the position stays a device tensor (`trainer/model.py::TinyLM.forward_cached_graph`, because
+`forward_cached_static` does `int(torch.as_tensor(offset).reshape(()))`, a device-to-host sync that makes the
+step uncapturable), the token and position are host-written into captured buffers, and one graph serves every
+position of the 512-token context. Parity is bit-exact, not approximate: `--check-graph` reports
+**max |logit diff| 0.00e+00** against `forward_cached_static` over 40 steps at batch 1 and 64 steps at batch 8.
+
+Two things the table settles that were not obvious:
+1. **A KV cache loses to plain recompute below batch 8 on this card.** At batch 1 the cache costs 14.1-15.3 ms
+   against 8.5 ms for recomputing the whole ~50-token window: `index_copy_` plus mask building add launches, and
+   on WDDM launch overhead dominates. The cache pays from batch 32 on (1,775 vs 1,206 tok/s).
+2. **Generation here is launch-bound, not FLOP-bound.** One token is `2*29.6M` = 0.0592 G-MAC, which is
+   0.075 ms at the measured 0.79 T-MAC/s (law 1.31b). The graph step measures 5.40 ms, i.e. **98.6% overhead**:
+   ~80 kernels per step at ~67 us each. Only a fused decode kernel or a bigger batch moves this; nothing in the
+   Python path does. (The 2,434 tok/s recorded for the artifact in P1.8 is PREFILL, batch 8 x 512 window, a
+   different measurement -- it must never be quoted as generation speed.)
+
+Bug found and fixed while building this: the first graph arm captured after the prefill, and the warmup +
+capture wrote into the kv buffers at position 0, silently clobbering the prompt (`identical False` while every
+timing still looked plausible). Capture now precedes the prefill; `identical` is True in every row above.
+
+## 2026-11-28 21:4x -- the one-launch predictor: the hero endpoint is known before the run, and every lever is worth more tokens than the epoch
+
+Protocol: `python -m bench.train_once` (table + equivalences, writes `logs/train_once.json`), backtest with
+`python -m bench.train_once --check`, tests `tests/test_train_once.py` (5, pass). Inputs are the recorded
+token law at this rung (`bench/tokens_law.py`, series A, 7 mid-run validations) and the measured arm gains in
+`docs/MEASURED.md`. Nothing was run on the GPU for this section.
+
+The hero constraint turns the step count into a constant, not a knob: 29,639,680 parameters, ONE launch, and
+every shard token seen once, so 387,251,010 / 4,096 = **94,543 steps**. The only free choices are the recipe
+and the token budget, and this section prices both.
+
+**The level is predictable to the seed floor.** Token law at this rung: `nats = 0.6134 + 2.4417 * D^-0.1514`
+(D in millions), worst LOO error 0.1202 nats. The annealed endpoint at 368M sits 0.1202 below that law, so the
+LR tail is one constant (`anneal_gain = -0.1202`), not a second curve. Applying it at 387.251M:
+
+| quantity | value |
+|---|---:|
+| mid-run law at 387.251M | 1.6039 |
+| + anneal gain (-0.1202) | **1.4837** |
+| hero run measured (step 94,000, held-out) | **1.4888** |
+| out-of-sample error | **-0.0051 nats** (0.48 seed sd) |
+
+That is a genuine transfer across token counts (368M -> 387M) and across protocols (mid-run eval -> annealed
+held-out), and it is the first time this project can state a hero endpoint before the launch to better than
+half the seed floor.
+
+**Levers are worth more tokens than the whole epoch.** One doubling of fresh tokens at 387M is worth 0.1039
+nats, so `bench/train_once.token_equivalent` gives:
+
+| lever (measured at) | gain | tokens the plain recipe needs for the same gain | in epochs |
+|---|---:|---:|---:|
+| GCtrl(16) (700 steps) | -0.1498 | 1,144M | 2.95 |
+| boundary a=0.9315 (700) | -0.1328 | 1,002M | 2.59 |
+| gradient rule (700) | -0.1000 | 782M | 2.02 |
+| Muon (1,332 steps) | -0.3796 | 9,424M | 24.3 (12.6x by the local doubling value) |
+
+Read: the epoch is not where the remaining nats are. At this token count a lever worth 0.10-0.38 nats is
+worth several epochs, and Muon's edge outruns the saturation of the token law itself (>= 3.6 doublings for
+0.3796 nats at the local slope).
+
+**What this does NOT settle, and the one measurement that does.** Muon is **+0.0839 worse** than AdamW at 700
+steps (id43 control, `muon_grad` 5.6281 vs adam 5.5442) and **-0.3796 better** at 1,332 (id25, 2 seeds). Two
+points with a sign flip: no extrapolation to 94,543 steps is made here, and `bench/train_once` prints that
+refusal instead of a number. The cheapest horizon anchor above 1,332 steps is the queued micro 60k pair
+(AdamW id 51 done at 3.1494, Muon id 52). Also unmeasured: repeated shards (a second epoch is a different
+curve, never price it with this law), and the level's own 0.1202-nat extrapolation error, which is why every
+endpoint above carries that band.
+
+## 2026-11-28 22:0x -- two stack changes landed from the novel rows: the open-loop controller (S7) and the step mask (P2.12)
+
+Protocol: `python -m pytest tests/test_gctrl_open.py tests/test_step_mask.py -q` (7 + 3 pass), CPU smokes
+`python -m trainer.train --rung micro --steps 30 --qat acts --shards data/shards_wt2 --device cpu` with each
+new flag, GPU arms queued as ids 74/75. `python -m tools.check` = 8 gates PASS, ruff clean. No GPU number is
+claimed here yet: this section records the code, the closed-form check, and what each arm must beat.
+
+**S7 open loop (`trainer/gctrl.py::GOpenLoop`, flag `--g-open G`).** The closed loop pays a live bump-mass
+read of every tensor on each update (7-9% of step time, r = 1.079, worth 0.043 nats at equal wall clock).
+`p` is already predicted by two measured facts -- `p_inf * G^0.87 = 0.0483` and `p(t) = p_inf + A e^{-rate t}`
+(rate 0.0207-0.0402/step) -- so `a(t)` can be written down from ONE measurement at step 0. The endpoint of that
+schedule is a prediction, and the four recorded GCtrl arms are the check:
+
+| G | measured final `a` (closed loop) | `GOpenLoop` limit | error |
+|---:|---:|---:|---:|
+| 2 | 0.3468 | 0.3455 | -0.0013 |
+| 4 | 0.6129 | 0.6142 | +0.0013 |
+| 8 | 0.7874 | 0.7889 | +0.0015 |
+| 16 | 0.8898 | 0.8896 | -0.0002 |
+
+So the closed form reproduces the controller's own fixed point from the two measured exponents, which is the
+strongest evidence yet that `p_inf * G^0.87` is a real law and not a four-point coincidence: it predicts a
+quantity (`a_inf`) that was measured independently. Id 74 (warm 90k, `--g-open 16`, 700 reference steps) must
+land within 0.01 nats of the recorded GCtrl(16) 4.7131 and show a lower `sec/step`.
+
+**P2.12 step mask (`trainer/loop.py::StepMask`, flag `--step-mask A S`).** Law 1.39 says a gradient mask under
+Muon is rotated away (kappa 3.17 vs 0.96), and the measured arm is +0.1048 worse than plain Muon. The same
+per-weight bump applied to the STEP the optimiser chose leaves the direction intact. Implemented as a
+delegating wrapper: it clones the wrapped weights, calls the inner optimiser, then re-applies the delta as
+`w = before - k(x) * (before - w)` with the same `k(x) = 1 + a exp(-((|w|/gamma - t)/s)^2)`. Tests pin the two
+things that could make it a silent duplicate arm: the applied delta equals `k` times the inner delta to 1e-7,
+and a model with no QAT wrapper raises. Guards in `trainer/train.py`: `--step-mask` needs `--qat` and REFUSES
+`--boundary` (that would apply the lever twice, once to the gradient and once to the step). Id 75 must beat
+the plain-Muon control 5.6281 and should approach adam+gctrl16 5.3944; anything above 5.5442 means the
+rotate-away reading is wrong.
+
+**Method note (the discovery loop now runs in 118 s).** `python -m bench.discover --mode fast` completes on
+the project's own tables: 21 findings, `_tmp/discover_report.md`. The one that matters is a NULL: on the `arms`
+table (44 rows, `ln_step_ratio` / `total_fall` / flags) every routed tool is at R2 <= 0.08 and gplearn goes
+negative, so an arm's nats are not a function of its step-time ratio plus its fall -- the lever identities
+(laws 1.29/1.35/1.39) have to come from mechanism, not from regressing this table. Recorded so nobody spends
+another session fitting it.
+
+## 2026-11-28 22:4x -- the two quantiser variants from the reference sheets are below the seed floor
+
+The reference sheets propose two scale changes that cost nothing at inference: a per-row MEAN OFFSET before
+ternarising (asymmetric shifted ternary) and a per-INPUT scale for the residual-writing projections
+(role-aligned scaling). Both are decided by the forward quantiser's relative MSE on the reported checkpoint,
+which is the quantity `bench/quant_damage.py` already converts to nats at 0.6 nats per unit relMSE.
+
+`python -m bench.quant_axes` (`ck.pt-090000.pt`, 40 block matrices, fp64, exprtiser rule = mean|w| per slice):
+
+| variant | mean relMSE | nats at 0.6/relMSE | vs current |
+|---|---:|---:|---:|
+| per-row scale (shipped) | 0.33941 | +0.2036 | -- |
+| per-row scale + per-row mean offset | 0.33794 | +0.2028 | -0.0015 |
+| per-input scale (all blocks) | 0.33770 | +0.2026 | -0.0017 |
+| per-input scale + offset | 0.33220 | +0.1993 | -0.0043 |
+
+VERDICT NO-OP: the best arm is 0.0043 nats from the shipped rule, 2.5x below the 0.0107-nat seed floor, and
+the nats conversion is already an over-extrapolation at relMSE 0.34 (the 0.6 slope was measured up to 0.11).
+The sign is consistent (`w1`, `proj` gain most, `qkv` loses slightly under per-input scaling), so the effect is
+real but not measurable with one seed -- if the artifact is ever requantised for bytes, the per-input scale on
+`w_o`/`w_2` is the one to revisit. Written up with every other reference-sheet row in docs/REFERENCE_SHEET.md.
+
+## 2026-11-28 22:5x -- masking the STEP restores the boundary lever under Muon: -0.3211 nats
+
+**CORRECTION 2026-11-29 05:4x: this row compares the mask arm against the AdamW base 5.5442, not
+against plain Muon. Plain `muon_batch_noemb` at the same rung, budget and shards measures 5.2240
+(id 128), so the mask itself is worth -0.0009: the -0.3211 is Muon's own edge over AdamW and was
+being credited to the mask. Every mask arm at init-700 lands in 5.2170..5.2300 (ids 75/79/86/87/
+95-98/125/126/127), inside the noise floor of the plain-Muon control.**
+
+Protocol: reference rung (29,639,680 params), wt2, 700 steps, 1 seed (floor 0.0107 nats), `--qat acts`,
+`--fresh-opt` where an optimizer is named, held-out eval every 100 steps over 4 batches.
+
+| arm | val | nats vs AdamW base 5.5442 | ms/step |
+|---|---:|---:|---:|
+| AdamW base (recorded) | 5.5442 | -- | 459 |
+| AdamW + boundary gradient 0.9315 (recorded) | 5.4114 | -0.1328 | 482 |
+| AdamW + GCtrl(16) (recorded) | 5.3944 | -0.1498 | 494 |
+| plain Muon `muon_grad` (id 43) | 5.6281 | +0.0839 | 619 |
+| **Muon + STEP mask 0.9315/0.05 (id 75)** | **5.2231** | **-0.3211** | **645** |
+| Muon + boundary GRADIENT 0.9315 (id 43) | 5.7329 | +0.1887 | 619 |
+
+The step mask (`trainer/loop.py::StepMask`, flag `--step-mask A S`) multiplies the OPTIMIZER'S UPDATE by
+`k = 1 + a exp(-((|w|/gamma - t)/s)^2)` after the inner step instead of multiplying the gradient before it. Law
+1.39 said a per-weight magnitude modulation riding on the gradient is rotated away by Muon's spectral map
+(kappa 3.17 vs 0.96 under AdamW) and that is exactly what the four rows above show: on the gradient the mask
+costs Muon +0.1887, on the step it buys **-0.4050** relative to plain Muon and beats every AdamW arm recorded at
+this state. At equal wall clock against the AdamW base the exchange law gives
+`-0.3211 + 0.572 ln(645/459) = -0.1262` nats, still a win, but the whole edge is not free.
+
+Attribution is not yet closed: id 77 runs AdamW + the same step mask, which separates "the mask is a lever on
+its own" from "the mask only works because Muon's direction survives it". Until it lands, the honest reading is
+that the composition is what wins, not either half.
+
+## 2026-11-28 22:5x -- the open-loop controller matches the closed loop and spends 1.5% less time
+
+`--g-open 16` (id 74), warm start `ck.pt-090000.pt`, reference rung, 700 steps: val **4.7090** vs the recorded
+closed-loop `--g-ctrl 16` **4.7131** (id 32) -> **-0.0041 nats**, inside the 0.01-nat gate that was set before
+the run, with 474.9 vs 481.9 ms/step (1.5% faster; the closed loop pays a live weight pass every step, the open
+loop evaluates `p_inf + (p0 - p_inf) exp(-rate t)` and the closed-form amplitude instead). Equal wall clock:
+`-0.0041 + 0.572 ln(474.9/481.9) = -0.0125` nats.
+Caveat recorded with the number: the closed loop measures the mass it actually has, the open loop trusts the four
+traces `p_inf`, `A`, `rate` were fitted on, so it is the right choice only while the recipe (boundary amplitude,
+optimizer, corpus) stays inside that family.
+
+## 2026-11-28 22:5x -- muP's 1/sqrt(d) init at 700 steps: worse, and the reason is the starting loss
+
+`--init-std 0.0442` (= `1/sqrt(512)`, the muP value for the reference width) id 76: val **5.6004** vs the fixed
+0.02 baseline 5.5442 -> **+0.0562 nats worse** at 700 steps. Step-0 loss is 9.2275 against 9.0447 at std 0.02,
+so the larger init enters training hotter and 700 steps is not enough to convert the better-conditioned
+initialisation into a lower loss. That is a horizon statement, not a refutation of muP: the transfer claim is
+about the LIMIT, and the pair to run is 8-12k steps, where the fixed init (0.32x of the muP value) is the arm
+that should lose. Recorded as a null at this horizon; `--init-std` stays in the code for that longer test.
+
+## 2026-11-28 23:0x -- the gradient noise scale, measured: 3.4 at micro init, 21.7 at reference step 90k
+
+`python -m bench.gns` was rewritten before use. Its first estimator took ONE independent pair of draws
+(batch 8 vs 32) and solved the two-point system; on 60 micro steps `tr(Sigma)` came out NEGATIVE on 3 of them
+and `B_noise` swung between 2 and 60, because `|G|^2` here (0.09-2) is the same order as the draw-to-draw
+spread of `|G_B|^2`. The tool now takes every batch size in `--sizes` with `--reps` independent draws and fits
+`E|G_B|^2 = |G|^2 + tr(Sigma)/B` as a line in `1/B` (intercept `|G|^2`, slope `tr(Sigma)`), which is the
+estimator the paper specifies. No optimiser step and no LR schedule is involved: the number is a property of
+the parameter STATE.
+
+| state | mean |G_B|^2 at B = 2/4/8/16/32 | tr(Sigma) | |G|^2 | B_noise |
+|---|---:|---:|---:|---:|
+| micro, fresh init (reps 4) | 7.545 / 6.644 / 4.155 / 3.194 / 3.191 | 10.05 | 3.00 | **3.35** |
+| reference, `ck.pt-090000.pt` (reps 2, B = 4/8/16/32) | 91.26 / 42.64 / 33.68 / 26.46 | 296.97 | 13.71 | **21.66** |
+
+Two consequences, and one of them closes a recorded anomaly:
+
+1. **The +0.188-nat penalty for batch 32 at equal tokens on micro now has a mechanism.** micro's knee is at
+   batch 3.35 and training there ran at batch 16 (the rung config), so a batch-32 arm at equal tokens is 4-6x
+   past the knee: it spends half the tokens per gradient and buys back less than half a step's progress.
+2. **At the reference rung late in training the knee is at 21.7**, three times the batch the hero run used
+   (8). The gap is real but not spendable on this card: batch 8 x 512 already peaks 2.2 GB of 4 GB, so batch
+   16 would OOM here. It IS spendable on a T4 (16 GB) and it is the reason a Kaggle run should test batch 16
+   with the lr moved by the same ratio rather than replaying batch 8.
+
+`|G|^2` falls faster than `tr(Sigma)` between init and step 90k, so the knee moves UP with training, which is
+the direction the large-batch literature reports.
+
+## 2026-11-28 23:1x -- the ternary STE gradient is 45% noisier than fp32 at the same state, and still 3x under the batch in use
+
+Same protocol as the section above (line fit over B = 2/4/8/16/32, `--reps 4`), micro rung, fresh init, three
+seeds each, the quantiser applied with `apply_qat(model, acts="tensor")` (the STE gradient):
+
+| model | tr(Sigma) | |G|^2 | B_noise | seeds |
+|---|---:|---:|---:|---|
+| fp32 | 10.30 +- 0.22 | 3.15 | **3.27 +- 0.08** | 10.05/10.48/10.37 -> 3.35/3.28/3.19 |
+| ternary STE (`--qat acts`) | 14.90 +- 1.13 | 2.99 | **4.99 +- 0.44** | 13.82/16.07/14.82 -> 4.48/5.20/5.29 |
+
+So the ternary quantiser multiplies the gradient NOISE by **1.45x** while leaving the gradient SIGNAL
+(`|G|^2` 3.15 vs 2.99) untouched -- the exact signature of a surrogate whose expectation is unbiased and whose
+variance is not. The knee moves from batch 3.3 to 5.0.
+
+Answer to P0.3's question ("is the STE's noise why the small rung wants more steps?"): **no**. Both knees are
+below the batch actually used at this rung (16), so either model is already in the step-limited regime; the
+extra steps the small rung wants are a CURVE effect (law 1.40), not a noise effect. The number is still
+useful on the other side: it says a ternary run buys at most `(1 + 5/16)` worth of progress from widening the
+batch at fixed tokens, i.e. nothing here, and it sets the batch a T4 should try first.
+
+## 2026-11-28 23:2x -- speculative decoding with a prompt-lookup draft: 1.8x on CPU, token-identical
+
+The model is launch bound (MATH 1.31c), so the only lever left in inference is tokens per forward. A draft
+model was refused earlier on cost grounds; a draft that costs NOTHING is available for free: search the
+sequence for the last `n` tokens, propose the `k` tokens that followed the same n-gram last time, and verify
+all `k` with one batched forward. New capability in `trainer/model.py`: `Block.cached_chunk(x, kb, vb, offset)`
+and `TinyLM.forward_cached_chunk(idx, cache, offset)` accept T > 1 new positions into the same fixed K/V
+buffers, with a (T, ctx) mask -- the one thing the existing cached paths refused to do.
+
+`python -m bench.spec_decode --steps 128 --ngram 2 --draft 8`, shipped artifact, CPU, 6 threads:
+
+| arm | time | tokens | tok/s | accepted |
+|---|---:|---:|---:|---|
+| plain cached decode | 1.89 s | 128 | 67.6 | -- |
+| speculative, n-gram 2 / draft 8 | 1.05 s | 128 | **121.4** | 63/63 (100%) |
+| speculative, n-gram 3 / draft 6 (24-48 step runs) | -- | -- | 105-112 | 100% |
+| speculative, n-gram 4 / draft 4 | -- | -- | 108.3 | 100% |
+
+**The generated token stream is bit-identical to plain decoding in every run** (the tool compares them and
+prints `identical to plain: True`), which is the correctness property that makes acceptance measurable at all:
+a mis-measured accept test shows up as a diverged stream, and did, during development.
+
+Why only 1.8x on CPU even at 100% acceptance: on CPU the chunk forward is compute bound, so verifying 8 draft
+tokens costs close to 8 single-token forwards (`c ~ 1` in the standard
+`speedup = (1-a^(k+1)) / ((1-a)(1+kc))`). On the launch-bound GPU path `c ~ 1/k`, so the same acceptance rate
+is worth several times more; queued as GPU id 81 and to be judged there. Acceptance is a property of the TEXT,
+not of the model: our generated stream repeats its own n-grams heavily, so 100% here is the good case, not the
+average case, and the tool prints the rate rather than assuming it.
+
+## 2026-11-28 23:4x -- Muon's warm-start edge is TRANSIENT: it leads by 0.11 nats at step 1250 and is behind at step 3000
+
+Two 3000-step arms from the warm `ck.pt-090000.pt` state, same schedule shape (cosine over 3000 steps,
+warmup 100), reference rung, 1 seed each:
+
+| arm | step 1250 | step 2000 | step 2750 | final | sec/step |
+|---|---:|---:|---:|---:|---:|
+| AdamW (`logs/sched/train-id53-20261128-224958.log`) | 4.5441 | 4.3628 | 4.3094 | **4.3094** | 0.462 |
+| Muon `muon_batch_noemb` (`logs/sched/train-id58-20261128-220027.log`) | 4.4347 | 4.3413 | 4.3317 | 4.3317 | 0.607 |
+
+Muon is **-0.109 ahead at step 1250**, level at 2000, and **+0.0223 behind at the end**. At equal wall clock
+(law 1.29, b = 0.572, r = 0.607/0.462 = 1.314) that is `+0.0223 + 0.572*ln(1.314) = +0.178` nats worse.
+So the -0.1107 warm-start Muon gain measured at 700 steps (`logs/sched/train-id46-20261128-182133.log`) is
+an EARLY-TRAINING property: Muon buys convergence SPEED, and by 3000 steps AdamW's cosine tail has caught up
+and passed it. Consequence for the ship decision: the hero horizon is 94.5k steps, so the Muon question is
+only settled by the long anchor (micro 60k, ids 51 done 3.1494 / 52 pending), never by a 700-step slice.
+
+Same batch of judged arms (reference rung, 700 steps, warm state where noted, base 5.5442 init / 4.8372 warm):
+
+| arm | val | vs base | note |
+|---|---:|---:|---|
+| per-matrix `--opt muon`, 1332 steps, `base` 5.1998 (`method_screen-id57`) | 5.2723 | **+0.0725 vs base** | per-matrix Muon loses at the reference rung too; `muon_batch_noemb` is the shipping form |
+| warm Muon + `--qat` trained embedding at 4 bits (id 60) | 4.8208 | +0.0943 vs warm Muon 4.7265 | saves 2.14 MiB of file; **0.044 nats/MiB, 4x the post-hoc price** (row 0.30, 0.01 nats/MiB) |
+| warm Muon `_ns4` (4 refit NS iterations, id 61) | 4.7169 | **-0.0096 vs warm Muon, at 576 vs 607 ms/step** | cheaper AND better: equal-wall-clock worth -0.0396 by law 1.29 |
+| micro Muon + boundary a=0.5, 3 seeds (id 62) | 5.3437 vs `muon_grad` 5.3417 | +0.0020 | law 1.39 predicted +0.008 damage at cos 0.4415: **the null is predicted, error 0.006 nats** |
+
+The `_ns4` row is the first arm where a Newton-Schulz change wins on BOTH axes (fewer iterations = less wall
+clock, refit coefficient band = closer to orthogonal), which is the frontier `bench/ns_poly.py` described: the
+refit-4 band is tighter inside the fitted singular-value grid, and the grid is where the energy is.
+
+## 2026-11-28 23:5x -- where the boundary lever pays: a 2x2 of optimizer x side, and the null cell is exact
+
+The boundary amplification can be applied to the GRADIENT (weight the surrogate near the ternary threshold)
+or to the STEP (scale the update for weights sitting near the threshold, `trainer/loop.py::StepMask`).
+Reference rung, 700 steps from the SAME init state, 1 seed each (sd 0.0107), base AdamW 5.5442:
+
+| optimizer | on the gradient | on the step |
+|---|---|---|
+| AdamW | 5.4114 = **-0.1328** (`--boundary 0.9315 0.05`, id 30) | 5.5456 = **+0.0014** (id 77) |
+| Muon `muon_batch_noemb` | 5.7329 = **+0.1048** (id 43) | 5.2231 = **-0.3211** (id 75) |
+
+Both null/wrong cells are consistent and both good cells are large, so this is a 2x2 with a clean diagonal:
+each optimizer eats the lever on the side where it applies its OWN normalisation.
+AdamW normalises PER ELEMENT on the gradient, so a per-element magnitude weight on the gradient survives, and
+the same weight applied to an already-normalised update is a no-op (+0.0014, i.e. the step mask is simply
+invisible to AdamW). Muon normalises PER SPECTRUM (the Newton-Schulz polynomial map), so the per-element
+information on the gradient is projected away (law 1.39, kappa 3.17), while an amplification applied AFTER
+the map lands intact -- and pays 2.4x what the AdamW gradient arm pays.
+
+This also explains why the step mask is the strongest init-state arm ever recorded here (-0.3211) while its
+gradient twin is the worst (Muon + gradient boundary +0.1048): the two arms are the same kernel at the same
+amplitude, differing only in which side of the optimiser's own normalisation they act on.
+
+## 2026-11-28 23:5x -- the boundary lever's reach is lr/gamma, so a pinned amplitude decays with the schedule
+
+PROTOCOL: `python -m bench.stepmask_sim` (CPU, ~4 s, no training). The step mask multiplies the optimiser
+update by `k(r) = 1 + a exp(-((r-0.5)/s)^2)` with `r = |w|/gamma`; a weight flips its ternary code only if its
+distance to the boundary at r = 0.5 is under `eps_r * k`, where `eps_r = lr/gamma`. Both sides are pure
+arithmetic on `ck.pt-090000.pt` (32 block matrices, mean row gamma 0.04296, bump mass |r-0.5|<0.05 = 0.1006) and
+the trainer's own cosine (`trainer/loop.py::lr_at`), so no arm was spent to get them.
+
+| step | lr | eps_r = lr/gamma | churn band eps_r(1+a) | churn share a=0 | churn share a=0.9315 |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 1.50e-05 | 0.0003 | 0.0007 | 0.0008 | 0.0015 |
+| 100 | 1.50e-03 | 0.0349 | 0.0674 | 0.0726 | 0.1309 |
+| 500 | 1.44e-03 | 0.0335 | 0.0646 | 0.0698 | 0.1262 |
+| 1000 | 1.20e-03 | 0.0280 | 0.0541 | 0.0592 | 0.1080 |
+| 2000 | 5.09e-04 | 0.0118 | 0.0229 | 0.0259 | 0.0489 |
+| 3000 | 1.50e-04 | 0.0035 | 0.0067 | 0.0078 | 0.0149 |
+
+Leak share (the part of the amplification landing OUTSIDE |r-0.5| < s): 0.866 at s = 0.05 (0.853 / 0.879 /
+0.889 / 0.957 at s = 0.02 / 0.10 / 0.20 / 0.50). Churn amplification (a = 0.9315 over a = 0): 1.80x at step
+100, 1.92x at step 3000.
+
+CONSEQUENCE (falsifies the "late churn" mechanism, with distances not opinions): at step 3000 the mask's reach
+is 0.0067 r-units against a band of 0.05 and a typical threshold distance of ~0.025, so a pinned amplitude
+physically cannot pump a settled weight out of its basin late -- it can only touch the 1.5% of weights already
+within 0.0067 of the cliff. The mask is 87% "leak" in ENERGY terms (Gaussian tails over the r distribution),
+but the leak lands on weights the step cannot move, so it is inert rather than harmful. The measured gain decay
+of every lever (+0.24 to +0.33 nats per 1k steps, measured for mask, GCtrl and Muon alike) is therefore a
+schedule/horizon property, not mask churn.
+
+CONSEQUENCE FOR THE SCHEDULE: reach = eps_r(1+a) follows lr, so holding `a` constant spends 10x less reach at
+the end of a cosine. Three schedules now exist in `trainer/loop.py::StepMask` and are queued as arms:
+- id 88 `--step-mask 0.9315 0.05 --step-mask-anneal 1000` (fade to zero over 1000 steps; the "use it as an
+  early-basin booster" idea),
+- id 89 `--step-mask-g 4` (closed loop: amplitude re-solved every step from the live bump mass, `GCtrl` fixed
+  point, MATH 1.40c),
+- id 90 `--step-mask 0 0.05 --step-mask-reach 0.035` (hold reach constant, i.e. AMPLITUDE RISES as lr falls --
+  the opposite schedule to the anneal, and the one the arithmetic above predicts keeps ~7% churn to the end).
+Gates: warm-3000 Muon control 4.3317 (`logs/sched/train-id58-20261128-220027.log`); a schedule that beats that
+by >= 0.03 nats wins, and if all three tie the conclusion is that the mask is an early transient only.
+
+LANDED WITH THAT READING: `--step-mask-reach R` on `trainer/loop.py::StepMask` (holds
+`eps_r*(1+a) = R` by re-solving the amplitude from the live `lr` and `gamma` each step), guarded in
+`trainer/train.py::_refuse_silent_flags` so it cannot be passed without a mask, and pinned by
+`tests/test_stepmask_sim.py` (4 tests: eps_r falls > 9x across the cosine; the reach mode raises `a` where the
+anneal lowers it and clips at `A_MAX`; the leak share is 0.8-0.95 on real weights; the mask is mostly leak and
+that is why the band is narrow). CPU smoke: `--step-mask 0 0.05 --step-mask-reach 0.035` on micro/10 steps
+runs (loss 9.0447 -> 7.4131). Arm id 90 (34 min, warm 3000, Muon) is the arms test.
+
+THE REACH LAW'S OWN FALSIFIER IS QUEUED (ids 91/92, 64 min, `--front`). Every lever's gain decays (+0.24 to
++0.33 nats per 1k steps) and within one run `gain` and `lr` are collinear, so the recorded data cannot say
+whether the horizon or the schedule eats the gain. New flag `--min-lr-frac F` (1.0 = constant LR, plumbed
+through `_train_cfg` into `TrainCfg.min_lr_frac`, `trainer/loop.py:37`) separates them: with the LR held, law
+1.44 predicts the step mask's reach does NOT fall and its gain does not decay, and the control (id 92,
+constant LR, no mask) prices how much of Muon's own decay was the cosine.
+
+## 2026-11-29 00:3x -- a synthetic sandbox for the boundary controllers, and its scope limit
+
+PROTOCOL: `python -m bench.flip_law --quick` (~9 s, CPU, no GPU). 8000 synthetic master weights, targets
+t in {-1,0,+1} at 33/34/33, STE gradient `g = (q - t) + sigma*n` with `sigma = 0.15` and a per-step
+`conflict = 0.1` (10% of weights pulled by the opposite constraint, which is what leaves an error floor),
+cosine lr 5e-3 -> 5e-4 over 3000 steps, 2 seeds. Loss is the STE objective `mean((q-t)^2)/4`; `wrong` is the
+fraction of codes on the wrong side; `chatter` is the share of code flips that reverse within 5 steps.
+
+| controller | SGD loss | vs none | Adam loss | vs none |
+|---|---:|---:|---:|---:|
+| none | 0.03183 | -- | 0.03181 | -- |
+| shipped shape, GRADIENT side (`k = 1+a(2g-1)`, a=0.9315) | 0.00683 | **-78.5%** | 0.03250 | +2.2% |
+| shipped shape, STEP side (k after normalisation) | 0.00683 | -78.5% | 0.00830 | **-73.9%** |
+| reach-held amplitude (`--step-mask-reach 0.035`) | 0.00967 | -69.6% | 0.03202 | +0.6% |
+| pulsed amplitude (500 / 200 step period) | 0.02647 / 0.02798 | -16.8% / -12.1% | 0.03195 / 0.03172 | +0.4% / -0.3% |
+| churn-budget quantile band (3%) | 0.03173 | -0.3% | 0.03184 | +0.1% |
+| budget + Schmitt trigger on the last absorbed motion | 0.03175 | -0.2% | 0.03195 | +0.4% |
+
+THREE FINDINGS, one of them a scope limit:
+1. **The shipped shape is 93% suppressor, not amplifier.** `k = 1 + a(2g-1)` is `1+a = 1.93` inside the band but
+   `1-a = 0.069` everywhere else: at a = 0.9315 the mask hands 93% of the weights 1/14 of the step. Any story
+   about the boundary lever that only counts the bump is counting the smaller half.
+2. **The sandbox says the right SIDE of that mask flips with the optimiser**, in agreement with law 1.43 in
+   SGD (both sides identical) but NOT in sign for Adam (step side -73.9%, gradient side +2.2%) while the real
+   stack measures the opposite (AdamW gradient side -0.1328, step side +0.0014 null).
+3. Therefore the sandbox is a **geometry tool, not a ranking tool**: a per-weight STE model misses the
+   cross-weight coupling that pays in a real network, so no controller may be declared better from it. Only one
+   thing is safe to carry out of it -- a controller must be *tested in the trainer*, and the sandbox may only
+   tell us which controllers are self-consistent.
+
+CONSEQUENCE, and the controller landed from it: since `reach = (lr/gamma)(1+a)` (MATH 1.44) is what a mask
+can act on, the amplitude worth paying is proportional to the LR, i.e. **a(t) = A*lr(t)/lr_peak, no horizon and
+no target** -- one number, the peak amplitude, and it fades to zero exactly where the arithmetic says the mask
+has no reach left. Landed as `--step-mask-follow A` on `trainer/loop.py::StepMask` (worked example and
+bit-equality against a frozen mask in `tests/test_step_mask.py::test_follow_mode_equals_a_pinned_amplitude_scaled_by_the_lr`);
+id 93 (34 min, warm 3000, Muon) races the pinned (4.3317 control), anneal (id 88) and const-reach (id 90) arms.
+## 2026-11-29 00:4x -- the shipped step mask is amplifier-only, and the amplifier is the half that does nothing (CPU)
+
+Code fact first, because it corrects a claim of mine: `trainer/loop.py::StepMask` multiplies the step by
+`k = 1 + amp*exp(-((r-t)/s)^2)`, which lives in `[1, 1+a]`. The shipped mask has **no suppressor at all** --
+every weight is stepped at least as far as the optimiser chose. The "93% suppressor, 1-a = 0.069" line I
+wrote earlier described the pair shape `1 + a(2*bump - 1)`, which no arm has ever run. Shape labels in
+`bench/flip_law.py` now match the code: `pinned` = the shipped amplifier.
+
+The sandbox prices the halves apart (`python -m bench.flip_law --opt {sgd,adam} --side {grad,step}`,
+20,000 weights, 3000 steps, 3 seeds, STE loss):
+
+| controller | SGD, gradient side | Adam, step side |
+|---|---:|---:|
+| no mask | 0.03318 | 0.03330 |
+| **shipped amplifier only** (`1 + a*bump`) | 0.03345 (**+0.8%, worse than none**) | 0.03313 (-0.5%) |
+| **suppressor only** (`1 - a*(1-bump)`) | **0.00668 (-79.9%)** | **0.00858 (-74.2%)** |
+| pair shape (`1 + a*(2*bump-1)`) | 0.00687 (-79.3%) | 0.00868 (-73.9%) |
+| reach-held (MATH 1.44) | 0.00991 (-70.1%) | 0.01038 (-68.8%) |
+| churn-budget quantile / + Schmitt | 0.03320 / 0.03321 | 0.03347 / 0.03329 |
+
+Reading: on this model the amplifier is worth nothing on its own and the suppressor carries the entire
+lever, and the pair shape adds nothing to the suppressor. Consequences, in order of how much they can cost:
+
+1. **Arm id 94 queued**: `--step-mask-suppress 0.98` (warm 3000, Muon, 34 min), gate = beat the Muon control
+   4.3317 by more than 0.02 nats. Prediction from the laws, not from the sandbox's ranking: a mask that
+   never touches the threshold cannot rotate Muon's orthogonalised direction (1.34), so it should compose
+   with Muon where the gradient mask anti-composes (+0.1048 measured).
+2. **A null on id 94 is informative**: it would confirm 1.45 a second time -- the sandbox predicts a win and
+   the trainer would be saying the cross-weight coupling is what pays, not the per-weight damping.
+3. **The zero-damping property is the safe direction**: `k >= 1` cannot starve a settled weight, and
+   `--step-mask-reach` (which solves the amplitude from reach) can only stop improving, never stall.
+
+## 2026-11-29 00:4x -- every lever in NATS PER GPU-HOUR, and training longer is 20-40x more expensive (CPU)
+
+`bench/alloc.py` (new, CPU, no GPU): law 1.29 turns each isolated equal-steps gain into an equal-wall-clock
+gain, and dividing by the arm's hours gives one number comparable across levers and against the token law
+1.40. All rows are the reference rung, one seed, 700-1332 steps (provenance in the table in the file):
+
+| lever | gain (eq steps) | r | hours | gain (eq wall) | nats/GPU-h |
+|---|---:|---:|---:|---:|---:|
+| step mask + Muon | -0.3211 | 1.020 | 0.57 | -0.3104 | **-0.5445** |
+| Muon (`muon_batch_noemb`, lr 0.02) | -0.3796 | 1.348 | 0.57 | -0.2177 | -0.3820 |
+| GCtrl16 | -0.1498 | 1.000 | 0.57 | -0.1498 | -0.2628 |
+| boundary 0.9315 | -0.1328 | 1.050 | 0.57 | -0.1064 | -0.1866 |
+| Muon refit-4 NS | -0.0096 | 0.950 | 0.57 | -0.0374 | -0.0656 |
+| **more tokens** (387M, 12.0 h/epoch) | --- | 1.000 | 12.00 | -0.1500/epoch | **-0.0125** |
+
+The headline: one GPU-hour of levers buys 0.19-0.54 nats and one GPU-hour of more data buys 0.0125, so a
+lever is **15-44x better than a longer run** at this token budget. The greedy 12 h recipe is
+step-mask+Muon, GCtrl16, Muon-refit4 (1.71 h, isolated sum -0.4976, composed -0.4575 at the measured
+78.6% retention), and the remaining 10.3 h should go to tokens because there is no other measured lever
+above -0.065 nats/GPU-h.
+
+Three cautions are printed by the tool itself, not buried here: gains are 700-1332 step values (they decay
+with the horizon, +0.24 to +0.33 nats per 1k steps); a gap does not extrapolate across rungs (1.37); and
+the composition uses the one measured three-lever retention, which is an extrapolation from two levers.
+The same split on the REAL checkpoint (`python -m bench.stepmask_sim --shapes --a 0.98`, mean of `k^2` over
+every block-matrix weight of `ck.pt-090000.pt`, i.e. the factor each shape puts on gradient-noise POWER):
+
+| shape | k range | mean k^2 | rms noise factor |
+|---|---|---:|---:|
+| amplifier (`1 + a*bump`, shipped) | [1.000, 1.980] | 1.2349 | 1.111 |
+| suppressor (`1 - a*(1-bump)`, new) | [0.020, 1.000] | 0.0658 | 0.257 |
+| pair (`1 + a*(2*bump-1)`) | [0.020, 1.980] | 0.2552 | 0.505 |
+
+This is the mechanism in one line: the shipped shape multiplies noise power by 1.235 on every weight,
+because `k >= 1` everywhere; the suppressor shape cuts it to 0.066, because 90% of the weights sit outside
+the band and get `k = 0.02`. Whatever the trainer's mask gain was coming from, it was not quieting the
+weights the mask is not aimed at -- that lever has never been pulled (`--step-mask-suppress`, arm id 94).
+
+## 2026-11-29 01:0x -- the ternary scale is trained, not fitted: least-squares gamma costs +1.92 nats (CPU)
+
+`bench/quant_axes.py` ranks quantiser axes by weight relMSE, and on the reference checkpoint the per-row
+least-squares scale `gamma* = <w,q>/<q,q>` (codes fixed) takes relMSE 0.33941 -> 0.2853. Converted with the
+0.6 nats/relMSE slope that would be -0.06 nats, i.e. 5x the seed floor, so it was measured instead of quoted.
+
+`bench/quant_scale.py --valid data/shards_valid` rewrites every ternary block matrix of `ck.pt-090000.pt`
+with the exporter's own codes and either scale, then scores held-out loss on the hero corpus (fp32 everything
+else, no training, CPU only):
+
+| rule | relMSE | held-out nats |
+|---|---|---|
+| masters (no quantisation) | - | 6.90360 |
+| `mean|w|` (what the exporter uses) | 0.3394 | **1.53517** |
+| `least-sq` `<w,q>/<q,q>` | 0.2853 | **3.45434** |
+
++1.92 nats, i.e. the exact weight-MSE minimiser destroys the model. Sweeping a uniform multiplier on the
+trained scale confirms a quadratic well around 1.0: x0.96 +0.0177, x0.98 +0.0044, x0.99 +0.0013, x1.01
++0.0004, x1.02 +0.0022, x1.04 +0.0100 nats (curvature ~9 per unit^2, tolerance +-3.4% to the seed floor).
+
+Reading: the row scale is co-adapted with the codes during QAT, so it is a trained parameter at a sharp loss
+minimum, and the relMSE axis that looks most promising is orthogonal to nats. Refused in PLAN Part 7; MATH
+row 1.47; tests `tests/test_quant_scale.py` (2). Also settled: `data/shards_wt2_valid` scores 10.0 nats for
+this checkpoint -- the hero corpus is `data/shards_valid`, and a val-set mix-up still reads as a plausible
+loss curve, so always check the shard manifest before quoting a number.
+Correction to the table above (01:2x): the hours column was a common 0.57 h placeholder. Re-priced with each
+arm's OWN wall clock, a 700-step arm is 0.13 h, so `step_mask_muon` is **-2.4632** nats/GPU-h, not -0.5445:
+step_mask_muon -2.4632 > gctrl16 -1.1612 > muon -0.9467 > bnd0.9315 -0.8245 > muon_ns4 -0.3041 > more tokens
+-0.0125. The lever/token ratio is 197x, and the ordering flips against Muon, because Muon's arm needs 1.348x
+the step time for 1332 steps. A lever's price is only comparable at its own wall clock.
+
+## 2026-11-29 01:1x -- step-mask amplitude/width/NS-steps are all exhausted at the shipped setting (reference rung)
+
+Every arm below is the reference rung (29,639,680 params), `--qat acts`, `--eval-shards data/shards_wt2_valid`,
+4 eval batches, one seed (sd 0.0107). Baselines: init-700 AdamW 5.5442, init-700 Muon+mask 5.2231 (id 75),
+warm-700 AdamW 4.8372, warm-700 Muon 4.7265.
+
+| id | arm | val | vs its baseline |
+|---|---|---|---|
+| 77 | AdamW + step mask 0.9315/0.05, init 700 | 5.5456 | **+0.0014 (exact null)** |
+| 75 | Muon + step mask 0.9315/0.05, init 700 | 5.2231 | -0.3211 |
+| 79 | Muon + step mask **0.5**/0.05, init 700 | 5.2199 | -0.0032 vs 0.9315 (null) |
+| 86 | Muon + step mask 0.9315/**0.15**, init 700 | 5.2187 | -0.0044 (null) |
+| 87 | Muon + step mask **1.0**/0.05, init 700 | 5.2216 | -0.0015 (null) |
+| 82 | Muon + mask, **ns-steps 3** | 5.2375 | +0.0144 (worse) |
+| 84 | Muon + mask, **ns4 refit coefs** | 5.2219 | -0.0012 (null) |
+| 83 | Muon + mask, **ns-steps 7** | 5.2266 | -0.0035 (null) |
+| 78 | Muon + mask, **warm** 700 | 4.7105 | -0.0160 vs warm Muon |
+| 74 | warm + **GCtrl open loop** G=16 (`--g-open 16`) | 4.7090 | -0.1282 vs warm base = 85.5% of closed-loop -0.1498 |
+| 85 | `--subln`, init 700 | 6.0460 | +0.50 (wrong) and it breaks the 29,639,680 param pin |
+
+Readings. (1) The mask's amplitude is saturated between 0.5 and 1.0: the whole effect comes from being in
+the band at all, not from the size, and a=1.0 (which zeroes the step outside the band) is not better.
+(2) Width 0.05 vs 0.15 is a null, so the bump is not a tuned filter. (3) Newton-Schulz is at its optimum at
+5 stock iterations: 3 is worse, 4-refit and 7 are nulls, so the -0.0096 that `_ns4` showed in the warm-700
+pairing is not a step count effect. (4) The open-loop controller reproduces 85.5% of the closed-loop gain
+with no feedback at all, which is the cheap version if a run ever needs one. (5) The mask+Muon edge is
+warm-start-transient exactly like Muon's own: -0.3211 from init vs -0.0160 from the 90k warm start.
+(6) AdamW + step mask is an exact null again (1.43 holds at a second amplitude).
+
+## 2026-11-29 01:2x -- PRE-REGISTERED predictions for the controller race (ids 88-93), before any result
+
+`bench/controller_pred.py` replays each queued controller's amplitude rule against the real schedule and
+integrates the exact reach arithmetic of MATH 1.44: `eps_r(t) = lr(t)/gamma`,
+`reach(t) = eps_r(t)(1+a(t))`, `pumped = sum_t a(t)*reach(t)`, `late share = pumped after step 1000 / pumped`.
+All five arms are warm-3000 Muon (`--warm-start ck.pt-090000.pt`), control 4.3317 (warm-3000 Muon, id 58).
+
+| controller | arm | mean a | pumped | late share |
+|---|---|---|---|---|
+| none (warm Muon control) | id 58 | 0 | 0 | - |
+| pinned a=0.9315 | reference | 0.9315 | 103.4 | 0.460 |
+| GCtrl closed loop G=4 | 89 | 0.928 | 102.8 | 0.460 |
+| amplitude follows LR | **93** | 0.511 | 69.3 | 0.282 |
+| anneal to 0 by step 1000 | 88 | 0.155 | 22.8 | 0.000 |
+| constant reach 0.035 | 90 | 2.171 | **226.6** | **0.960** |
+| flat LR, mask (a=0.9315) | 91 | 0.9315 | 185.4 | 0.678 |
+| flat LR, no mask | 92 | 0 | 0 | - |
+
+Predictions, so that the outcome is scored rather than narrated:
+1. **P1** If injected motion is what pays, id 90 (constant reach, 2.2x the pinned motion) wins and id 88
+   (22.8, five times less than pinned) loses worst.
+2. **P2** If late churn on settled weights is the harm, the order inverts: 88 > 93 > 89 ≈ pinned > 90.
+3. **P3** GCtrl G=4 and pinned are indistinguishable here (102.8 vs 103.4 pumped, same late share), so a gap
+   between ids 89 and the pinned control of more than 0.02 nats falsifies this arithmetic, not the controller.
+4. **P4** Flat-LR pair 91 vs 92: the mask's worth at flat LR is the schedule-free part. Reach at flat LR is
+   1.93x the decaying schedule's late reach, so if the mask is a reach effect 91-92 should exceed the
+   decaying arm's paired difference; if it is a cosine-schedule effect, 91-92 is a null.
+5. **P5** id 93 (follow) sits between: 69.3 pumped, 28% late. It cannot beat 90 or 91 on motion and cannot
+   lose to 88 on motion, so P1 and P2 make it the pivot arm.
+
+## 2026-11-29 01:3x -- controller race at init-700: the mask's amplitude schedule does not matter (ids 95-98)
+
+Same arm as id 75 (Muon `muon_batch_noemb`, reference rung, 700 steps, `--qat acts`, init, no warm start) with
+only the amplitude rule changed. Control = pinned a=0.9315 = **5.2231**. Seed sd 0.0107, n=1 per arm.
+
+| id | amplitude rule | mean a over the run | final val | vs pinned |
+|---|---|---|---|---|
+| 75 | pinned 0.9315 | 0.93 | 5.2231 | - |
+| 79 | pinned 0.5 | 0.50 | 5.2199 | -0.0032 |
+| 95 | anneal to 0 by step 1000 | 0.60 | 5.2168 | -0.0063 |
+| 96 | follow the LR (own algo) | 0.78 | 5.2228 | -0.0003 |
+| 97 | constant reach 0.035, uncapped | 2.17 | 5.2170 | -0.0061 |
+| 98 | reach 0.035 capped at 0.98 (own algo) | 0.93 | 5.2290 | +0.0059 |
+
+Verdict on amplitude scheduling: **null across a 6x range of mean amplitude.** Being in the band at all is
+worth -0.32 nats from init; how hard, when, and according to what schedule is worth less than the seed floor.
+Caveat that makes this a *weak* test and not a refutation of the reach law: over a 700-step run the anneal
+reaches only 0.28 (not 0) and the cosine keeps the follow amplitude above 0.75, so all four arms sat at an
+amplitude the run could use. The discriminating arms are the 3000-step ones (ids 88-91, 93), where anneal hits
+0 at step 1000 and constant reach climbs to 2.2.
+
+Lesson recorded the hard way: a mid-run val is not a result. Arm 96 showed 5.6353 at step 200 and finished at
+5.2228 -- reading the log before the run ended turned a null into an apparent 0.41-nat disaster.
+
+## 2026-11-29 02:0x -- CORRECTED: fp16 + 2x T4 reaches 67,742 tok/s (7.6x local), and a bigger batch is WORSE
+
+The 400-step probes first written here (fp16 406.8 ms/step, "1.39x") were polluted: a 400-step run is
+mostly warmup and autotune, so its timer says nothing about steady state. `kaggle/amp_sweep` re-measured
+the production path (`--qat acts`, reference rung, 300 steps per row, `--no-deterministic`, no eval,
+TinyStories shards, `python -m trainer.train` as a subprocess so every row is the real thing):
+
+| amp | batch/GPU | GPUs | 300 steps | ms/step | tok/s | T-MAC/s |
+|---|---:|---:|---:|---:|---:|---:|
+| fp32 | 8 | 1 | 167.2 s | 557.3 | 7,349 | 0.50 |
+| fp32 | 8 | 2 | 187.5 | 625.0 | 13,110 | 0.45 |
+| fp32 | 16 | 1 | 173.7 | 579.0 | 7,073 | 0.42 |
+| fp32 | 16 | 2 | 260.4 | 868.0 | 9,437 | 0.30 |
+| fp16 | 8 | 1 | 32.9 | **109.7** | **37,314** | 2.54 |
+| fp16 | 8 | 2 | 36.3 | 121.0 | **67,742** | 2.29 |
+| fp16 | 16 | 1 | 56.4 | 188.0 | 21,770 | 1.48 |
+| fp16 | 16 | 2 | 60.0 | 200.0 | 40,944 | 1.39 |
+
+Three findings, each the opposite of the assumption behind it:
+
+1. **fp16 is a 5.1x lever on a T4** (7,349 -> 37,314 tok/s at batch 8 on one card): the tensor cores do
+   engage on this QAT path once the run is long enough for the timer to mean something. On the local
+   GTX 1650 SUPER the same flag is 4.4x SLOWER (TU116 has no tensor cores, fp16 CUDA cores run at a
+   quarter rate), so fp16 is a Kaggle-only lever, not a project default.
+2. **A bigger batch is worse, not better** (fp16 one card: batch 8 37,314 -> batch 16 21,770 tok/s).
+   The step time is very nearly linear in batch, i.e. this trainer is bound per-token (kernel dispatch,
+   WDDM/launch overhead, layer-norm and elementwise work), not per-tile. Raising the batch only pays
+   once the step is tile-bound, which is what a fused kernel changes; it buys nothing today.
+3. **The second T4 is worth 1.82x** (37,314 -> 67,742 tok/s, DDP at per-GPU batch 8, allreduce on top).
+   Running one card leaves that on the table: the two-card box is one session on the same 30 GPU-h/week.
+
+Hero projection at 67,742 tok/s: 94,545 steps x 4096 tok = 387.3M tokens -> **1.59 h per epoch** on the
+2x T4 box, against 12.05 h locally, i.e. **6,743 tokens/s/GPU-hour cost of about 3.2 GPU-h**, so the weekly
+30 GPU-h buys ~9 hero epochs. The quality caveat is now closed. The same 3000-step, eval-every-250 run on the same 2x T4 box, same
+global batch 16, differs only in `--amp`:
+
+| arm | 3000 steps | tok/s | final val | peak VRAM |
+|---|---:|---:|---:|---:|
+| fp32 2 GPU DDP | 1294.7 s | 18,981 | **1.9737** | 2240 MiB |
+| fp16 2 GPU DDP | 741.1 s | **33,163** | **1.9774** | **1593 MiB** |
+
+fp16 is **1.75x faster and 647 MiB cheaper, and its val is +0.0037 = 0.35 seed sd, i.e. inside noise**. So
+fp16 is cleared for the hero recipe on Kaggle: 387.3M tokens at 33,163 tok/s is **3.25 h per epoch including
+eval every 250 steps** (eval is a large share of that: without it, 121 ms/step = 1.59 h), and the weekly
+30 GPU-h buys roughly 9 such epochs. The local GTX 1650 SUPER must keep fp32 (fp16 there is 4.4x slower).
+
+running now, and only its val can clear fp16 for the hero recipe.
+
+## 2026-11-29 05:4x -- CORRECTED: the step mask is worth nothing on top of Muon, at either horizon
+
+My first version of this section used 5.2231 as "the no-mask control" at init-700. That number is id 75,
+which IS the mask arm; the plain `muon_batch_noemb` control at the same rung, budget and shards was measured
+only now (id 128): **5.2240**. Every arm below is restated against it.
+
+| init-700, Muon | val | vs plain Muon 5.2240 |
+|---|---:|---:|
+| id 128 plain Muon (no mask) | **5.2240** | -- |
+| id 79 mask a=0.5 s=0.05 | 5.2199 | -0.0041 |
+| id 86 mask a=0.9315 s=0.15 | 5.2187 | -0.0053 |
+| id 87 mask a=1.0 s=0.05 | 5.2216 | -0.0024 |
+| id 75 mask a=0.9315 s=0.05 (the "strongest init arm") | 5.2231 | -0.0009 |
+| id 125 mask a=0.9315 s=0.02 | 5.2253 | +0.0013 |
+| id 126 mask a=0.9315 s=0.10 | 5.2231 | -0.0009 |
+| id 127 mask a=2.0 s=0.05 | 5.2300 | +0.0060 |
+| id 95 anneal to 0 over 1000 steps | 5.2168 | -0.0072 |
+| id 96 follow the LR (own algo) | 5.2228 | -0.0012 |
+| id 97 constant reach 0.035, uncapped | 5.2170 | -0.0070 |
+| id 98 reach 0.035 capped at 0.98 (own algo) | 5.2290 | +0.0050 |
+| id 112 suppressor 0.98 s=0.02 | 5.2724 | +0.0484 |
+| id 124 suppressor 0.98 s=0.05 | 5.2594 | +0.0354 |
+| id 113 suppressor 0.98 s=0.10 | 5.2461 | +0.0221 |
+
+Warm-3000 (control: plain Muon 4.3317): ids 89/90/91/92/93 land 4.3354..4.3852, and the flat-LR pair
+separates cleanly -- id 92 flat LR with no mask 4.3789 against id 91 flat LR with the mask 4.3852, so the
+mask does not rescue a flat LR either (+0.0063).
+
+Verdicts:
+
+1. The step mask's own worth is **at most -0.005, inside the 0.0107 seed floor, at both horizons**, across a
+   4x amplitude range and a 7.5x width range. The whole controller line built on it (anneal, follow-the-LR,
+   constant reach, closed-loop G, capped reach) measures that same nothing. The shape is not the lever; Muon
+   is.
+2. The suppressor form (freeze the band) is worse at every width and monotonically better as the shell
+   widens towards a no-op: +0.048 / +0.035 / +0.022. Freezing near-threshold weights costs.
+3. That every member of the mask family lands within 0.007 of every other is what "the shape is not the
+   lever" looks like from the outside, and it is also why six different controllers could each look like the
+   winner at some point in this session.
+
+Lesson: a control inherits its meaning from the arm it was recorded in. id 75's -0.3211 was always labelled
+"vs the AdamW base 5.5442", and re-reading it as a Muon control manufactured a 0.32-nat lever that does not
+exist. Grep the arm before reusing a recorded number as a baseline.
+
+## 2026-11-29 14:0x -- Kaggle hero: 1.4286 in 3.16 h, and the artifact is the ternary form, not the masters
+
+Kernel v32 (fp16, 2x T4 DDP, global batch 16, reference rung, TinyStories, 94,545 steps, AdamW,
+`--qat acts`): **11,372.3 s = 3.16 h, 68,105 tok/s, final val 1.4286**, peak VRAM 1593 MiB. The local
+fp32 hero is 1.4888 in 12.05 h, so the same recipe on Kaggle is **-0.0602 nats in 3.8x less wall time**.
+Val curve, eval every 5000: 8.8436 1.9446 1.8284 1.7622 1.7291 1.6922 1.6738 1.6470 1.6250 1.6070
+1.5766 1.5597 1.5409 1.5139 1.4927 1.4674 1.4493 1.4320 1.4286 -- monotone, no late spike.
+
+No post-training repair, patch or retraining touched this number. Verified by reloading the raw
+`kaggle/v32_out/ck.pt` (step 94545, 29,639,680 params) on CPU against 8 held-out TinyStories batches
+(`data/shards_valid`, batch 8 x 512):
+- fp32 masters, plain forward: **7.0251** -- the masters alone are not a model;
+- the same masters with the QAT wrappers re-applied: **1.4253** (run reported 1.4286 on GPU fp16);
+- `save_compressed(emb_bits=8)` -> 8.862 MiB, decoded plain-forward: **1.4249**.
+
+So the deployed 1.42 model IS the ternary code set plus one gamma per row; the fp32 masters are moving
+targets that only matter through the sign they produce. The repo's currently shipped
+`model_ref_codes.npz` scores **1.4869** on the same batches, i.e. this checkpoint is **-0.0620** better.
+
+Export gap found and closed: v32 ran with `export: fp16` and left NO `model.fp16` in `/kaggle/working`
+(the log ends at "saved /kaggle/working/ck.pt"), so the run reported COMPLETE with no deployable file.
+`kaggle/kernel/train.py::export` is now its own function: default `ternary` (via `save_compressed`),
+`SystemExit` when the checkpoint is absent, when `ternary` is asked for without `--qat`, and when the
+written file is missing or empty; `tests/test_kaggle_export.py` pins all three.
+
+## 2026-11-29 14:4x -- the Kaggle hero artifact, repaired: 1.4224 -> 1.4091 in 26 min of CPU
+
+The Kaggle v32 checkpoint is the ternary code set (the fp32 masters score 7.0251 plain). Its two
+post-hoc repairs were run here on CPU, unchanged tools, the same protocol for every row: 32 held-out
+`data/shards_valid` batches of 8x512 = 131k tokens, one seed, `torch` 6 threads, reference rung.
+
+| stage | file | params moved | nats | delta | bytes |
+|---|---|---|---:|---:|---:|
+| Kaggle v32 as trained | `artifacts/kaggle_hero_v32_model.npz` | - | 1.4224 | - | 8.862 MiB |
+| + 120 scale steps, clamp +-5% (T11.5) | `artifacts/kaggle_hero_v32_scales.npz` | 54,272 row scales | 1.4143 | **-0.0082** | +255 B |
+| + rank-2 int8 delta, 120 steps (T11.6) | `artifacts/kaggle_hero_v32_repaired.npz` | 0.125 MiB patch | **1.4091** | **-0.0052** | 9.000 MiB |
+
+Both gates PASS (each must beat -0.0010). Total **-0.0133 nats for +0.137 MiB**, 663 s + 664 s of fitting.
+Same 32 batches, the artifact that ships today (`model_ref_codes.npz`) reads **1.4866**, so the Kaggle
+run plus its repair is **-0.0775 nats** ahead of the shipped file.
+Cost basis measured here: one train step of this model on CPU is 5.3 s at 6 threads (6.6 s at 4), a
+32-batch eval is 81 s, a 512-batch eval is 14.4 min - which is why the fitting runs 120 steps on 32
+batches, not 400 on 512.
+Shortcut, recorded: the training loss over 120 steps ROSE (1.4917 -> 1.5442) while the valid loss fell
+-0.0052. One shard's instantaneous loss is not a verdict; only the held-out read is.
+
+## 2026-11-29 16:2x -- the repair ladder on the Kaggle artifact, and why the patch cannot be paid in codes
+
+Same protocol throughout: 32 held-out `data/shards_valid` batches of 8x512, CPU 6 threads, each arm fitted
+from the scale-refitted file `artifacts/kaggle_hero_v32_scales.npz` (1.4143).
+
+| arm | patch MiB | nats | delta | nats/MiB |
+|---|---:|---:|---:|---:|
+| rank 1, 120 steps | 0.063 | 1.4104 | -0.0039 | 0.062 |
+| **rank 2, 120 steps** | 0.125 | 1.4091 | -0.0052 | 0.042 |
+| **rank 4, 120 steps** | 0.250 | **1.4084** | **-0.0059** | 0.024 |
+
+Rank keeps paying here, unlike the earlier ladder on the shipped artifact where rank 8+ overfit; the
+diminishing return per byte is the same shape. Best repaired artifact so far: **1.4084 at 9.13 MiB**.
+
+`bench/code_rewrite.py` (NEW) then folded the rank-2 patch into the codes: the correction reaches **0.020 of
+one code step** on average (p99 0.102, max 1.012) so only **38 of 25,165,824 codes flip**, the rewritten file
+keeps its size and scores **1.4143 - exactly the unpatched file**. The patch is therefore a
+sub-quantisation lever and cannot be replaced by a flip list; MATH 1.46 records the arithmetic.
+`tests/test_code_rewrite.py` (3 tests) pins the pack round trip, the exact fold and the zero-flip case.
+
+## 2026-11-29 16:4x -- CORRECTION: the default optimiser is AdamW, so the init-3000 grid was read against the wrong base
+
+41 finished arms were missing from this file. While recording them one fact had to be settled first:
+`TrainCfg.opt` defaults to `"adamw"` (`trainer/loop.py:43`), so **an arm whose command carries no `--opt` is
+an AdamW arm**. Confirmed three ways at init-3000: id 99 (no flag) 4.8600, id 115 (no flag, queued as the
+"AdamW baseline" by mistake) 4.8600, id 131 (`--opt adamw`) 4.8600 - three bit-identical runs, which also
+re-confirms the arms are deterministic to four decimals.
+
+Reference rung, 3000 steps from init, `--qat acts --fresh-opt`, control **AdamW 4.8600**:
+
+| arm | opt | val | vs AdamW |
+|---|---|---:|---:|
+| **Muon `--lr 0.01`** (id 129) | muon_batch_noemb | **4.6152** | **-0.2448** |
+| AdamW + GCtrl16 (id 133) | adamw | **4.6373** | **-0.2227** |
+| Muon flat LR (id 105) | muon_batch_noemb | 4.8660 | +0.0060 |
+| Muon + mask 0.9315 (id 101) | muon_batch_noemb | 4.9212 | +0.0612 |
+| Muon + ns4 (id 117) | muon_batch_noemb_ns4 | 4.9606 | +0.1006 |
+| Muon + suppress 0.5 / 0.8 / 0.98 (102/118/100) | muon_batch_noemb | 5.0023 / 5.0401 / 5.0946 | +0.14 / +0.18 / +0.23 |
+| Muon + GCtrl16 (id 103) | muon_batch_noemb | 5.0299 | +0.1699 |
+| Muon + g-open 16 (id 107) | muon_batch_noemb | 5.0373 | +0.1773 |
+| Muon + suppress 0.98 s0.10 (id 119) | muon_batch_noemb | 5.0600 | +0.2000 |
+| Muon + suppress 0.98 + GCtrl16 (id 104) | muon_batch_noemb | 5.1269 | +0.2669 |
+| AdamW + suppress 0.98 (id 116) | adamw | 5.0075 | +0.1475 |
+| Muon flat LR + suppress 0.98 (id 106) | muon_batch_noemb | 5.1696 | +0.3096 |
+
+VERDICTS.
+1. **The lever grid at init-3000 was limited by the Muon learning rate, not by the levers.** Every arm above
+   that carries `--opt muon_batch_noemb` ran at the default Muon `lr 0.02`; the one arm at `lr 0.01` is the
+   best number in the whole grid (4.6152, -0.2448 against AdamW). So the previous block's conclusion that
+   "Muon's spectral normalisation eats every per-weight magnitude lever" is **SUSPENDED**: it rested on
+   reading 4.8600 (an AdamW run) as the Muon control, and no Muon `lr 0.02` cosine control existed at all.
+   Ids 134 (Muon `lr 0.02` cosine control) and 136 (Muon `lr 0.01` + GCtrl16) are queued to settle it;
+   id 135 (`lr 0.005`) locates the optimum.
+2. **GCtrl16 pays on AdamW at every horizon measured**: init-700 -0.1498 (5.3944 vs 5.5442, id 36),
+   init-3000 -0.2227 (id 133), warm-3000 -0.0418 (4.2676 vs 4.3094, ids 53/54). It is the only lever in the
+   whole 95-arm record that has never returned a null.
+3. **Freezing the near-threshold band (suppression) is worse on both optimisers** and monotone worse as the
+   shell widens toward a no-op: -0.02 s0.10 +0.0484 (id 112 at init-700), s0.05 +0.0354 (124), s0.10 +0.0221
+   (113), and on AdamW at init-3000 +0.1475 (id 116). The band is not noise that needs damping.
+4. Empty-extra duplicates are now refused by `tools/sched.py::cmd_add`, so ids 99/115/131 spent 68 minutes of
+   GPU to re-measure one number three times; the refusal only catches byte-identical commands, not
+   "the same arm described differently".
+
+Other numbers recorded here for the record (all reference rung): warm-3000 AdamW 4.3094 (id 53) vs Muon
+4.3317 (id 58) -> Muon +0.0223 behind at this horizon; warm-700 Muon 4.7265 (id 46) vs AdamW 4.8372 (id 27)
+-> -0.1107; init-700 mask/controller arms 5.2168-5.2724 (ids 75/79/86/87/95/96/97/98/112/113/124/125/126/127)
+against the real Muon control 5.2240 (id 128) -> null, the only two-sided band is -0.0072 (id 95).
+Also: id 64 GQA-2 (1332 steps, 2 seeds) 5.1841; id 74 warm-700 g-open16 4.7090 (-0.1282 vs warm AdamW,
+and 5.5e-5 better than closed-loop GCtrl16 4.7182 at the same horizon, i.e. the open-loop controller is a
+faithful substitute for the closed loop at zero extra cost).
+
+## 2026-11-29 17:0x -- Muon's edge DECAYS TO A TIE by 60k steps (micro rung, two 60k runs)
+
+Ids 51 (AdamW) and 52 (Muon `muon_batch_noemb`) are the first horizon-anchor pair: micro rung, 60,000 steps,
+`--qat acts --fresh-opt`, identical shards and schedule (`logs/sched/train-id51-20261128-190358.log`,
+`logs/sched/train-id52-20261129-145138.log`).
+
+| step | AdamW | Muon | Muon - AdamW |
+|---:|---:|---:|---:|
+| 10,000 | 8.993 | 9.024 | +0.031 |
+| 18,000 | 4.755 | 4.696 | -0.059 |
+| 28,000 | 4.648 | 4.625 | -0.023 |
+| 48,000 | 4.572 | 4.584 | +0.012 |
+| 60,000 | **4.5788** | **4.5753** | **-0.0035** |
+
+VERDICT: **at a hero-length horizon Muon buys nothing** (-0.0035 is a third of the 0.0107 seed floor). Its
+advantage is a front-loaded convergence effect: -0.070 at 1,332 micro steps, -0.059 at 18k, +0.012 by 48k,
+a tie at 60k. Two consequences: (1) the hero recipe must NOT be sold on Muon - kernel v34 (Muon, 94,545 steps)
+is being read for exactly this and only as a check; (2) any lever proposed for the hero must be shown to
+survive a long horizon, which is why id 137 (micro 60k + GCtrl16, 100 min) is queued - GCtrl16 is the only
+never-null lever in the record and its own gains peak early (init -0.1498 at 700 steps, -0.2227 at 3000), so
+60k is the arm that decides whether the recipe has any lever at all at that length.
+
+Cross-protocol anchors measured the same day (32 held-out batches, so these are comparable to each other):
+shipped `model_ref_codes.npz` 1.4866, `_tmp/w15.npz` **1.4657** (-0.0209), `_tmp/w15_b2.npz` **1.4612**
+(-0.0254), Kaggle hero rank-4 **1.4084** (-0.0782). The 512-batch table in docs/SHIP.md agrees with all of
+them to 0.0005 nats, so the 32-batch protocol is a faithful short read of the 512-batch one.
+
+## 2026-11-29 17:1x -- PRE-REGISTERED (no run paid yet): what id 137 must show
+
+Id 137 is micro 60k + `--g-ctrl 16` (100 min, queued behind 134/135/136). It is the arm that decides whether
+the recipe has any lever at a hero-length horizon, because law 1.47 shows Muon's edge dead by 60k. Registered
+BEFORE the run so the reading cannot be re-narrated afterwards:
+
+Two AdamW+GCtrl16 points exist at the reference rung (init, -0.1498 at 700 steps, -0.2227 at 3,000): a
+gain-per-ln-step slope of -0.0501 predicts **-0.373 nats at 60,000 steps**. The rung differs (id 137 is micro,
+these are reference), so the number is an extrapolation and only the SIGN and survival claim is tested.
+
+- PASS (lever is horizon-long): id 137 comes in at or below -0.15 nats against id 51's 4.5788.
+- NULL (lever is front-loaded too): within +-0.02 of 4.5788, i.e. inside two seed floors.
+- WORSE: above 4.60 - then the hero recipe has no lever at all and the honest ship is the plain AdamW hero.
+
+Whatever it returns, the number goes in MEASURED and the recipe for the next Kaggle hero is decided by it.
+
+## 2026-11-29 17:3x -- My own algorithm closed: a factorised embedding cannot beat 8-bit codes
+
+`bench/emb_rank.py` (+`tests/test_emb_rank.py`, 3 tests: full rank exact, rank 1 is the top singular pair,
+row scaling undone). On `artifacts/kaggle_hero_v32_r4.npz`, truncation in memory, 4 held-out batches:
+
+| rank | energy (row-normalised) | nats cost | MiB as fp16 factors |
+|---:|---:|---:|---:|
+| 64 | 0.472 | +4.470 | 1.09 |
+| 128 | 0.637 | +3.074 | 2.19 |
+| 192 | 0.740 | +1.846 | 3.28 |
+| 256 | 0.819 | +0.934 | 4.38 |
+
+The 4 MiB of 8-bit codes is already cheaper than any factorisation that keeps the loss: a rank-r fp16
+factorisation only beats 4.00 MiB above r ~ 300, where the measured cost is worse still. Written up as
+`docs/MATH.md` 1.48. Byte lever that remains: bit depth (1.24), not rank.
+
+## 2026-11-29 17:5x -- First ship candidate that dominates on BOTH axes: hero + 4-bit emb, 1.4272 at 6.81 MiB
+
+The Kaggle hero's embedding at 4 bits instead of 8 (`save_compressed(..., emb_bits=4)` from the scale-refitted
+artifact, `artifacts/kaggle_hero_v32_scales_emb4.npz`), scored on the same 32 held-out batches:
+
+| artifact | nats | MiB |
+|---|---:|---:|
+| shipped `model_ref_codes.npz` | 1.4866 | 7.451 |
+| hero, 8-bit emb (scale refit) | 1.4143 | 8.862 |
+| **hero, 4-bit emb (scale refit)** | **1.4272** | **6.814** |
+| hero, 8-bit emb + rank-2 patch, 400 steps | 1.4038 | 9.13 |
+
+So the 4-bit-emb version is **-0.0594 nats AND -0.64 MiB** against what is currently shipped: it dominates on
+both axes, which no earlier candidate did. The cost of the 4-bit step itself is +0.0129 nats for -2.05 MiB
+(0.0063 nats/MiB), the same price measured on the local artifact at 4 bits (+0.0120 for -2.14 MiB,
+`bench/quant_damage.py`), so the embedding bit-depth exchange rate transfers across models even though the
+absolute level does not - a useful constant for the formula ledger.
+
+Repair byte-budget reading: the free scale refit buys -0.0082 at 0 bytes, the 4-bit emb buys -2.05 MiB at
++0.0129, the rank-2 400-step patch buys -0.0104 at +0.27 MiB. Combined optimum at equal bytes is therefore
+4-bit emb + scale refit + patch (~1.416 at 7.08 MiB), i.e. quality per byte keeps improving with patch bytes
+at this scale because 0.142*reach^0.85 (MATH 1.46b, 4 arms spanning 3x reach) is still near-linear.
+
+## 2026-11-29 17:5x -- Kaggle kernel v35 launched: the hero recipe + GCtrl16
+
+Pushed at 17:5x, same recipe as v32 (reference rung, 94,545 steps, fp16, 2x T4 DDP, batch 8/GPU, eval every
+5000, `--export ternary`, `--opt` unset = AdamW) plus `--g-ctrl 16`. Reason: law 1.47 killed Muon at hero
+length, and GCtrl16 is the only lever in the record that has never returned worse than null (-0.1498 at
+init-700, -0.2227 at init-3000 on AdamW, -0.0418 at warm-3000). This is the direct hero-scale test of the
+lever that id 137 is testing cheaply at micro 60k; whichever lands first decides the recipe.
+
+Plumbing that had to exist for this arm to mean anything: `kaggle/kernel/train.py::train_argv` now forwards
+`g_ctrl`, `g_open` and `lr` into the trainer command line, and `tools/kaggle_drive.py push` accepts
+`--g-ctrl/--g-open/--lr`; two tests pin it (`tests/test_kaggle_export.py`, 7 tests). Without them a pushed
+lever would have been silently dropped - the v33 failure mode, which cost a 10-second error and a wasted day.
+
+v34 (Muon hero) was pushed earlier and was still RUNNING at this minute. Kaggle exposes no per-version status
+from the CLI, so its output is fetched when it completes; if the push cancelled it, the loss is ~2 GPU-hours
+against the 30 h/week budget and the delivered evidence is unchanged (law 1.47 already says Muon is not the
+hero recipe).
+
+## 2026-11-29 17:5x -- The Muon LR ladder is saturated, and GCtrl16 beats Muon 6x at equal wall clock
+
+Reference rung, 3000 steps from init, `--qat acts --fresh-opt`, shards `data/shards_wt2` / `..._valid`,
+1 seed, 4 eval batches, one control (id 131, `--opt adamw`, **4.8600**, 446 ms/step):
+
+| arm | val | delta vs control | ms/step | r | law-1.29 price at equal wall clock |
+|---|---:|---:|---:|---:|---:|
+| AdamW control (131) | 4.8600 | -- | 446 | 1.000 | -- |
+| AdamW + GCtrl16 (133) | 4.6373 | **-0.2227** | 465 | 1.043 | **-0.1986** |
+| Muon lr 0.01 (129) | 4.6152 | -0.2448 | 596 | 1.336 | -0.0788 |
+| Muon lr 0.02 (134) | 4.6190 | -0.2410 | 642 | 1.439 | -0.0337 |
+| Muon lr 0.015 (135) | 4.6208 | -0.2392 | 645 | 1.446 | -0.0321 |
+
+Three verdicts:
+1. **The Muon LR ladder is saturated by 0.01**: 0.01/0.015/0.02 read 4.6152/4.6208/4.6190, a 0.006 spread on
+   a 0.0107 seed floor. There is no LR to win here; the earlier failure of the lever grid was the LR, not the
+   stepping rule.
+2. **Muon's step-gain (-0.24) is real but its step cost (r = 1.34-1.45) eats it**: at equal wall clock it is
+   worth -0.079 to -0.032, i.e. a fifth to a seventh of what the same law gives a per-weight lever. This is the
+   same conclusion law 1.47 reached at micro 60k from the other direction, now at the reference rung.
+3. **GCtrl16 is the best buy in the record at equal wall clock (-0.1986)**: it costs 4% step time, 30x less
+   than Muon for 6x the priced gain. That is why kernel v35 (hero recipe + `--g-ctrl 16`) is the arm that can
+   settle the recipe, and why id 137 (micro 60k + GCtrl16) is the cheap check of the same question.
+
+Byte/step-cost table for the ledger: a per-weight lever (step mask, GCtrl, boundary) costs 1.04-1.39x a step,
+a spectral normalisation costs 1.34-1.45x, and only the first kind has ever returned nats worth that price.
+
+## 2026-11-29 18:2x -- Logit temperature is already optimal (null), and the RAM bug that cost the box
+
+Cheap post-hoc probes on `artifacts/kaggle_hero_v32_r4.npz`, 8 held-out batches (32,768 tokens), logits cached
+and the temperature sweep done offline (`_tmp/temp_scan.py`):
+
+| T | 0.85 | 0.90 | 0.95 | 1.00 | 1.05 | 1.10 | 1.15 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| nats | 1.4409 | 1.4232 | 1.4133 | **1.4103** | 1.4138 | 1.4234 | 1.4386 |
+
+The model is calibrated: T=1 is the minimum, and +-0.05 costs +0.0030/+0.0035, inside a third of the seed floor.
+Note a temperature change is not a free win even if it helped - it redefines the model's probabilities, so it
+would have to be shipped as a model change rather than a post-hoc patch. Verdict: NULL, closed.
+
+CALIBRATION BUG (user-reported, and they were right): the very first version of `bench/logit_bias.py` cached
+logits as float64 and *sixteen* batches, i.e. 16 x 8 x 512 x 8192 x 8 B = 4.3 GB, while `bench/patch_delta.py`
+already held 3.4 GB of dense float32 copies and an orphaned logit_bias process from an aborted call held 7.5 GB
+of private bytes: system commit reached **29-30 GB on a 16 GB machine** and the box swapped. Fixes: float32
+cache and 8 batches (1.07 GB) in logit_bias, `tools/mem.py` (real `GlobalMemoryStatusEx` commit numbers, `check()`
+refuses before allocating, 2 tests), guards wired into both fit tools, and `tools/sched.py::_start_ready` refuses
+to start any arm while less than 800 MiB of commit is free. Lesson: RAM is a resource that must be priced in the
+same breath as minutes; a cache sized in GiB is a design decision, not an implementation detail.
+
+## 2026-11-29 18:3x -- Ship frontier on the primary protocol, and the patch has an optimum
+
+512-batch scores (`data/shards_valid`, 2.1M tokens) of every candidate that has one:
+
+| artifact | nats (512) | vs shipped (1.5050) | MiB | bytes bought |
+|---|---:|---:|---:|---|
+| `model_ref_codes.npz` (shipped) | 1.5050 | -- | 7.45 | -- |
+| `kaggle_hero_v32_scales_emb4.npz` | 1.4450 | -0.0600 | **6.81** | -0.64 MiB |
+| `kaggle_hero_v32_r2_s400.npz` | **1.4217** | **-0.0833** | 9.00 | +1.55 MiB |
+
+So the best-quality candidate is 0.083 nats ahead at +1.55 MiB and the best-bytes candidate is 0.060 ahead while
+being 0.64 MiB SMALLER - both dominate the shipped artifact, and the 32-batch protocol predicted both deltas to
+within 0.0006 (MATH 1.49 note). A combined arm (4-bit emb + rank-2 400-step patch, ~1.435 at ~6.95 MiB) is
+fitting now; it would dominate on both axes at once.
+
+The patch is NOT monotone in capacity: the lr 6e-3 arm (reach 0.0894 code steps, 2.2x the best arm's) reads
+**1.4186, worse than the unpatched 1.4143** - so the post-hoc repair has an optimum at reach ~ 0.04 and the power
+law 0.142 reach^0.85 is its rising side only. Written up as MATH 1.46c; the practical instruction is "spend patch
+capacity to reach 0.04 code steps, then stop", which is 12x below the half-code-step cliff of 1.46.
+
+## 2026-11-29 19:4x -- Architecture family screened at micro: the learned position table is the weak part
+
+`bench/method_screen`, micro rung, 700 steps, batch 16 x 256, 2 seeds, QAT ternary + int8 acts (the shipped
+arithmetic), TinyStories `data/shards_wt2`, 256-token held-out eval:
+
+| arm | val (mean) | paired vs base | sd | se | step speed |
+|---|---:|---:|---:|---:|---:|
+| base (learned pos table) | 5.6262 | -- | 0.3319 | -- | 17.0k tok/s |
+| **rope** | **5.0815** | **-0.5447** | 0.3188 | 0.2254 | 15.8k |
+| alibi | 5.1304 | -0.4958 | 0.3012 | 0.2130 | 15.2k |
+| swiglu (2/3 width) | 5.3495 | -0.2767 | 0.3150 | 0.2228 | 16.8k |
+| mqa (`n_kv=1`) | 5.3699 | -0.2563 | 0.3285 | 0.2323 | 13.7k |
+| rmsnorm | 5.4445 | -0.1817 | 0.2300 | 0.1626 | 16.9k |
+| qk-norm | 5.4763 | -0.1499 | 0.4080 | 0.2885 | 16.5k |
+
+Two things to keep straight. First, every arm beating the base by 0.15-0.55 at ONE horizon and TWO seeds is a
+candidate list, not a verdict - the paired se is 0.16-0.29 because the base arm itself varies 0.47 nats between
+seeds (5.8610 vs 5.3914) while rope varies 0.019 (5.0909 / 5.0721). That instability is the finding: at the
+micro rung the 256x256 learned position table is under-trained at 700 steps and dominates the seed noise, so an
+encoding that carries position in attention looks excellent for two reasons at once (dropping the table AND
+removing a variance source). Second, the earlier recorded architecture verdicts stand where they were measured
+at longer horizons: RMSNorm +0.0107 null on a 3-epoch small-rung budget, SwiGLU -0.05..-0.21 at 3 seeds.
+
+Confirmation arm queued as id 138: reference rung, 1332 steps, 2 seeds, base vs rope vs alibi under the same QAT.
+
+New code: `ModelCfg.pos_enc` = `table|rope|alibi`, `--pos-enc` flag, rope rotates (even, odd) pairs with a
+per-block `inv_freq` buffer and an explicit offset (training uses the chunk offset, generation the absolute one),
+alibi adds a per-head `-slope_h * distance` bias with slopes 2^(-8h/H) and needs an explicit mask, so its
+attention cannot take the `is_causal=True` fast path. Both drop the ctx*d table, i.e. exactly 262,144 parameters
+at the reference rung (0.9%). `tests/test_pos_enc.py` 3 tests: cached generation reproduces the full forward for
+all three encodings, the table is dropped exactly when attention carries position, and rope's output actually
+changes with the offset it is given.
+
+## 2026-11-29 21:2x -- The controller inverts at long horizon, and where it inverts is predictable
+
+Three micro-rung arms, wt2 shards, 60,000 steps, 1 seed, `--qat acts`, 4 eval batches, identical protocol
+(`logs/sched/train-id51-20261128-190358.log`, `train-id52-20261129-145138.log`,
+`train-id137-20261129-182658.log`):
+
+| arm | command tail | final val |
+|---|---|---:|
+| AdamW control | (none) | **4.5788** |
+| Muon `muon_batch_noemb` | `--opt muon_batch_noemb` | 4.5753 (-0.0035) |
+| AdamW + GCtrl16 | `--g-ctrl 16` | 4.7228 (**+0.1440**) |
+
+GCtrl16 is the only lever that has never returned a null at short horizon (-0.1498 at init-700, -0.2227 at
+init-3000, -0.0418 at warm-3000). At 60k steps it is the worst arm measured, and the curve says why:
+
+| step | movement vs AdamW | live `p` |
+|---:|---:|---:|
+| 4,000 | -0.344 | 0.0520 |
+| 8,000 | -0.043 | 0.0036 |
+| 14,000 | -0.045 | 0.0037 |
+| 34,000 | -0.062 | 0.0045 |
+| 38,000 | +0.038 | 0.0046 |
+| 46,000 | +0.065 | 0.0049 |
+| 60,000 | +0.144 | 0.0058 |
+
+The sign flips at the step where the returned mass passes the controller's own equilibrium
+`p_inf(16) = 0.0483 * 16^-0.87 = 0.00433`. Law and mechanism: `docs/MATH.md` 1.52. Muon also loses its edge
+over the same horizon (-0.070 at 1,332 steps, -0.0035 here), so **every lever measured at 700-3,000 steps
+has to be re-priced at the horizon you will actually train for**.
+
+Landed with this: `--g-ctrl-off R` switches the bump off (latched) once the live mass reaches `R * p_inf`
+(`trainer/gctrl.py::GCtrl(off=...)`, guarded to require `--g-ctrl`, `tests/test_gctrl_off.py`). Falsifier
+queued as id 140: micro 60k GCtrl16 with `--g-ctrl-off 1.2`, predicted near -0.05.
+
+Two corrections to earlier readings, recorded here because they were published:
+- "GCtrl16 is the one never-null lever" was a **short-horizon** statement; it is now false at 60k.
+- The init-3000 grid is AdamW (no `--opt`), so ids 99-107/115-119 are AdamW+lever; id 129
+  (`--opt muon_batch_noemb --lr 0.01`) = 4.6152 and id 133 (AdamW+GCtrl16) = 4.6373 are the two arms worth
+  -0.24 and -0.22 against the 4.8600 control.

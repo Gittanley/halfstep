@@ -81,11 +81,14 @@ def sha(path, n=16):
 
 @torch.no_grad()
 def score(path, batches, tok_per_byte_value, dev, shard_dir, cfg=None):
-    model = TinyLM(cfg or get("reference").model).to(dev)
+    cfg = cfg or get("reference").model
+    model = TinyLM(cfg).to(dev)
     load_compressed(path, model)
     model.eval()
+    # a model trained on a shorter context cannot read a 512-token window: score it at its own ctx
+    seq = min(SEQ, cfg.ctx)
     losses = []
-    for x, y in heldout_batches(shard_dir, batches, BATCH, SEQ):
+    for x, y in heldout_batches(shard_dir, batches, BATCH, seq):
         xb, yb = x.to(dev), y.to(dev)
         losses.append(float(model.loss(model(xb), yb).item()))
     nats = statistics.fmean(losses)
@@ -98,7 +101,8 @@ def score(path, batches, tok_per_byte_value, dev, shard_dir, cfg=None):
         "params": n_params(model),
         "corpus": str(shard_dir),
         "batches": len(losses),
-        "tokens": len(losses) * BATCH * SEQ,
+        "tokens": len(losses) * BATCH * seq,
+        "seq": seq,
         "tok_per_byte": round(tok_per_byte_value, 6),
         "nats": round(nats, 4),
         "nats_se": round(se, 5),

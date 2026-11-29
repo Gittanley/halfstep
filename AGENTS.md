@@ -274,6 +274,19 @@ CUDA work is one job at a time. `python -m kaggle quota` is a read-only CLI call
 Default posture when the user has not asked for something new: finish the task in this turn, verify it
 in this turn, and report what was and was not checked. Do not ask permission for work already requested.
 
+## Verification cost: pick the tests that import what you touched
+
+`python -m tools.check --full` runs 611 tests and costs 5.5 minutes; it is a round-end gate, not a
+verification loop. For a change to `trainer/loop.py`, `trainer/nsbatch.py` or `bench/gain_curve.py` the
+right command is the tests that import those modules, which is 13 s:
+
+    python -m pytest tests/test_skeleton.py tests/test_loop_muon.py tests/test_gain_curve.py         tests/test_muon2.py tests/test_loop.py -q
+
+Two failures in a row on the same gate means read the gate: `tools/check.py` says which of the two
+end gates failed, and a stale `docs/SKELETON.md` fails both `skeleton` and `tests` (via
+`tests/test_skeleton.py`) — one `python -m tools.skeleton` fixes both, so never re-run the suite to
+"see if it passes now".
+
 ## Context budget: the repo does not fit in the window
 
 Roughly 240k tokens of tracked text; the window is about 180k. Reading it whole is not possible, so
@@ -346,3 +359,26 @@ python -m tools.jobs run <job> --yes    # pay the quoted minutes; appends docs/R
   belongs on Kaggle (30 GPU-h/week) rather than here.
 - Do not retune a knob that measured below the gate twice. Do not edit numbers in
   `docs/MEASURED.md`; append a section with the protocol instead.
+
+## Silent-flag rule (two arms were wasted learning it, 2026-11-28)
+
+A flag that changes nothing unless another flag is set must raise, and a run that cannot do any work
+must raise. Both bit on the same afternoon: `--boundary` without `--qat` trained EXACTLY the plain arm
+(queue id 18 was a duplicate of id 16, bit-identical loss lines), and `--resume ck.pt-090000.pt --steps 700`
+ran zero steps and reported success ("0 steps in 0.0 s", ids 17/19). Guards live in
+`trainer/train.py::_refuse_silent_flags` and are pinned by `tests/test_train_flags.py`. When you add a flag
+that depends on another one, add it to that function in the same commit.
+
+## Queue writes race (four trainers on one GPU, 2026-11-28 15:19)
+
+`tools/sched.py::_atomic_write` wrote every document through ONE shared `queue.json.tmp`. A CLI `add`/`rm`
+racing the supervisor's save truncated that temp, so the supervisor's "status = running" write was replaced
+by the older document, the entry looked queued on the next tick, and the job was launched again: **id 25
+started four times, four trainers on a 4 GB card**. Fixed by a per-write temp name (`<name>.<pid>-<us>.tmp`)
+plus a retry on `PermissionError`, a re-read guard in `_start_ready` before every spawn, and
+`tests/test_sched.py::test_concurrent_writers_never_lose_an_entry`. Symptom to watch for: the same "started
+<name> (id N)" line repeated in `logs/sched/supervisor.log` and `nvidia-smi` showing more compute apps than
+`python -m tools.sched status` shows running.
+
+A test that spawns writers must be given a temporary path: the first version of that test wrote the REAL
+`_sched/queue.json` and destroyed the live queue.

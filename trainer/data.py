@@ -95,6 +95,23 @@ def write_shards(text_path, tok, out_dir, tokens_per_shard=100_000_000, dtype=np
     return manifest
 
 
+def open_shards(out_dir, budget_gib=2.0):
+    """A Shards view that caches to RAM when the corpus fits a budget, and says which it did.
+
+    A memmap batch is 16k scattered reads and measured 51.6 ms of a 204 ms step (bench/data_path.py);
+    cached it is 0.12 ms. Whether the corpus fits is a fact, not a preference, so the choice is made
+    here once and announced, never guessed per call site.
+    """
+    view = Shards(out_dir)
+    nbytes = view.bytes_on_disk
+    if nbytes <= budget_gib * 2**30:
+        print("data: %s is %.1f MiB, cached in RAM (a memmap batch costs ~50 ms/step)" % (out_dir, nbytes / 2**20))
+        return Shards(out_dir, cache=True)
+    print("data: %s is %.1f GiB, over the %.1f GiB cache budget -- memmapped, ~50 ms/step of page faults"
+          % (out_dir, nbytes / 2**30, budget_gib))
+    return view
+
+
 def load_manifest(out_dir):
     return json.loads((pathlib.Path(out_dir) / "manifest.json").read_text(encoding="utf-8"))
 
@@ -117,6 +134,10 @@ class Shards:
             raise ValueError("manifest says %d tokens, shards hold %d"
                              % (self.manifest["tokens"], sizes.sum()))
         self.sizes = sizes
+
+    @property
+    def bytes_on_disk(self):
+        return int(sum(len(s) * s.dtype.itemsize for s in self.shards))
 
     @property
     def total_tokens(self):

@@ -1,7 +1,11 @@
 """Price Muon on this card: MACs per Newton-Schulz chain per shape against a training step, optionally timed.
 
-Muon's cost is arithmetic, not launches (`train_step` is 204 ms with GPU-busy 196 / CPU-busy 197), so the
-question worth asking is how many MACs the chain adds and what this GPU charges for them at these shapes.
+The premise this file was written on -- "Muon's cost is arithmetic, not launches" -- is FALSIFIED by the
+muon2 wall-clock arms (`docs/MEASURED.md`, 2026-11-27 01:44): the chain runs at 0.45 TFLOP/s, 24% of this
+card's cuBLAS fp32 rate, and grouping same-shape matrices into one `bmm` (`bench/ns_batch.py`) is the lever
+that changes it. The MAC count below is still the right denominator for an efficiency figure, and note it
+covers the per-layer weights only: `trainer/loop.py` orthogonalises every `p.dim() >= 2` tensor, so the tied
+embedding's 36% is missing from `model_macs`.
 
     python -m bench.muon_cost                        # MICRO, SMALL, REFERENCE, analytic
     python -m bench.muon_cost --rung reference --time   # needs the card free
@@ -37,6 +41,16 @@ def model_macs(cfg, steps):
 def train_macs(cfg, batch=8, seq=512):
     """6 MACs per parameter per token for a dense forward and backward, as an order-of-magnitude anchor."""
     return 6 * sum(p.numel() for p in TinyLM(cfg).parameters()) * batch * seq
+
+
+def step_ratio(cfg, steps=5, share=None):
+    """Predicted Muon/AdamW step-time ratio: 1 + the NS chain's share of a step's MACs.
+
+    Assumes both paths reach the same MAC rate. Measured at the small rung: predicted 1.139, actual 1.18;
+    micro 1.072 predicted, 1.054 measured. Feed `share` to price the variant that spares the embedding.
+    """
+    share = model_macs(cfg, steps) / train_macs(cfg) if share is None else share
+    return 1.0 + share
 
 
 def time_chain(cfg, steps, device="cuda", reps=5):
