@@ -122,5 +122,7 @@ Consequences for this file:
 - The 40-token cut in the page is gone: `STORY` is 160 and a story ends when the model says so.
 - Everything about speed, memory, the kernel and the tokenizer stands; those were never weight-dependent.
 - Self-NLL at the page sampler, 10 seeds x 200 tokens: shipped 4-bit artifact **0.7099** (d2 0.904,
-  rep 0.056) vs pre-ship artifact 0.8334. Reference prose teacher-forced: **0.6691 nats**.
+  rep 0.056) vs pre-ship artifact 0.8334, and the page default moved to temp 0.6 / top-k 20 / penalty 1.05
+  (0.6389 nats vs 0.7099 at the old temp 0.55 / penalty 1.1, paired 10 seeds). Reference prose
+  teacher-forced: **0.6691 nats**.
 - Live numbers: 9.48 ms/token (105 tok/s), page 101.3 tok/s, 6.0 G-MAC/s, page 11.53 MiB.

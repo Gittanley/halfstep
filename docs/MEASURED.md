@@ -9352,3 +9352,10 @@ in-page over CDP 101.3 tok/s, 6.0 G-MAC/s.
 New guard: `tests/test_wasm_export.py` decodes `model.bin` back to tensors and compares every one to the
 artifact (atol 1e-6), for 8-bit, 4-bit and a bitcos artifact, plus the missing-gamma refusal. Fed the old
 derivation it fails on all 8 block matrices, so the check has teeth.
+
+Sampler grid on the faithful model (18 cells: temp 0.55/0.60/0.65 x top-k 20/40 x penalty 1.05/1.10/1.15,
+6 seeds x 200 tokens, page kernel, `logs/sampler_sweep.log`): every cell with penalty 1.05 beat its 1.10 and
+1.15 counterparts by 0.09-0.13 self-nats, and temp 0.60 / top-k 20 / penalty 1.05 was the minimum. Re-run at
+10 seeds, paired: **0.6389** nats (d2 0.886, rep 0.058) vs **0.7099** (d2 0.904, rep 0.056) for the old page
+default of temp 0.55 / penalty 1.10. The page now ships the winner; a lower penalty costs 0.018 distinct-2,
+which is small next to 0.071 nats.

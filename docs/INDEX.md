@@ -58,7 +58,7 @@ authoritative for numbers.
   Silent-flag rule (two arms were wasted learning it, 2026-11-28)  #:363
   Queue writes race (four trainers on one GPU, 2026-11-28 15:19)  #:372
 
-## docs/MEASURED.md (9354 lines, 591.7 KB)
+## docs/MEASURED.md (9361 lines, 592.3 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25

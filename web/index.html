@@ -41,7 +41,7 @@
     <input id="prompt" type="text" value="Once upon a time there was a little girl named Lily.">
     <div class="row" style="margin-top:14px">
       <div><label for="len">Tokens <span id="lenv">64</span></label><input id="len" type="range" min="8" max="256" step="8" value="64"></div>
-      <div><label for="temp">Temperature <span id="tempv">0.55</span></label><input id="temp" type="range" min="0.2" max="1.4" step="0.05" value="0.55"></div>
+      <div><label for="temp">Temperature <span id="tempv">0.60</span></label><input id="temp" type="range" min="0.2" max="1.4" step="0.05" value="0.6"></div>
       <div style="flex:0 0 auto"><button id="go">Generate</button></div>
     </div>
     <div id="out" style="margin-top:16px">—</div>
@@ -69,7 +69,7 @@
   JavaScript: highest-ranked merge first, whitespace collapsed, byte fallback for unseen characters. It
   matches the Python SentencePiece encoder on 200/200 held-out lines (57,882 characters). Weights are
   fetched once (8.5 MiB) and cached by the browser. Stories end at the model's own end-of-text token, or
-  at 160 tokens, sampled at temperature 0.55 with top-k 20 and a 1.1 repetition penalty. One story is
+  at 160 tokens, sampled at temperature 0.6 with top-k 20 and a 1.05 repetition penalty. One story is
   about as far as a 30M-parameter ternary model holds together: a longer run starts repeating the same
   plot beat, which is the model's size showing, not the sampler's. Speed is one core: every generated token multiplies all 29.6M weights
   (59M multiply-adds), so the same kernel measures about 75 tok/s on one desktop CPU core and about 8 tok/s
@@ -99,10 +99,11 @@ const ex = await (async () => {
 
 const logits = () => new Float32Array(ex.e.memory.buffer, ex.e.hst_logits(), ex.e.hst_vocab());
 
-// top-k 20 with a repetition penalty, measured best of the grid in _tmp/ablate.mjs (5-14 seeds,
-// 80-200 tokens): self-NLL 2.57 nats, distinct-2 0.86, looping 0.17 at temp 0.55. It also beats
-// a tail cut on both text and speed, because one insertion pass replaces two full-vocabulary passes.
-const PENALTY = 1.1, TOPK = 20;
+// top-k 20 with a repetition penalty: the lowest self-NLL in a 18-cell grid on the shipped artifact
+// (temp 0.55/0.6/0.65 x top-k 20/40 x penalty 1.05/1.1/1.15, 6 seeds, 200 tokens each; re-run at 10
+// seeds: temp 0.6 / penalty 1.05 reads 0.6389 nats vs 0.7099 for the old temp 0.55 / penalty 1.1).
+// A top-k cut beats a tail cut on text and speed, because one insertion pass replaces two full passes.
+const PENALTY = 1.05, TOPK = 20;
 
 function sample(lg, temp, rnd, seen) {
   const ci = new Int32Array(TOPK).fill(-1), cv = new Float64Array(TOPK).fill(-Infinity);
