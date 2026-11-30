@@ -22,7 +22,7 @@ python -m http.server 8799 -d web     # http://localhost:8799/
 | generation | **9.5 ms/token** median of five (105 tok/s) | 64 tokens, `node wasm/bench.js --gen 64` |
 | generation, 8-bit embedding control | 9.5 ms/token median of five | same binary, `_tmp/model8.bin` |
 | throughput | 6.7 G-MAC/s (2 MACs per parameter per token) | same run |
-| in the page, over CDP | **78.6 tok/s**, 64 tokens, load machine | `node _tmp/browser_check.mjs` |
+| in the page, over CDP | **101.3 tok/s**, 64 tokens, load machine | `node _tmp/browser_check.mjs` |
 | logits vs PyTorch | worst abs diff **6.7e-06**, same argmax | `wasm/ref_logits.py` + `wasm/bench.js --check` |
 | tokens on the wire | exact: 200/200 held-out lines, 57,882 characters | `tests/test_wasm_vocab.py` |
 
@@ -71,8 +71,8 @@ an int8 workspace once at init, so generation keeps the int8 row loop and measur
 
 ## One-click page and the public copy
 
-`python -m wasm.bundle_page` inlines the kernel (base64), the tokenizer table and the 10.49 MiB of weights
-into a single `web/halfstep.html` (14.19 MiB) whose inline module also starts generation on load, so
+`python -m wasm.bundle_page` inlines the kernel (base64), the tokenizer table and the 8.5 MiB of weights
+into a single `web/halfstep.html` (11.53 MiB) whose inline module also starts generation on load, so
 double-clicking the file produces prose with no server and no network. Verified from `file://` in headless
 Chrome: state `generating`, 64 tokens, **85.6 tok/s**, 5.1 G-MAC/s, correct prose.
 The same file is published at <https://gittanley.github.io/halfstep-demo/> (measured there through CDP:
@@ -106,3 +106,21 @@ model's size showing.
 
 `wasm/export_model.py` no longer has `--emb-bits`: the kernel reads int8 embedding rows, and the 4-bit
 branch silently produced byte-fallback garbage.
+
+## 2026-11-30 04:4x -- every prose number above this line was measured on a 0.63x model
+
+`wasm/export_model.py` recomputed each block matrix's per-row `gamma` from dequantised weights, so the whole
+browser model ran at 63% scale. It read 4.1511 nats on a TinyStories window where the artifact reads 1.1189,
+and the user's pasted reference prose scored 3.26 nats instead of the 0.6691 it scores now. The parity test
+did not catch it because the reference was derived the same way (see `docs/MEASURED.md` 2026-11-30 04:4x).
+
+Consequences for this file:
+
+- **"Prose degrades after roughly 40 tokens" and "it invents words" are FALSIFIED.** Both were artifacts of
+  the scale bug. On the faithful model a story runs to its own end-of-text token (617-695 characters,
+  ~150 tokens) and the words are real: *"...Lily said, 'I can't climb the tree, but I want to succeed.'"*
+- The 40-token cut in the page is gone: `STORY` is 160 and a story ends when the model says so.
+- Everything about speed, memory, the kernel and the tokenizer stands; those were never weight-dependent.
+- Self-NLL at the page sampler, 10 seeds x 200 tokens: shipped 4-bit artifact **0.7099** (d2 0.904,
+  rep 0.056) vs pre-ship artifact 0.8334. Reference prose teacher-forced: **0.6691 nats**.
+- Live numbers: 9.48 ms/token (105 tok/s), page 101.3 tok/s, 6.0 G-MAC/s, page 11.53 MiB.

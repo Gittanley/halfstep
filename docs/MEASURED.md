@@ -9311,3 +9311,44 @@ flips when live p falls below p_inf, which the schedule reproduces only if its r
 Id 144 is VOID, not a null: `--step-mask 0.5 0.05 --step-mask-g 16` was refused at startup by the
 `--step-mask-g` guard (a solved amplitude ignores a pinned `a`). The guard fired as designed; no GPU time
 was spent.
+
+## 2026-11-30 04:4x -- the browser model was running at 0.63x scale: every demo prose number before this block is void
+
+The user pasted seven fluent TinyStories passages and asked whether the demo could reach that quality. It
+could and already nearly did: the demo's own model reads those passages as *easy* text once it is given the
+right weights.
+
+| measurement | value |
+|---|---:|
+| reference prose (7 pasted stories, teacher-forced, wasm kernel) | **0.6691 nats** (se 0.0241) |
+| native TinyStories window, 219 tokens, wasm kernel | **1.1189 nats** = torch 1.1189 exactly |
+| same window, browser model before the fix | 4.1511 nats |
+| same window, `load_compressed` in torch | 1.1189 nats |
+
+Root cause: `wasm/export_model.py::ternary_codes` recomputed each block matrix's per-row `gamma` as
+`w.abs().mean(dim=1)` over the **already dequantised** matrix. That returns `gamma * (non-zero share)`
+= 0.63 gamma, so every one of the 32 block matrices in `web/model.bin` was 63% of its stored size (row 0 of
+`blocks.0.qkv.weight`: 0.0217 vs 0.0137, 66% of entries differing, corr 0.9996). The kernel matched its own
+reference to 6.7e-06 the whole time: `wasm/ref_logits.py::quantised_state` derived its reference through the
+same transform, so the parity test compared two copies of the bug. **A parity test against a reference
+derived by the same transform proves nothing.**
+
+Fix: `stored_state(path)` reads codes + `|gamma` (and the packed `emb.weight` + `|scale`, `pos.weight` +
+`|scale`) exactly as the artifact stores them, unpacking `meta_bitcos` when present and refusing loudly
+without a stored scale; emb is written verbatim when the artifact already holds the requested width (writing
+a nibble-packed table through `pack_nibbles` a second time halved it). `wasm/ref_logits.py::quantised_state`
+is now `load_compressed` truth with only the kernel's real loss applied (emb/pos integer rounding).
+
+After the fix, page sampler (temp 0.55, top-k 20, penalty 1.1, 200 tokens, 10 seeds): shipped 4-bit artifact
+self-nats **0.7099**, d2 0.904, rep 0.056 vs pre-ship artifact correctly exported **0.8334**, d2 0.899,
+rep 0.047. The v35 patch A/B repeated through the corrected view: base 0.7491, scales 0.7532, rank-2
+0.7532 -> the patch still buys nothing in prose (the earlier null stands, now on a faithful model).
+
+Prose holds to the model's own end-of-text token (~150 tokens, 617-695 chars) and nothing in currently
+recorded output "invents words" - that claim was measured on the 0.63x model and is FALSIFIED here. Repeated
+plot beats past one story remain the real ceiling. Speed unchanged: 9.48 ms/token median of five (105 tok/s),
+in-page over CDP 101.3 tok/s, 6.0 G-MAC/s.
+
+New guard: `tests/test_wasm_export.py` decodes `model.bin` back to tensors and compares every one to the
+artifact (atol 1e-6), for 8-bit, 4-bit and a bitcos artifact, plus the missing-gamma refusal. Fed the old
+derivation it fails on all 8 block matrices, so the check has teeth.

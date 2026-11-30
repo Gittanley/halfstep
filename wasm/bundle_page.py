@@ -1,7 +1,7 @@
 """Bundle the demo into ONE html file: double-click it and it generates prose, no server, no downloads.
 
 The served page (`web/index.html`) fetches three siblings, which file:// forbids. This packs the kernel
-(base64, 30 KB), the tokenizer table and the weights (base64, 10.5 MiB -> 14 MB of text) into the page and
+(base64, 30 KB), the tokenizer table and the weights (base64, 8.5 MiB -> 14 MB of text) into the page and
 inlines `vocab.js` so nothing is imported. Output: `web/halfstep.html`.
 
     python -m wasm.bundle_page
@@ -40,8 +40,8 @@ def bundle() -> pathlib.Path:
         ('import { makeVocab } from "./vocab.js";', vocab_js),
         (FETCH_BLOCK, INLINE_BLOCK),
         (
-            "Weights are\n  fetched once (10.5 MiB) and cached by the browser.",
-            "This page is\n  self-contained: the kernel, the tokenizer table and the 10.5 MiB of weights are "
+            "Weights are\n  fetched once (8.5 MiB) and cached by the browser.",
+            "This page is\n  self-contained: the kernel, the tokenizer table and the 8.5 MiB of weights are "
             "embedded in it.",
         ),
     ):

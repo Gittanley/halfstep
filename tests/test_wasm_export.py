@@ -1,0 +1,128 @@
+"""The binary the browser runs must be the artifact, not a re-derivation of it.
+
+The bug this pins (2026-11-30): the exporter computed each block matrix's gamma as
+`w.abs().mean(dim=1)` over the ALREADY dequantised matrix, i.e. gamma * (non-zero share) = 0.63 gamma.
+Every block matrix in the browser was 63% of its stored size. The kernel matched its own reference to
+6.7e-06 the whole time, because that reference was derived by the same transform: a parity test against
+a suspect derivation proves nothing. So this test reads the bytes back and compares them to the artifact.
+"""
+
+import struct
+
+import numpy as np
+import pytest
+import torch
+
+from trainer.configs import get
+from trainer.export import load_compressed, save_compressed
+from trainer.model import TinyLM
+from trainer.q158 import CODES_PER_BYTE, DECODE
+from wasm.export_model import build, pack_nibbles, stored_state
+
+
+def _artifact(tmp_path, emb_bits, bitcos=False):
+    cfg = get("tiny").model
+    model = TinyLM(cfg)
+    path = tmp_path / "art.npz"
+    save_compressed(model, path, emb_bits=emb_bits, bitcos=bitcos)
+    return cfg, model, path
+
+
+def _read_binary(blob, cfg, emb_bits):
+    """Parse the flat file back into float tensors, mirroring wasm/hst.c."""
+    assert blob[:4] == b"HST2"
+    ver, vocab, ctx, d, layers, heads, ffn = struct.unpack("<7i", blob[4:32])
+    assert (vocab, ctx, d, layers, heads, ffn) == (cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn)
+    tied, swiglu, bits = struct.unpack("<3i", blob[32:44])
+    assert ver == 2 and bits == emb_bits
+    off = 44
+    out = {}
+    for layer in range(layers):
+        for name in ("qkv", "proj", "w1", "w2"):
+            rows, cols = {"qkv": (3 * d, d), "proj": (d, d), "w1": (ffn, d), "w2": (d, ffn)}[name]
+            nbytes = rows * cols // CODES_PER_BYTE
+            codes = np.frombuffer(blob[off : off + nbytes], dtype=np.uint8).reshape(rows, cols // CODES_PER_BYTE)
+            off += nbytes
+            gamma = np.frombuffer(blob[off : off + rows * 4], dtype="<f4")
+            off += rows * 4
+            q = np.empty((rows, cols), dtype=np.int8)
+            for lane in range(CODES_PER_BYTE):
+                q[:, lane::CODES_PER_BYTE] = DECODE[(codes >> (2 * lane)) & 3]
+            out["blocks.%d.%s.weight" % (layer, name)] = torch.from_numpy(q.astype(np.float32)) * torch.tensor(
+                gamma[:, None]
+            )
+    cells = vocab * d
+    nbytes = cells // 2 if emb_bits == 4 else cells
+    raw = np.frombuffer(blob[off : off + nbytes], dtype=np.uint8)
+    off += nbytes
+    top = (1 << (emb_bits - 1)) - 1
+    if emb_bits == 4:
+        pair = raw.reshape(-1, 1)
+        codes = np.empty(cells, dtype=np.int8)
+        codes[0::2] = (pair[:, 0] & 15).astype(np.int8) - top
+        codes[1::2] = (pair[:, 0] >> 4).astype(np.int8) - top
+    else:
+        codes = raw.view(np.int8)
+    scale = np.frombuffer(blob[off : off + vocab * 4], dtype="<f4")
+    off += vocab * 4
+    out["emb.weight"] = torch.from_numpy(codes.reshape(vocab, d).astype(np.float32)) * torch.tensor(scale[:, None])
+    pos = np.frombuffer(blob[off : off + ctx * d], dtype=np.int8).reshape(ctx, d)
+    off += ctx * d
+    pscale = np.frombuffer(blob[off : off + ctx * 4], dtype="<f4")
+    off += ctx * 4
+    out["pos.weight"] = torch.from_numpy(pos.astype(np.float32)) * torch.tensor(pscale[:, None])
+    for layer in range(layers):
+        for ln in ("ln1", "ln2"):
+            for p in ("weight", "bias"):
+                key = "blocks.%d.%s.%s" % (layer, ln, p)
+                out[key] = torch.from_numpy(np.frombuffer(blob[off : off + d * 4], dtype="<f4").copy())
+                off += d * 4
+    for key in ("lnf.weight", "lnf.bias"):
+        out[key] = torch.from_numpy(np.frombuffer(blob[off : off + d * 4], dtype="<f4").copy())
+        off += d * 4
+    return out, off
+
+
+@pytest.mark.parametrize("emb_bits", [8, 4])
+def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits):
+    cfg, model, path = _artifact(tmp_path, emb_bits)
+    truth = TinyLM(cfg)
+    load_compressed(path, truth)
+    ref = truth.state_dict()
+    dst = tmp_path / "model.bin"
+    with dst.open("wb") as f:
+        build(cfg, ref, stored_state(path), f, emb_bits)
+    got, end = _read_binary(dst.read_bytes(), cfg, emb_bits)
+    assert end == dst.stat().st_size, "header + payload must account for every byte"
+    for key, want in ref.items():
+        assert torch.allclose(got[key], want.float(), atol=1e-6), "%s differs from the artifact" % key
+
+
+def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path):
+    """Artifacts that store zero-masks + signs instead of 2-bit codes must export identically."""
+    cfg, _model, path = _artifact(tmp_path, 8, bitcos=True)
+    truth = TinyLM(cfg)
+    load_compressed(path, truth)
+    dst = tmp_path / "model.bin"
+    with dst.open("wb") as f:
+        build(cfg, truth.state_dict(), stored_state(path), f, 8)
+    got, _ = _read_binary(dst.read_bytes(), cfg, 8)
+    for key, want in truth.state_dict().items():
+        assert torch.allclose(got[key], want.float(), atol=1e-6), "%s differs from the artifact" % key
+
+
+def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path):
+    cfg, _model, path = _artifact(tmp_path, 8)
+    with np.load(path, allow_pickle=False) as z:
+        arrays = {name: z[name] for name in z.files}
+    del arrays["blocks.0.qkv.weight|gamma"]
+    broken = tmp_path / "broken.npz"
+    np.savez(broken, **arrays)
+    with pytest.raises(SystemExit, match="without \\|gamma"):
+        stored_state(broken)
+
+
+def test_pack_nibbles_is_low_nibble_first():
+    q = np.array([[-7, 0, 3, 7]], dtype=np.int8)
+    blob = pack_nibbles(q, 4)
+    assert blob.tolist() == [0x70, 0xEA], "low nibble holds the first element, offset by +7"

@@ -68,10 +68,10 @@
   <div class="note" id="foot">The tokenizer is the model's own 8k SentencePiece BPE table, reimplemented in
   JavaScript: highest-ranked merge first, whitespace collapsed, byte fallback for unseen characters. It
   matches the Python SentencePiece encoder on 200/200 held-out lines (57,882 characters). Weights are
-  fetched once (10.5 MiB) and cached by the browser. Stories are cut at 40 tokens and sampled at
-  temperature 0.55 with top-k 20 and a 1.1 repetition penalty: that is where this 30M model still reads
-  as prose. Longer runs keep the grammar for about a clause and then invent words, which is the model's
-  size showing, not the sampler's. Speed is one core: every generated token multiplies all 29.6M weights
+  fetched once (8.5 MiB) and cached by the browser. Stories end at the model's own end-of-text token, or
+  at 160 tokens, sampled at temperature 0.55 with top-k 20 and a 1.1 repetition penalty. One story is
+  about as far as a 30M-parameter ternary model holds together: a longer run starts repeating the same
+  plot beat, which is the model's size showing, not the sampler's. Speed is one core: every generated token multiplies all 29.6M weights
   (59M multiply-adds), so the same kernel measures about 75 tok/s on one desktop CPU core and about 8 tok/s
   on a 2016 phone. Nothing is being truncated on a slow device: slower is only slower.</div>
 </main>
@@ -145,9 +145,9 @@ $("go").onclick = async () => {
   const t0 = performance.now();
   for (const t of promptIds) ex.e.hst_step(t);
   const prefillMs = performance.now() - t0;
-  // One story is capped at STORY tokens: grammar holds for about 40 tokens and then drifts, so short
+  // One story ends at the model's end-of-text token or STORY tokens, whichever comes first
   // stories read far better than one long ramble while the slider still buys more of them.
-  const STORY = 40;
+  const STORY = 160;
   let out = [...promptIds], done = 0, marks = [], story = "", last = -1, cutAt = -1, storyTok = 0, seen = new Uint8Array(ex.vocab.vocab);
   $("state").textContent = "generating";
   const genStart = performance.now();

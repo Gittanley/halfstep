@@ -22,10 +22,36 @@ import torch
 from trainer.configs import get
 from trainer.export import load_compressed, read_cfg
 from trainer.model import TinyLM
-from trainer.q158 import CODES_PER_BYTE, encode_value
+from trainer.q158 import CODES_PER_BYTE, encode_value, unpack_bitcos
 
 MAGIC = b"HST2"
 TERNARY = ("qkv", "proj", "w1", "w2")
+
+
+def stored_state(path):
+    """Codes, gamma and integer tables exactly as the artifact stores them.
+
+    Never recompute a per-row scale from dequantised weights: `w.abs().mean(dim=1)` over an already
+    quantised matrix returns gamma * (non-zero share), which scaled every block matrix to 0.63 of its
+    stored size and made the browser model read 4.1511 nats against the artifact's 1.1189 on one
+    TinyStories window (2026-11-30). tests/test_wasm_export.py fails if the two ever diverge again.
+    """
+    state = {}
+    with np.load(path, allow_pickle=False) as z:
+        bitcos = set(z["meta_bitcos"].tolist()) if "meta_bitcos" in z.files else set()
+        for name in z["meta_ternary"].tolist():
+            codes = z[name]
+            if name in bitcos:
+                codes = unpack_bitcos(codes)
+            if name + "|gamma" not in z.files:
+                raise SystemExit("artifact stores %s without |gamma; cannot export it faithfully" % name)
+            state[name] = (codes, z[name + "|gamma"])
+        for name in ("emb.weight", "pos.weight"):
+            if name not in z.files or name + "|scale" not in z.files:
+                raise SystemExit("artifact stores %s without |scale" % name)
+            state[name] = (z[name], z[name + "|scale"])
+        state["meta_int8"] = set(z["meta_int8"].tolist()) if "meta_int8" in z.files else set()
+    return state
 
 
 def ternary_codes(w):
@@ -68,7 +94,7 @@ def load_model(path):
     return cfg, model.float().state_dict()
 
 
-def build(cfg, sd, out, emb_bits=8):
+def build(cfg, sd, state, out, emb_bits=8):
     if emb_bits not in (8, 4):
         raise SystemExit("--emb-bits must be 8 or 4, got %r" % (emb_bits,))
     if emb_bits == 4 and cfg.d % 8:
@@ -78,15 +104,22 @@ def build(cfg, sd, out, emb_bits=8):
     out.write(struct.pack("<3i", int(cfg.tied), int(cfg.swiglu), emb_bits))
     for layer in range(cfg.layers):
         for name in TERNARY:
-            w = sd["blocks.%d.%s.weight" % (layer, name)]
-            codes, gamma = ternary_codes(w)
-            out.write(codes.tobytes())
+            key = "blocks.%d.%s.weight" % (layer, name)
+            codes, gamma = state[key]
+            out.write(np.ascontiguousarray(codes, dtype=np.uint8).tobytes())
             out.write(gamma.astype("<f4").tobytes())
-    hi, hi_scale = int_rows(sd["emb.weight"], emb_bits)
-    out.write((hi if emb_bits == 8 else pack_nibbles(hi)).tobytes())
+    # the embedding is written at the width the artifact stores when the caller asks for that width;
+    # any other width re-quantises the stored table, which is a measured nats cost, not a free step
+    hi, hi_scale = state["emb.weight"]
+    if "emb.weight|%d" % emb_bits in state["meta_int8"]:
+        blob = hi  # already at the requested width, already packed (4 bits = two nibbles per byte)
+    else:
+        q, hi_scale = int_rows(sd["emb.weight"], emb_bits)
+        blob = q if emb_bits == 8 else pack_nibbles(q, emb_bits)
+    out.write(np.ascontiguousarray(blob, dtype=np.uint8).tobytes())
     out.write(hi_scale.astype("<f4").tobytes())
-    pos, pos_scale = int8_rows(sd["pos.weight"])
-    out.write(pos.tobytes())
+    pos, pos_scale = state["pos.weight"]
+    out.write(np.ascontiguousarray(pos, dtype=np.int8).tobytes())
     out.write(pos_scale.astype("<f4").tobytes())
     for layer in range(cfg.layers):
         for ln in ("ln1", "ln2"):
@@ -103,10 +136,11 @@ def main():
     ap.add_argument("--emb-bits", type=int, default=8, choices=(8, 4))
     args = ap.parse_args()
     cfg, sd = load_model(args.src)
+    state = stored_state(args.src)
     dst = pathlib.Path(args.out)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with dst.open("wb") as f:
-        build(cfg, sd, f, args.emb_bits)
+        build(cfg, sd, state, f, args.emb_bits)
     info = {
         "src": args.src,
         "bytes": dst.stat().st_size,

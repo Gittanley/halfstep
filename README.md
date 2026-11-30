@@ -75,17 +75,21 @@ start web/halfstep.html                # or double-click it: it starts generatin
 logits match PyTorch to 6.7e-06. The split version (`web/index.html`) fetches `web/model.bin`,
 `web/hst.wasm` and `web/vocab.json` over HTTP and is the faster way to iterate. The BPE encoder is
 reimplemented in JavaScript and matches SentencePiece on 200/200 held-out lines. Online copy:
-<https://gittanley.github.io/halfstep-demo/> — what it writes is a 30M model's text, capped at 40 tokens
-per story for the reason given under "What does not work".
+<https://gittanley.github.io/halfstep-demo/> — what it writes is a 30M model's text: one TinyStories-length
+story, ending at the model's own end-of-text token, for the reason given under "What does not work".
 
 ## What does not work, and why
 
 This is the part a reader should trust most, because it is the part that cost the most to learn:
 
-- **The prose is mediocre and that is the model, not the demo.** A 30M-parameter ternary model holds
-  grammar for about 40 generated tokens and then invents words ("beasted", "Hermalia"). Measured at
-  every sampler setting tried (temperature 0.45–0.7, top-k 5–40, repetition penalty 1.0–1.15), so it is
-  the ceiling of the checkpoint, not a tuning failure. The page says so and cuts each story at 40 tokens.
+- **The prose is one story long, and that is the model, not the demo.** A 30M-parameter ternary model
+  writes a coherent TinyStories-length passage (~150 tokens, e.g. *"Lily said, 'I can't climb the tree, but
+  I want to succeed.'"*) and then starts repeating the same plot beat with new nouns. That is the ceiling
+  of the checkpoint, not a sampler setting: it reproduces at temperature 0.45–0.7, top-k 5–40 and
+  repetition penalty 1.0–1.15. (An earlier version of this file claimed the model "invents words" after 40
+  tokens. That was a bug in the model exporter — every block matrix shipped at 63% scale — not the model,
+  see `docs/MEASURED.md` 2026-11-30 04:4x. The export now has a test that decodes the binary back and
+  compares it to the artifact tensor by tensor.)
 - **Better held-out loss does not buy better prose.** The artifact repaired to 1.4307 nats generates
   *worse* free-running text than the artifact it replaced (1.5050) — 3.0σ worse on 14 paired seeds. Post-hoc
   repair minimises teacher-forced loss on one held-out draw, which does not order generation quality.

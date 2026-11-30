@@ -12,36 +12,28 @@ import argparse
 import numpy as np
 import torch
 
-from trainer import q158
 from trainer.configs import get
 from trainer.export import load_compressed, read_cfg
 from trainer.model import TinyLM
-from wasm.export_model import int_rows, ternary_codes
+from wasm.export_model import int_rows
 
 
 def quantised_state(path, emb_bits=8):
+    """The ARTIFACT's weights -- independent of how the exporter derives them.
+
+    Building this reference from `ternary_codes(load_compressed(...))` recomputed every gamma from
+    dequantised weights and hid a 0.63x scale error in the browser model behind a 6.7e-06 parity
+    (2026-11-30). The only lossy step left here is the int width of emb/pos, which the kernel really
+    does store at 4/8/8 bits.
+    """
     cfg = read_cfg(path) or get("reference").model
     model = TinyLM(cfg)
     load_compressed(path, model)
     sd = model.float().state_dict()
-    out = {}
-    for layer in range(cfg.layers):
-        for name in ("qkv", "proj", "w1", "w2"):
-            key = "blocks.%d.%s.weight" % (layer, name)
-            codes, gamma = ternary_codes(sd[key])
-            rows, cols = codes.shape[0], codes.shape[1] * 4
-            q = np.empty((rows, cols), np.int8)
-            for lane in range(4):
-                q[:, lane::4] = q158.DECODE[(codes >> (2 * lane)) & 3]
-            out[key] = torch.from_numpy(q.astype(np.float32) * gamma[:, None])
-        for ln in ("ln1", "ln2"):
-            for p in ("weight", "bias"):
-                out["blocks.%d.%s.%s" % (layer, ln, p)] = sd["blocks.%d.%s.%s" % (layer, ln, p)]
+    out = dict(sd)
     for key in ("emb.weight", "pos.weight"):
         q, scale = int_rows(sd[key], emb_bits if key == "emb.weight" else 8)
         out[key] = torch.from_numpy(q.astype(np.float32) * scale[:, None])
-    out["lnf.weight"] = sd["lnf.weight"]
-    out["lnf.bias"] = sd["lnf.bias"]
     return cfg, out
 
 

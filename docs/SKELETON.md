@@ -3923,6 +3923,14 @@ that needs the body.
   def test_tok_per_s_does_not_order_the_rungs_but_the_mac_rate_does(): # micro reads 4.4x the tok/s of the reference rung while doing less work per second: quoting tok/s # across rungs is the mistake this module exists to prevent.  #:15  
   def test_the_cli_verdict_passes()  #:23  
 
+# tests/test_wasm_export.py (128 lines)
+  def _artifact(tmp_path, emb_bits, bitcos=False)  #:23  
+  def _read_binary(blob, cfg, emb_bits)  #:31  
+  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:87  
+  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:101  
+  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:114  
+  def test_pack_nibbles_is_low_nibble_first()  #:125  
+
 # tests/test_wasm_vocab.py (73 lines)
   ROOT = ...  #:13
   NODE = ...  #:14
