@@ -9290,3 +9290,24 @@ Cost accounting: +0.0117 nats at 512 batches and +0.0127 at 32 batches for -2.04
 free-running prose difference at the page's sampler is a 0.5-sigma null (the pre-4-bit run at penalty 1.0
 showed +0.119, so the penalty setting matters more than the bits). The per-row scale refit does not
 transfer to a 4-bit table: its per-row scale IS the quantisation grid (`logs/fit_v35_emb4.log` diverged).
+
+## 2026-11-30 04:2x -- Id 145: the open-loop mass schedule keeps 92% of the closed-loop gain without measuring anything
+
+Reference rung, from scratch, 3,000 steps, `--qat acts`, `--g-open 16` (S7: `p(t) = p_inf + (p0 - p_inf)
+exp(-rate t)` with the module's fitted p_inf/rate, amplitude from law 1.20, clipped at a_max), 1 seed.
+
+| arm | final val | vs AdamW control | what it needs at runtime |
+|---|---:|---:|---|
+| AdamW control (id 128 lineage) | 4.8600 | -- | nothing |
+| GCtrl16, closed loop (1.51) | **4.6373** | **-0.2227** | a live bump-mass measurement every step |
+| GCtrl16, open loop (id 145) | **4.6547** | **-0.2053** | a step counter |
+
+`--g-open 16` recovers 92.2% of the closed-loop gain for a schedule that is a closed-form function of the
+step index. That is the best answer available for a deployment that cannot afford `live_mass`: the same
+controller shape at 8% of the value it holds open-loop, and zero measurement cost. S7 is CONFIRMED at this
+horizon; the open question is whether the fitted rate survives a much longer run (law 1.52 says the sign
+flips when live p falls below p_inf, which the schedule reproduces only if its rate is right).
+
+Id 144 is VOID, not a null: `--step-mask 0.5 0.05 --step-mask-g 16` was refused at startup by the
+`--step-mask-g` guard (a solved amplitude ignores a pinned `a`). The guard fired as designed; no GPU time
+was spent.

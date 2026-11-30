@@ -58,7 +58,7 @@ authoritative for numbers.
   Silent-flag rule (two arms were wasted learning it, 2026-11-28)  #:363
   Queue writes race (four trainers on one GPU, 2026-11-28 15:19)  #:372
 
-## docs/MEASURED.md (9292 lines, 587.4 KB)
+## docs/MEASURED.md (9313 lines, 588.8 KB)
   Measured results: the training stack  #:1
   Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
   fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
@@ -414,6 +414,7 @@ authoritative for numbers.
   2026-11-30 02:4x -- PRE-REGISTERED predictions for ids 142-144 (no results yet)  #:9222
   2026-11-30 03:3x -- Id 140 verdict: the GCtrl16 pulse is net negative at 60k, but the off-switch recovers 60%   #:9238
   2026-11-30 04:1x -- 4-bit embedding ships into the wasm demo: parity 6.7e-06, same 9.5 ms/token, page 14.2 ->   #:9260
+  2026-11-30 04:2x -- Id 145: the open-loop mass schedule keeps 92% of the closed-loop gain without measuring an  #:9294
 
 ## docs/PLAN.md (626 lines, 53.2 KB)
   The plan  #:1
@@ -470,7 +471,7 @@ authoritative for numbers.
   9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
   9.2 What the quadratic instrument can and cannot do  #:432
 
-## docs/MATH.md (900 lines, 103.6 KB)
+## docs/MATH.md (907 lines, 104.1 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
   Tier 1 -- trivia, and the seeds of better questions  #:58
@@ -513,8 +514,8 @@ authoritative for numbers.
   1.50  Muon trades the floor for speed: same horizon, worse asymptote (+0.27 nats) and a slower exponent  #:748
   1.51  At equal wall clock a per-weight lever outbids the optimiser swap by ~6x  #:770
   1.52  A mass controller's gain is the time it spends ABOVE its own equilibrium mass; below it, it charges chur  #:787
-  1.53  Ternary checkpoints cannot be souped, and the averaging rule fails by destroying the dead zone  #:826
-  1.54  The STE gradient cannot rank code flips: its top 4,000 picks cost +5.9 nats and it predicted -72.9  #:854
+  1.53  Ternary checkpoints cannot be souped, and the averaging rule fails by destroying the dead zone  #:833
+  1.54  The STE gradient cannot rank code flips: its top 4,000 picks cost +5.9 nats and it predicted -72.9  #:861
 
 ## docs/FUNCTIONS.md (41 lines, 2.5 KB)
   Elementary-function prices (PLAN X.7)  #:1

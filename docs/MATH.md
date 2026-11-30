@@ -823,6 +823,13 @@ Two consequences, both testable:
 Falsifier: an arm with `--g-ctrl 16 --g-ctrl-off 1.2` that lands near -0.05 rather than near +0.14. If it
 lands between the two, the crossing is softer than a step and the rule is a rate, not a switch.
 
+**Open-loop corollary (2026-11-30, id 145).** The controller does not need the measurement, only the schedule:
+`a(t)` from `p(t) = p_inf + (p0 - p_inf) exp(-rate t)` with the state's own fitted rate gives **4.6547**
+against 4.6373 for the closed loop and 4.8600 for no controller at reference init-3000, i.e. **-0.2053 of the
+closed loop's -0.2227 (92.2%)** for a step counter in place of a per-step bump-mass evaluation. The schedule
+inherits every property of the law above, including its failure below `p_inf`, so a schedule is only as good
+as the rate it was fitted at.
+
 ## 1.53  Ternary checkpoints cannot be souped, and the averaging rule fails by destroying the dead zone
 
 Model soup averages the weights of runs that share an initialisation. After ternary quantisation a weight
