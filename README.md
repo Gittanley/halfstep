@@ -16,7 +16,7 @@ Two things live here:
 
 1. **A measured ternary training stack.** `trainer/` (PyTorch), `bench/` (~70 measurement programs),
    `tools/` (scheduler, preflight gates, timers), `docs/` (math, measurements, plan, literature).
-2. **A browser demo of the result.** `web/` — a 10.49 MiB ternary model, a 30 KB WebAssembly kernel with
+2. **A browser demo of the result.** `web/` — an 8.49 MiB ternary model, a 31 KB WebAssembly kernel with
    no libc, and a SentencePiece BPE encoder reimplemented in JavaScript.
 
 ## Try it in two minutes
@@ -44,7 +44,8 @@ thing in this repository and it should not be the first thing a reader forms an 
 | local training (GTX 1650 SUPER, fp32) | 94,545 steps × 4096 tok, 12.05 h, 8,925 tok/s | `docs/MEASURED.md` |
 | held-out loss, local hero | **1.4888 nats** (perplexity 4.43) | `logs/train_resume.log` |
 | held-out loss, Kaggle 2× T4 + fp16 | **1.4286 nats in 3.16 h** (68,105 tok/s) | `docs/MEASURED.md` |
-| in-browser generation, 1 thread | **95–118 tok/s**, 6.5 G-MAC/s, logits match PyTorch to 8.6e-6 | `wasm/bench.js` |
+| held-out loss, **shipped artifact** | **1.3956 nats at 6.83 MiB** (v35 hero, 4-bit embedding) | `docs/SHIP.md` |
+| in-browser generation, 1 thread | **95–105 tok/s**, 6.7 G-MAC/s, logits match PyTorch to 6.7e-6 | `wasm/bench.js` |
 | artifact: raw bytes → file bytes | file = **0.835 × raw ± 0.025** (zlib -9) | `docs/MATH.md` 1.49 |
 
 Lever prices, each against its own control at the reference rung (3000 steps, `--qat acts`, seed sd of a
@@ -65,13 +66,13 @@ not: see [docs/GRAVEYARD.md](docs/GRAVEYARD.md), where each refusal has the numb
 ## The demo
 
 ```bash
-python -m wasm.bundle_page             # builds web/halfstep.html (14.2 MiB, self-contained)
+python -m wasm.bundle_page             # builds web/halfstep.html (11.5 MiB, self-contained)
 start web/halfstep.html                # or double-click it: it starts generating prose immediately
 ```
 
-`web/halfstep.html` embeds the 10.49 MiB model, the 30 KB kernel and the tokenizer table, so it runs from
+`web/halfstep.html` embeds the 8.49 MiB model, the 31 KB kernel and the tokenizer table, so it runs from
 `file://` with no server, one thread, no WebGPU: **75 tok/s, 4.5 G-MAC/s, ~32 MiB of memory**, and its
-logits match PyTorch to 8.6e-06. The split version (`web/index.html`) fetches `web/model.bin`,
+logits match PyTorch to 6.7e-06. The split version (`web/index.html`) fetches `web/model.bin`,
 `web/hst.wasm` and `web/vocab.json` over HTTP and is the faster way to iterate. The BPE encoder is
 reimplemented in JavaScript and matches SentencePiece on 200/200 held-out lines. Online copy:
 <https://gittanley.github.io/halfstep-demo/> — what it writes is a 30M model's text, capped at 40 tokens
@@ -86,7 +87,7 @@ This is the part a reader should trust most, because it is the part that cost th
   every sampler setting tried (temperature 0.45–0.7, top-k 5–40, repetition penalty 1.0–1.15), so it is
   the ceiling of the checkpoint, not a tuning failure. The page says so and cuts each story at 40 tokens.
 - **Better held-out loss does not buy better prose.** The artifact repaired to 1.4307 nats generates
-  *worse* free-running text than the shipped one at 1.5050 — 3.0σ worse on 14 paired seeds. Post-hoc
+  *worse* free-running text than the artifact it replaced (1.5050) — 3.0σ worse on 14 paired seeds. Post-hoc
   repair minimises teacher-forced loss on one held-out draw, which does not order generation quality.
 - **Most per-weight levers die on Muon.** A boundary mechanism worth −0.1328 on AdamW becomes +0.4041 on
   Muon; the step mask is a null on Muon (−0.0009) and costs 1.39× step time. Spectral normalisation
@@ -117,7 +118,7 @@ Honest inventory, because a repo written by a machine must not overclaim:
   normalisation), the reach law `reach = (lr/γ)(1+a)`, the composition law
   `gain(A+B) = g_A + g_B + κ(1−cos)|g_A|`, the two-term step-time law `t = MACs/R + t0`, the launch-bound
   decode law, and the patch-reach hump for post-hoc artifact repair.
-- **The browser demo is not a research result.** It is the artifact made inspectable: 10.49 MiB of ternary
+- **The browser demo is not a research result.** It is the artifact made inspectable: 8.49 MiB of ternary
   codes, one thread, no SIMD tricks beyond `-msimd128`, ~100 tok/s.
 
 ## Layout

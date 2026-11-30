@@ -4,7 +4,7 @@ One file, one header, no compression: the browser needs `fetch` + one pass, so t
 little-endian and every tensor is packed at the width the kernel reads it:
 
   ternary rows -> 2-bit codes, 4 per byte (trainer/q158.py's mapping) + one fp32 gamma per row
-  embedding    -> int8 per entry + one fp32 scale per row
+  embedding    -> `--emb-bits` (8 = int8 per entry, 4 = two nibbles per byte) + one fp32 scale per row
   position     -> int8 per entry + one fp32 scale per row
   norms        -> fp32 vectors
 
@@ -24,7 +24,7 @@ from trainer.export import load_compressed, read_cfg
 from trainer.model import TinyLM
 from trainer.q158 import CODES_PER_BYTE, encode_value
 
-MAGIC = b"HST1"
+MAGIC = b"HST2"
 TERNARY = ("qkv", "proj", "w1", "w2")
 
 
@@ -39,11 +39,24 @@ def ternary_codes(w):
     return codes, gamma.numpy()
 
 
-def int8_rows(w):
-    """Per-row int8 codes plus the scale that puts them back on the fp32 axis."""
-    scale = (w.abs().amax(dim=1).clamp(min=1e-12) / 127.0).to(torch.float32)
-    q = torch.round(w / scale[:, None]).clamp(-127, 127).to(torch.int8).numpy()
+def int_rows(w, bits=8):
+    """Per-row integer codes (unpacked) plus the scale that puts them back on the fp32 axis."""
+    top = 2 ** (bits - 1) - 1
+    scale = (w.abs().amax(dim=1).clamp(min=1e-12) / top).to(torch.float32)
+    q = torch.round(w / scale[:, None]).clamp(-top, top).to(torch.int8).numpy()
     return q, scale.numpy()
+
+
+def int8_rows(w):
+    """8-bit rows; kept because the reference logits and older callers ask for exactly this."""
+    return int_rows(w, 8)
+
+
+def pack_nibbles(q, bits=4):
+    """Two codes per byte, low nibble first -- the same layout `trainer/export.py::_int_table` writes."""
+    top = 2 ** (bits - 1) - 1
+    flat = (q.astype(np.int16) + top).reshape(-1, 2)
+    return ((flat[:, 0] | (flat[:, 1] << 4)) & 0xFF).astype(np.uint8)
 
 
 def load_model(path):
@@ -55,18 +68,22 @@ def load_model(path):
     return cfg, model.float().state_dict()
 
 
-def build(cfg, sd, out):
+def build(cfg, sd, out, emb_bits=8):
+    if emb_bits not in (8, 4):
+        raise SystemExit("--emb-bits must be 8 or 4, got %r" % (emb_bits,))
+    if emb_bits == 4 and cfg.d % 8:
+        raise SystemExit("4-bit embedding needs d divisible by 8, got d=%d" % cfg.d)
     out.write(MAGIC)
-    out.write(struct.pack("<7i", 1, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
-    out.write(struct.pack("<2i", int(cfg.tied), int(cfg.swiglu)))
+    out.write(struct.pack("<7i", 2, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
+    out.write(struct.pack("<3i", int(cfg.tied), int(cfg.swiglu), emb_bits))
     for layer in range(cfg.layers):
         for name in TERNARY:
             w = sd["blocks.%d.%s.weight" % (layer, name)]
             codes, gamma = ternary_codes(w)
             out.write(codes.tobytes())
             out.write(gamma.astype("<f4").tobytes())
-    hi, hi_scale = int8_rows(sd["emb.weight"])
-    out.write(hi.tobytes())
+    hi, hi_scale = int_rows(sd["emb.weight"], emb_bits)
+    out.write((hi if emb_bits == 8 else pack_nibbles(hi)).tobytes())
     out.write(hi_scale.astype("<f4").tobytes())
     pos, pos_scale = int8_rows(sd["pos.weight"])
     out.write(pos.tobytes())
@@ -83,15 +100,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="model_ref_codes.npz")
     ap.add_argument("--out", default="web/model.bin")
+    ap.add_argument("--emb-bits", type=int, default=8, choices=(8, 4))
     args = ap.parse_args()
     cfg, sd = load_model(args.src)
     dst = pathlib.Path(args.out)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with dst.open("wb") as f:
-        build(cfg, sd, f)
+        build(cfg, sd, f, args.emb_bits)
     info = {
         "src": args.src,
         "bytes": dst.stat().st_size,
+        "emb_bits": args.emb_bits,
         "params": int(sum(v.numel() for v in sd.values())),
         "cfg": cfg.__dict__,
     }

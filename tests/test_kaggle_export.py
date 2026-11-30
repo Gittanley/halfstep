@@ -87,9 +87,9 @@ def test_export_still_runs_when_the_trainer_exits_with_the_childs_code(monkeypat
 
     mod = _module()
     calls = []
-    monkeypatch.setattr(mod, "train_argv", lambda cfg, shards, valid: [])
-    monkeypatch.setattr(train_mod, "main", lambda argv: (_ for _ in ()).throw(SystemExit(0)))
-    monkeypatch.setattr(mod, "export", lambda cfg: calls.append(cfg))
+    monkeypatch.setattr(mod, "train_argv", lambda *_a: [])
+    monkeypatch.setattr(train_mod, "main", lambda _a: (_ for _ in ()).throw(SystemExit(0)))
+    monkeypatch.setattr(mod, "export", calls.append)
     mod.run({"rung": "tiny"}, None, None)
     assert len(calls) == 1
 
@@ -99,9 +99,9 @@ def test_a_failed_trainer_does_not_export(monkeypatch):
 
     mod = _module()
     calls = []
-    monkeypatch.setattr(mod, "train_argv", lambda cfg, shards, valid: [])
-    monkeypatch.setattr(train_mod, "main", lambda argv: (_ for _ in ()).throw(SystemExit(2)))
-    monkeypatch.setattr(mod, "export", lambda cfg: calls.append(cfg))
+    monkeypatch.setattr(mod, "train_argv", lambda *_a: [])
+    monkeypatch.setattr(train_mod, "main", lambda _a: (_ for _ in ()).throw(SystemExit(2)))
+    monkeypatch.setattr(mod, "export", calls.append)
     with pytest.raises(SystemExit):
         mod.run({"rung": "tiny"}, None, None)
     assert calls == []

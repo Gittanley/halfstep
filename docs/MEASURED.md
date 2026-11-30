@@ -9099,3 +9099,194 @@ the two full-vocabulary passes it replaced at 62 tok/s).
 were nibbles while `wasm/hst.c` reads int8 rows: the browser then produced byte-fallback garbage
 (`<0x0B>...`, self-NLL 9.0109). The flag and its pack branch are deleted; the kernel contract is int8
 rows, and a 4-bit artifact is re-quantised back to 8 bits on export (same 10.49 MiB).
+
+## 2026-11-30 01:2x -- Ternary soup fails twice, and averaging dequantised values is the worse rule
+
+Protocol: three checkpoints of the same Kaggle run (steps 20000/22000/26000, the 26k lineage), 32 held-out
+batches on wt2 (131,072 tokens), CPU, `bench/code_soup.py` wrote the artifacts and `bench/score` priced them.
+
+| artifact | nats | +-se | MiB | zero share |
+|---|---:|---:|---:|---:|
+| `artifacts/soup_26k_vote_base.npz` (last checkpoint) | **1.9233** | 0.0232 | 8.85 | 0.3441 |
+| `artifacts/soup_26k_vote.npz` (majority code) | 3.1688 | 0.0392 | 8.50 | 0.1549 |
+| `artifacts/soup_26k_vote_mean.npz` (mean, re-quantised) | 6.3349 | 0.0225 | 8.61 | 0.1860 |
+
+VERDICT: soup is closed negative for ternary artifacts. The fp32-style mean rule is 4.4 nats worse than
+the checkpoint it averages, the majority rule 1.25 worse. Mechanism (MATH 1.53): checkpoints agree on 75.7%
+of signs, so a third of the entries average to `gamma_old/3` while the row scale falls to 0.62 of its old
+value, putting them just ABOVE the 0.5 rounding threshold: the dead zone collapses from 34% zeros to 19%
+and active codes nobody trained appear. Not written to MATH as a lever; recorded as a refusal.
+
+Also in this block: the v35 scale refit finished -- `logs/fit_v35.log` "VERDICT after 1.3661 nats
+delta -0.0013 gate -0.0010 PASS", `artifacts/kaggle_hero_v35_scales.npz`. v35 is already well scaled, so
+the repair budget there has to come from code flips or a value delta, not from per-row scales.
+
+## 2026-11-30 02:0x -- Repairing the v35 hero: the free scale passes, the paid patch fails, prose does not move
+
+Base: `artifacts/kaggle_hero_v35_gctrl16.npz` (Kaggle val 1.3721 at 512 batches). All numbers below at
+32 held-out wt2 batches (131,072 tokens), CPU, `--device cpu`, base re-scored in the same protocol.
+
+| arm | nats | +-se | delta | what it costs |
+|---|---:|---:|---:|---|
+| v35 base, re-scored | 1.3674 | 0.0205 | -- | -- |
+| + per-row scale refit (`fit_scales`, 120 steps, 943 s) | **1.3661** | 0.0205 | **-0.0013** | 0 bytes (scale array only) |
+| + rank-2 value patch on the refit (996 s, 0.125 MiB) | 1.3674 | 0.0205 | +0.0012 | 0.125 MiB |
+| 4,000 code flips, STE-ranked (MATH 1.54) | 7.2659 | 0.0162 | +5.90 | 16 KB |
+| 4,000 code flips, random | 1.3672 | 0.0206 | +0.0011 | 16 KB |
+| 4,000 code flips, lowest gradient | 1.3704 | 0.0206 | +0.0043 | 16 KB |
+
+VERDICT: on v35 the ONLY repair that pays is the free one (per-row scales, -0.0013, gate -0.0010 PASS). The
+rank-2 patch that bought -0.0082 on v32 buys +0.0012 here and FAILS its gate: the patch gain was a property
+of the underfit v32 artifact, not of the pipeline. Code flips are closed (MATH 1.54): the STE ranking costs
++5.90 while random costs +0.0011, so the gradient magnitude measures DAMAGE, not repair value.
+
+**Prose, before and after the patch** (user asked): same wasm kernel and tokenizer, temp 0.65 / top-k 40 /
+penalty 1.1, 10 seeds x 200 tokens, `_tmp/ablate.mjs`:
+
+| arm | self-NLL | distinct-2 | repeat |
+|---|---:|---:|---:|
+| v35 before patch | 2.8198 +-0.0712 | 0.930 | 0.096 |
+| v35 after rank-2 patch | 2.8009 +-0.0628 | 0.943 | 0.102 |
+
+delta -0.019 at se_diff 0.095, i.e. **0.2 sigma: a null**, in the same direction as the nats gate but far
+below it. A patch that is not paid in teacher-forced loss does not buy prose either; the two measurements
+agree here. For reference the shipped demo artifact reads 2.8511 +-0.0304 on the same harness at the
+shipped 1.5050 nats, so v35's prose is at least as good as the shipped model's and its held-out loss is
+0.13 nats better; the ship table is the user's call (`docs/SHIP.md`).
+
+## 2026-11-30 02:2x -- Six step-mask controller variants at warm-3000: every one is a null
+
+Protocol: reference rung, `--warm-start ck.pt-090000.pt`, 3000 steps, `--qat acts`, `--fresh-opt`, Muon
+(`--opt muon_batch_noemb`, lr 0.02) as the base because MATH 1.43 says a per-weight lever pays only on the
+optimiser's step side. 4 eval batches (se ~0.02-0.03), 1 seed.
+
+| id | arm | val | delta vs Muon control 4.3317 |
+|---|---|---:|---:|
+| 58 | Muon control | 4.3317 | -- |
+| 88 | `--step-mask 0.9315 0.05 --step-mask-anneal 1000` (Google's Test 1) | 4.3340 | +0.0023 |
+| 90 | `--step-mask 0 0.05 --step-mask-reach 0.035` (constant REACH controller) | 4.3354 | +0.0037 |
+| 93 | `--step-mask 0 0.05 --step-mask-follow 0.9315` | 4.3354 | +0.0037 |
+| 89 | `--step-mask-g 4` (Google's Test 2, low target G) | 4.3409 | +0.0092 |
+| 92 | `--min-lr-frac 1.0` (constant-LR control) | 4.3789 | +0.0472 |
+| 91 | `--step-mask 0.9315 0.05 --min-lr-frac 1.0` | 4.3852 | +0.0535 |
+
+VERDICT: all five mask variants are nulls inside the noise band, and the constant-LR pair says why: turning
+the LR anneal off costs +0.047 on its own, so the mask cannot pay for it. This is the arithmetic of MATH 1.44
+rather than a surprise: at warm-3000 `lr = 1.5e-3` and the mean row scale `gamma ~ 0.043` give `eps_r = 0.035`
+and a reach of `(1+a) eps_r ~ 0.07` at a=1, against a dead-zone band of 0.05 and typical settled distance
+~0.025. The mask can only churn a weight that sits within its reach of the threshold, and after 90,000 warm
+steps almost none do. A mask price measured at init (where the codes are still being formed) does not carry
+to a warm artifact; the lever is a FROM-SCRATCH lever.
+
+## 2026-11-30 02:3x -- `--g-ctrl` costs 1.04x per step, and WDDM's "compute apps" list is not a process list
+
+Two micro 60-step arms, same command except the flag, run back to back while the pulse arm held the GPU
+(so both are slowed by the same 2.6x contention: 15,755 vs 41,473 tok/s solo):
+
+| arm | 60 steps | ratio |
+|---|---:|---:|
+| `--qat acts` | 15.6 s | 1.00 |
+| `--qat acts --g-ctrl 16` | 16.2 s | **1.04** |
+
+So the controller's live-mass read costs about 4% at the micro rung, not 2.5x: a GCtrl arm that looks 2.5x
+slow in the queue is sharing the card with something, not paying the controller. That is also the status of
+id 140, whose 262 ms/step against id 51's 98.8 ms is the two-trainers-on-one-card trap (id 138 was killed for
+it), not a pricing error; its values are still valid, its timings are not quotable.
+
+`nvidia-smi --query-compute-apps` on WDDM lists every process holding a graphics context -- explorer.exe,
+SearchApp, chrome, notepad++ -- so it reported 12 "compute apps" with one trainer running. Count only
+`python.exe` rows before suspecting an orphan.
+
+## 2026-11-30 02:3x -- Kaggle kernel v36 launched: the v35 recipe at a TWO-epoch horizon
+
+Pushed 02:2x and verified RUNNING (`python -m tools.kaggle_drive status`). Same recipe as the v35 hero
+(reference rung, seq 512, batch 8/GPU, fp16 autocast, 2x T4 DDP, `--qat acts --amp --export ternary`,
+`--g-ctrl 16`, `--opt` unset = AdamW) with ONE change: `--steps 189090`, i.e. two passages over the 387M-token
+corpus instead of one. Quoted from the same 62,959 tok/s as v35: ~6.8 h of the 30 GPU-h/week budget (0 used).
+
+Why the horizon and not another lever: MATH 1.47 says an optimiser's edge is front-loaded and gone by 60k
+steps, so the Muon hero is redundant (v34 never needed re-running); every per-weight lever is a from-scratch
+lever whose price was measured at 700-3000 steps and decays (gain-decay table); the ONE lever in the record
+that keeps paying at length is data, and 1.40c prices a token doubling at **-0.1039 nats** at this level.
+
+Pre-registered prediction and gate: v36 ~ **1.2682** nats (1.3721 - 0.1039 if the GCtrl16 gain is additive at
+the longer horizon); gate **-0.0500**, i.e. half the predicted -0.1039. A result above 1.3221 means the token
+law's slope does not apply to a second passage over shards the model has already seen ("repeated shards may
+never be priced by this law") and that becomes the finding instead of the improvement.
+
+Config verified rather than assumed: `_cfg_from_args` reconstructed for the pushed flags gives
+`{'steps': 189090, 'qat': 'acts', 'amp': True, 'g_ctrl': '16', 'export': 'ternary', 'gpus': '2', 'batch': None,
+'opt': None, 'deterministic': False}` -- the v33 silent-drop failure mode (a flag accepted by `push` and lost
+by the kernel) is closed by `tests/test_kaggle_export.py`.
+
+## 2026-11-30 02:4x -- PRE-REGISTERED predictions for ids 142-144 (no results yet)
+
+Reference rung, 1332 steps from init, `--qat acts --fresh-opt`, 8 eval batches, 1 seed, e2e shards wt2.
+Written before the arms ran so the verdict cannot be read off the result afterwards.
+
+| id | arm | prediction | source of the prediction |
+|---|---|---:|---|
+| 142 | `--opt adamw` (control) | 5.21 +-0.02 | three earlier ref-1332 AdamW arms: 5.1998 / 5.2113 / 5.2240 |
+| 143 | `--g-open 16` (S7 open loop) | control -0.18 +-0.05 | GOpenLoop reproduces the closed-loop amplitude to 0.2% (`tests/test_gctrl_open.py`); GCtrl16 is -0.1498 at init-700 and -0.2227 at init-3000, so 1332 interpolates near -0.18 |
+| 144 | `--step-mask 0.5 0.05 --step-mask-g 16` on AdamW | control +-0.01 (NULL) | MATH 1.43: a boundary lever pays only on the optimiser's normalisation side; on AdamW the step-mask measured +0.0014 at init-700 |
+
+The interesting falsifier is 143: if the open loop lands within 0.03 of the closed loop's price it replaces
+`GCtrl` in the recipe at zero per-step cost (`live_mass` is the closed loop's only step cost, 1.04x measured).
+If it lands worse than control, law 1.52's equilibrium-mass story is wrong about WHERE the lever's value
+lives, not just about its sign.
+
+## 2026-11-30 03:3x -- Id 140 verdict: the GCtrl16 pulse is net negative at 60k, but the off-switch recovers 60% of the damage
+
+Micro rung, 60,000 steps, `--qat acts`, `--g-ctrl 16 --g-ctrl-off 1.2`, 1 seed, 4 eval batches. Control is
+the same-recipe AdamW 60k run (`logs/sched/train-id51-*`, 4.5788, 41,473 tok/s).
+
+| step | 20k | 30k | 40k | 50k | 56k | 60k |
+|---|---:|---:|---:|---:|---:|---:|
+| AdamW control | 4.6477 | 4.5900 | 4.5691 | 4.5676 | 4.5832 | **4.5788** |
+| GCtrl16, no off switch (1.52) | 4.7228 | -- | 4.6450 | -- | -- | 4.7228 |
+| GCtrl16 + `--g-ctrl-off 1.2` (140) | 4.6752 | 4.6267 | 4.6208 | 4.6308 | 4.6308 | **4.6373** |
+
+Two verdicts:
+1. The off switch works as designed and the falsifier in 1.52 is **not** confirmed: the predicted movement was
+   about -0.05 (a useful pulse), the measured movement is **+0.0585** against control. Latching at
+   `p <= 1.2 p_inf` happens at about step 2,000, so the arm is a 2,000-step pulse at `a = 0.98` followed by
+   plain training, and that pulse is worth -0.086 relative to holding G (4.7228 -> 4.6373) and nothing
+   relative to not doing it at all. A high amplitude early is a CHURN event, not a head start.
+2. Side observation with a mechanism: with the bump latched off, the live mass grows to **p = 0.2069** by 56k
+   against 0.052 at init, while the controlled arms sit near their equilibrium 0.0043. The bump does not just
+   amplify the gradient near the threshold, it HOLDS the near-threshold population down: without it, codes
+   drift into the band and stay there.
+
+## 2026-11-30 04:1x -- 4-bit embedding ships into the wasm demo: parity 6.7e-06, same 9.5 ms/token, page 14.2 -> 11.5 MiB
+
+The shipped artifact is now the Kaggle v35 hero with its embedding table at 4 bits
+(`artifacts/v35_emb4.npz` -> `model_ref_codes.npz`, sha256_16 `e59038a345dd2086`, 106 arrays, 6.826 MiB,
+1.3956 nats at 512 held-out batches). The demo carries the same weights.
+
+| what | number | how |
+|---|---|---|
+| `web/model.bin` | **8,902,700 B** (was 10,999,848) | `python -m wasm.export_model --emb-bits 4` |
+| `web/hst.wasm` | 31,865 B | one int8 row loop for both widths |
+| `web/halfstep.html` | **11.53 MiB** (was 14.2) | `python -m wasm.bundle_page` |
+| logits vs PyTorch | **6.68e-06**, same argmax | `node wasm/bench.js --ref _tmp/ref_logits.npz` |
+| generation, 4-bit emb | 9.65 ms/token (median of 5) | `node wasm/bench.js --gen 64` |
+| generation, 8-bit control | 9.50 ms/token (median of 5) | same binary, `_tmp/model8.bin` |
+| in the page, headless Chrome, loaded box | 78.6 tok/s, 64 tokens | `node _tmp/browser_check.mjs` |
+| prose, page sampler, 10 seeds x 200 tok | 2.8827 +-0.0381 vs 2.8618 +-0.0419 | `node _tmp/ablate.mjs --penalty 1.1` |
+
+Three findings worth keeping:
+
+1. **The 4-bit decode must not sit in the per-token loop.** A scalar per-lane nibble decode costs 12.1 ms/token
+   (26% slower than 8-bit) because the 8192x512 output projection pays extraction on every lane; a `lut4`
+   256x8 float table got it to 8.9 ms but never matched the reference. Decoding the whole table ONCE into a
+   4 MiB int8 workspace at init (4.2M nibbles, unmeasured but trivial) lets the hot loop stay a plain int8
+   row read: 9.65 ms/token, inside noise of the 8-bit control.
+2. **A `const int8_t *` table read sign-extends.** `(b >> 4)` on an `int8_t` turns nibble 8 into -16, so every
+   odd code came out 16 short. The declaration, not the arithmetic, was the bug; `uint8_t` fixed it.
+3. **Byte granularity is 8 lanes, not 4.** One nibble byte carries eight codes, so an 8-lane step consumes one
+   byte and two `lut4` rows of the SAME byte; reading the next byte for lanes 4-7 silently shifts the table.
+
+Cost accounting: +0.0117 nats at 512 batches and +0.0127 at 32 batches for -2.04 MiB of file, and the
+free-running prose difference at the page's sampler is a 0.5-sigma null (the pre-4-bit run at penalty 1.0
+showed +0.119, so the penalty setting matters more than the bits). The per-row scale refit does not
+transfer to a 4-bit table: its per-row scale IS the quantisation grid (`logs/fit_v35_emb4.log` diverged).

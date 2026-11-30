@@ -1,6 +1,7 @@
 {
- "src": "model_ref_codes.npz",
- "bytes": 10999848,
+ "src": "artifacts/v35_emb4.npz",
+ "bytes": 8902700,
+ "emb_bits": 4,
  "params": 29639680,
  "cfg": {
   "vocab": 8192,

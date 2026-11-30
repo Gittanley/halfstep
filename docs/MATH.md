@@ -822,3 +822,79 @@ Two consequences, both testable:
 
 Falsifier: an arm with `--g-ctrl 16 --g-ctrl-off 1.2` that lands near -0.05 rather than near +0.14. If it
 lands between the two, the crossing is softer than a step and the rule is a rate, not a switch.
+
+## 1.53  Ternary checkpoints cannot be souped, and the averaging rule fails by destroying the dead zone
+
+Model soup averages the weights of runs that share an initialisation. After ternary quantisation a weight
+does not exist as a number, it exists as a code times a row scale, so there are two candidate rules and
+both were measured (three checkpoints of one run, steps 20000/22000/26000, wt2, 32 held-out batches =
+131,072 tokens, `bench/code_soup.py`, `logs/code_soup.log`, `logs/score_soup.log`):
+
+| artifact | nats | +-se | MiB | zero share |
+|---|---:|---:|---:|---:|
+| last checkpoint alone (control) | **1.9233** | 0.0232 | 8.85 | 0.3441 |
+| per-element majority code | 3.1688 | 0.0392 | 8.50 | 0.1549 |
+| average the values, re-quantise | 6.3349 | 0.0225 | 8.61 | 0.1860 |
+
+So soup is not "invalid and neutral" here: the fp32 rule is **4.4 nats worse than the checkpoint it
+averages**, and the majority rule still loses 1.25.
+
+The mechanism is measurable in one matrix and it is the dead zone, not the noise. The three checkpoints
+agree on the sign of 75.7% of codes, so a third of the entries cancel: their average is `gamma_old/3`,
+against `gamma_old` where they agree. Re-quantisation then rescales by the row mean, which FALLS to 0.62 of
+the old scale (`blocks.0.qkv.weight`: 0.0974 -> 0.0604), and a cancelled entry at `0.33 gamma_old` is now
+`0.55 gamma_new`, just above the 0.5 rounding threshold. Every disagreeing zero therefore becomes an active
++-1 code: the zero share collapses 0.3441 -> 0.1904 in that matrix (0.3506 -> 0.1510 in `blocks.1.w2`).
+A ternary zero means "inside this row's dead zone"; averaging dequantised values manufactures active codes
+that no run ever trained, which is why the loss explodes instead of averaging out.
+
+Consequence for repair: a lever that adds a real value keeps the codes it found, a lever that rewrites codes
+must not average them. Code-space repair is a selection problem (which elements to flip), never an average.
+
+## 1.54  The STE gradient cannot rank code flips: its top 4,000 picks cost +5.9 nats and it predicted -72.9
+
+The obvious way to spend a few bytes on a ternary artifact is to flip codes: store WHICH elements flip
+(about 4 B each) instead of a continuous delta (0.13 MiB for a rank-2 patch). Selection by the straight
+through gradient is the cheapest rule available, so it was measured against the control it means to beat
+(`artifacts/kaggle_hero_v35_scales.npz`, 1.3661 nats at 32 held-out batches; `bench/code_flip.py`):
+
+| flips stored | predicted reduction | measured nats | delta |
+|---:|---:|---:|---:|
+| 4,000 (0.016% of codes) | -72.94 | 7.2659 | **+5.90** |
+| 16,000 | -186.47 | 9.1730 | +7.81 |
+| 64,000 | -450.47 | 11.5201 | +10.15 |
+| 256,000 (1.0%) | -1,014.01 | 15.9460 | +14.58 |
+
+The first-order model predicts a 73-nat reduction and delivers a 5.9-nat loss, off by 79 nats with the sign
+inverted, and the damage is monotone in the number of flips. The file was checked to be faithful: exactly
+4,000 codes differ, all sign flips, gamma untouched (max |gamma diff| 0.0), so this is the physics of the
+artifact and not a packing bug.
+
+The ranking is monotone in damage, and both ends of it were measured at 4,000 flips:
+
+| how the 4,000 flips were chosen | nats | delta vs base |
+|---|---:|---:|
+| largest `|grad * dw|` (the STE ranking) | 7.2659 | **+5.90** |
+| random | 1.3672 | +0.0011 |
+| smallest `|grad * dw|` | 1.3704 | +0.0043 |
+
+Both the random and the inverse selections are free, so `|grad * dw|` is a DAMAGE METER, not a repair
+meter: the model's sensitivity to a code flip is exactly what the gradient magnitude reports, and a repair
+rule must run away from it, not toward it.
+
+**The control that names the cause:** 4,000 sign flips chosen at RANDOM cost **+0.0011** nats
+(`artifacts/rand35_k4000.npz`, 1.3672, inside the +-0.0206 seed band). The artifact does not mind 4,000
+flips at all. So the +5.90 is not the flip budget, it is the RANKING: the STE gradient's largest entries are
+the codes the model most depends on, and it calls them the ones to flip. The ranking is anti-correlated with
+repair value, which is a stronger statement than "the gradient is noisy".
+
+Why the linear term is meaningless here: a code IS the quantiser's decision, and the STE gradient is the
+gradient of a function that is locally CONSTANT in that direction. `|grad * dw|` is large exactly for the
+codes that carry the most signal (a gamma-sized jump on a high-gradient element), so the top of the ranking
+is the tail where curvature, not slope, sets the change. 4,000 flips is 0.016% of 25,165,824 codes and still
+costs 4.3x the whole rank-2 patch gain, which is the practical statement: **a code flip is not a small
+perturbation.**
+
+Consequence for repair: code-space repair can only be driven by MEASURED acceptance (propose a group, score
+it, keep it only if the held-out loss falls), never by a gradient ranking. The continuous delta remains the
+only lever whose sign the gradient gets right, which is why `bench/patch_delta.py` pays and this does not.

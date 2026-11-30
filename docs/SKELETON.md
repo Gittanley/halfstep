@@ -799,12 +799,25 @@ that needs the body.
   def measure(model_cfg, batch, seq=512, label="")  #:26  
   def main()  #:59  
 
+# bench/code_flip.py (148 lines)
+  ROOT_TER = ...  #:30
+  def load(path: str) -> tuple[TinyLM, dict[str, np.ndarray]]  #:33  
+  def codes_of(model, arrays: dict[str, np.ndarray]) -> dict[str, np.ndarray]  #:42  
+  def candidates(model, codes, arrays, batches)  #:51  
+  def main(argv: list[str] | None = None) -> int  #:89  
+
 # bench/code_rewrite.py (107 lines)
   def pack(q)  #:34  
   def patch_delta(z, name)  #:40  
   def rewrite(src, dst)  #:47  
   def score(path, batches, dev="cpu")  #:67  
   def main(argv=None)  #:75  
+
+# bench/code_soup.py (128 lines)
+  def qat_model(path: str)  #:34  
+  def ternary_tensors(model) -> dict[str, np.ndarray]  #:42  
+  def vote(qs: list[np.ndarray], gs: list[np.ndarray])  #:54  
+  def main(argv: list[str] | None = None) -> int  #:62  
 
 # bench/codec.py (278 lines)
   STATE_BITS = ...  #:23
@@ -3348,7 +3361,7 @@ that needs the body.
   def test_the_estimate_counts_every_arm_in_one_invocation()  #:22  
   def test_doctor_runs_the_bench_lint_and_fails_on_a_finding(monkeypatch): # a stale runner is cheaper to catch here than after it burns GPU time  #:30  
 
-# tests/test_kaggle_export.py (80 lines)
+# tests/test_kaggle_export.py (107 lines)
   KERNEL = ...  #:9
   def _module()  #:12  
   def test_export_without_a_checkpoint_is_an_error(tmp_path, monkeypatch)  #:19  
@@ -3359,6 +3372,8 @@ that needs the body.
   def _cfg(**kw)  #:63  
   def test_gctrl_and_lr_reach_the_trainer_command_line()  #:68  
   def test_an_unset_lever_adds_no_flag()  #:77  
+  def test_export_still_runs_when_the_trainer_exits_with_the_childs_code(monkeypatch)  #:83  
+  def test_a_failed_trainer_does_not_export(monkeypatch)  #:97  
 
 # tests/test_kill_gate.py (37 lines)
   def test_a_clear_win_is_kept_at_every_gate()  #:6  

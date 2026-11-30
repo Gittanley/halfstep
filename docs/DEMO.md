@@ -9,8 +9,8 @@ python -m http.server 8799 -d web     # http://localhost:8799/
 
 | file | bytes | what it is |
 |---|---:|---|
-| `web/model.bin` | 10,999,848 | the model: 2-bit ternary codes for every body matrix, fp32 scale per row, int8 embeddings |
-| `web/hst.wasm` | 30,484 | the kernel (`wasm/hst.c`, `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory`) |
+| `web/model.bin` | 8,902,700 | the model: 2-bit ternary codes for every body matrix, fp32 scale per row, 4-bit embeddings (decoded once at init) |
+| `web/hst.wasm` | 31,865 | the kernel (`wasm/hst.c`, `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory`) |
 | `web/vocab.json` | 164,530 | the model's own 8192-piece SentencePiece table with its scores |
 | `web/vocab.js` | 2,630 | the BPE encoder/decoder, reimplemented in JavaScript |
 
@@ -18,11 +18,12 @@ python -m http.server 8799 -d web     # http://localhost:8799/
 
 | what | number | how |
 |---|---|---|
-| prefill (8 tokens) | 63.5 ms | `node wasm/bench.js` |
-| generation | **117.6 tok/s = 8.50 ms/token** | 32 tokens, `node wasm/bench.js --gen 32` |
-| throughput | 6.52 G-MAC/s (2 MACs per parameter per token) | same run |
-| in the page, over CDP | **95.5 tok/s**, 64 tokens | `node _tmp/browser_check.mjs` |
-| logits vs PyTorch | worst abs diff **8.6e-06**, same argmax | `wasm/ref_logits.py` + `wasm/bench.js --check` |
+| prefill (8 tokens) | 76.9 ms | `node wasm/bench.js` |
+| generation | **9.5 ms/token** median of five (105 tok/s) | 64 tokens, `node wasm/bench.js --gen 64` |
+| generation, 8-bit embedding control | 9.5 ms/token median of five | same binary, `_tmp/model8.bin` |
+| throughput | 6.7 G-MAC/s (2 MACs per parameter per token) | same run |
+| in the page, over CDP | **78.6 tok/s**, 64 tokens, load machine | `node _tmp/browser_check.mjs` |
+| logits vs PyTorch | worst abs diff **6.7e-06**, same argmax | `wasm/ref_logits.py` + `wasm/bench.js --check` |
 | tokens on the wire | exact: 200/200 held-out lines, 57,882 characters | `tests/test_wasm_vocab.py` |
 
 Generation is 98.6% kernel dispatch: one forward pass is 0.0592 G-MAC = 0.075 ms at this card's fp32 SIMT
@@ -49,13 +50,15 @@ and `wt2_8k` tables. The check is a test, so it cannot rot: `python -m pytest te
 ## Reproducing the export
 
 ```bash
-python -m wasm.export_model  --src model_ref_codes.npz --out web/model.bin   # 10.49 MiB, 29,639,680 params
+python -m wasm.export_model  --src model_ref_codes.npz --out web/model.bin --emb-bits 4   # 8.49 MiB, 29,639,680 params
 python -m wasm.export_vocab  --src data/tokenizer/ts8k.model --out web/vocab.json
 node wasm/bench.js --gen 32                                                  # parity, then timing
 ```
 
-`--emb-bits 4` shrinks the export to ~8.4 MiB at a measured cost of +0.013 nats; the page keeps the 8-bit
-form because the wording degrades visibly and the demo's job is to show the model, not the smallest file.
+The 4-bit embedding costs +0.0117 nats at 512 held-out batches and 2.04 MiB of file. Free-running prose at
+the page's settings (temp 0.65, top-k 40, penalty 1.1, 10 seeds x 200 tokens) reads 2.8827 +-0.0381
+against 2.8618 +-0.0419 for the 8-bit form: a 0.5-sigma null. The kernel decodes the whole 4-bit table into
+an int8 workspace once at init, so generation keeps the int8 row loop and measures the same 9.5 ms/token.
 
 ## Three bugs that cost a debugging round each (kept as warnings)
 

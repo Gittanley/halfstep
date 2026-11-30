@@ -16,10 +16,10 @@ from trainer import q158
 from trainer.configs import get
 from trainer.export import load_compressed, read_cfg
 from trainer.model import TinyLM
-from wasm.export_model import int8_rows, ternary_codes
+from wasm.export_model import int_rows, ternary_codes
 
 
-def quantised_state(path):
+def quantised_state(path, emb_bits=8):
     cfg = read_cfg(path) or get("reference").model
     model = TinyLM(cfg)
     load_compressed(path, model)
@@ -38,7 +38,7 @@ def quantised_state(path):
             for p in ("weight", "bias"):
                 out["blocks.%d.%s.%s" % (layer, ln, p)] = sd["blocks.%d.%s.%s" % (layer, ln, p)]
     for key in ("emb.weight", "pos.weight"):
-        q, scale = int8_rows(sd[key])
+        q, scale = int_rows(sd[key], emb_bits if key == "emb.weight" else 8)
         out[key] = torch.from_numpy(q.astype(np.float32) * scale[:, None])
     out["lnf.weight"] = sd["lnf.weight"]
     out["lnf.bias"] = sd["lnf.bias"]
@@ -60,8 +60,9 @@ def main():
     ap.add_argument("--src", default="model_ref_codes.npz")
     ap.add_argument("--out", default="_tmp/ref_logits.npz")
     ap.add_argument("--tokens", default="1,2,3,4,5,6,7,8")
+    ap.add_argument("--emb-bits", type=int, default=8, choices=(8, 4))
     args = ap.parse_args()
-    cfg, sd = quantised_state(args.src)
+    cfg, sd = quantised_state(args.src, args.emb_bits)
     tokens = [int(t) for t in args.tokens.split(",")]
     ref = logits(cfg, sd, tokens)
     np.savez(args.out, tokens=np.array(tokens), logits=ref)

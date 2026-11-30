@@ -72,7 +72,7 @@
   temperature 0.55 with top-k 20 and a 1.1 repetition penalty: that is where this 30M model still reads
   as prose. Longer runs keep the grammar for about a clause and then invent words, which is the model's
   size showing, not the sampler's. Speed is one core: every generated token multiplies all 29.6M weights
-  (59M multiply-adds), so the same kernel measures about 75 tok/s on a 2024 laptop core and about 8 tok/s
+  (59M multiply-adds), so the same kernel measures about 75 tok/s on one desktop CPU core and about 8 tok/s
   on a 2016 phone. Nothing is being truncated on a slow device: slower is only slower.</div>
 </main>
 <script type="module">

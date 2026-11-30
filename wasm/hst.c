@@ -26,8 +26,15 @@ typedef struct {
 
 static const uint8_t *model;
 static int n_vocab, n_ctx, n_d, n_layers, n_heads, n_ffn, tied, swiglu;
+/* embedding width: 8 = one int8 per entry, 4 = two nibbles per byte, low nibble first */
+static int emb_bits = 8, emb_top = 127;
 static tmat wqkv[MAX_LAYERS], wproj[MAX_LAYERS], w1[MAX_LAYERS], w2[MAX_LAYERS];
-static const int8_t *emb;
+static const uint8_t *emb;   /* rows as the file carries them */
+/* shortcut: one decode buffer sized for this model's vocab x d, checked against the header; a bigger
+   model needs the buffer computed from the header instead */
+#define EMB_DECODE (8192 * 512)
+static int8_t emb_decode[EMB_DECODE];
+static const int8_t *emb_i8; /* int8 rows: the file itself at 8 bits, the decoded copy at 4 */
 static const float *emb_scale;
 static const int8_t *pos;
 static const float *pos_scale;
@@ -81,7 +88,7 @@ static uint32_t rd32(const uint8_t **p) {
 }
 
 int hst_init(const uint8_t *p, int len) {
-    if (len < 40 || p[0] != 'H' || p[1] != 'S' || p[2] != 'T' || p[3] != '1') return -1;
+    if (len < 48 || p[0] != 'H' || p[1] != 'S' || p[2] != 'T' || p[3] != '2') return -1;
     const uint8_t *q = p + 4;
     (void)rd32(&q); /* version */
     n_vocab = (int)rd32(&q);
@@ -92,6 +99,11 @@ int hst_init(const uint8_t *p, int len) {
     n_ffn = (int)rd32(&q);
     tied = (int)rd32(&q);
     swiglu = (int)rd32(&q);
+    emb_bits = (int)rd32(&q);
+    if (emb_bits != 8 && emb_bits != 4) return -5;
+    emb_top = (1 << (emb_bits - 1)) - 1;
+    if (emb_bits == 4 && (n_d % 8)) return -6;
+    if (emb_bits == 4 && (long)n_vocab * n_d > EMB_DECODE) return -7;
     if (n_d > MAX_D || n_ffn > MAX_FFN || n_vocab > MAX_VOCAB || n_layers > MAX_LAYERS) return -2;
     if (n_ctx > 512) return -3;
     if ((usize)2 * n_layers * n_ctx * n_d > KV_FLOATS) return -4;
@@ -118,8 +130,21 @@ int hst_init(const uint8_t *p, int len) {
             q += (usize)ms[k]->rows * 4;
         }
     }
-    emb = (const int8_t *)q;
-    q += (usize)n_vocab * n_d;
+    emb = q;
+    q += (usize)n_vocab * n_d * emb_bits / 8;
+    if (emb_bits == 8) {
+        emb_i8 = (const int8_t *)emb;
+    } else { /* widen the nibbles once: every token then reads plain int8 rows */
+        for (int r = 0; r < n_vocab; r++) {
+            const uint8_t *src = emb + (usize)r * (n_d / 2);
+            int8_t *dst = emb_decode + (usize)r * n_d;
+            for (int c = 0; c < n_d; c += 2) {
+                dst[c] = (int8_t)((src[c >> 1] & 15) - emb_top);
+                dst[c + 1] = (int8_t)((src[c >> 1] >> 4) - emb_top);
+            }
+        }
+        emb_i8 = emb_decode;
+    }
     emb_scale = (const float *)q;
     q += (usize)n_vocab * 4;
     pos = (const int8_t *)q;
@@ -154,6 +179,9 @@ int hst_pos(void) { return cur_pos; }
 float *hst_logits(void) { return logits_buf; }
 int hst_vocab(void) { return n_vocab; }
 int hst_ctx(void) { return n_ctx; }
+
+/* one embedding coefficient, whichever width the file carries */
+static inline int emb_code(int row, int col) { return (int)emb_i8[(usize)row * n_d + col]; }
 
 static inline float hsum(v128_t a) {
     return wasm_f32x4_extract_lane(a, 0) + wasm_f32x4_extract_lane(a, 1) + wasm_f32x4_extract_lane(a, 2) +
@@ -241,7 +269,7 @@ int hst_buf(int which) {
     return (int)(usize)bufs[which & 7] + (which == 5 ? 0 : 0);
 }
 float hst_probe(int what, int a, int b) {
-    if (what == 0) return (float)emb[(usize)a * n_d + b];
+    if (what == 0) return (float)emb_code(a, b);
     if (what == 1) return emb_scale[a];
     if (what == 2) return x_buf[b];
     if (what == 3) return row_dot(&wqkv[0], a, x_buf);
@@ -252,7 +280,7 @@ int hst_dim(int which) { return which == 0 ? n_d : (which == 1 ? n_ffn : (which 
 
 int hst_step(int token) {
     if (cur_pos >= n_ctx) return -1;
-    for (int i = 0; i < n_d; i++) x_buf[i] = (float)emb[(usize)token * n_d + i] * emb_scale[token];
+    for (int i = 0; i < n_d; i++) x_buf[i] = (float)emb_code(token, i) * emb_scale[token];
     if (pos) {
         for (int i = 0; i < n_d; i++) x_buf[i] += (float)pos[(usize)cur_pos * n_d + i] * pos_scale[cur_pos];
     }
@@ -276,11 +304,9 @@ int hst_step(int token) {
     layer_norm(x_buf, lnfw, lnfb, xn_buf, n_d);
     for (int v = 0; v < n_vocab; v++) {
         v128_t acc = wasm_f32x4_splat(0.0f);
-        const int8_t *row = emb + (usize)v * n_d;
-        int i = 0;
-        for (; i + 4 <= n_d; i += 4) {
-            int32_t e0 = row[i], e1 = row[i + 1], e2 = row[i + 2], e3 = row[i + 3];
-            v128_t e = wasm_f32x4_make((float)e0, (float)e1, (float)e2, (float)e3);
+        const int8_t *row = emb_i8 + (usize)v * n_d;
+        for (int i = 0; i + 4 <= n_d; i += 4) {
+            v128_t e = wasm_f32x4_make((float)row[i], (float)row[i + 1], (float)row[i + 2], (float)row[i + 3]);
             acc = wasm_f32x4_add(acc, wasm_f32x4_mul(e, wasm_v128_load(&xn_buf[i])));
         }
         logits_buf[v] = hsum(acc) * emb_scale[v];
