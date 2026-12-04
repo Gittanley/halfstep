@@ -10,6 +10,7 @@ which works on this box where CPU RAPL does not. Reported two ways: J/MAC at the
 the marginal J/MAC over idle ((P_load - P_idle) / rate), because a 100 W card idles at ~26 W.
 """
 import contextlib
+import dataclasses
 import statistics
 import subprocess
 import sys
@@ -18,7 +19,13 @@ import time
 
 import torch
 
+from trainer.configs import get
+from trainer.data import Shards
 from trainer.inttorch import int_linear
+from trainer.loop import TrainCfg, make_optimizer, train_step
+from trainer.model import TinyLM
+from trainer.qat import apply_qat
+from trainer.sources import ShardSource
 
 SHAPES = [("proj", 512, 512), ("qkv", 512, 1536), ("w1", 2048, 512), ("w2", 512, 2048)]
 T = 4096
@@ -72,6 +79,60 @@ def measure(label, fn, seconds=20.0) -> dict:
             "mac_per_s": MACS_PER_ITER * n / wall, "window": (t0, t0 + wall)}
 
 
+def step_arm(int_path: bool, seconds: float = 20.0) -> dict:
+    """A real training step (forward, backward, optimizer) at the small rung, timed and powered."""
+
+    rung = get("small")
+    mcfg = rung.model
+    if int_path:
+        mcfg = dataclasses.replace(mcfg, int_gemm=True, int_dw=True, int_head=True)
+    torch.manual_seed(0)
+    model = TinyLM(mcfg).to("cuda")
+    apply_qat(model, "token")
+    cfg = TrainCfg(batch_size=12, seq_len=512, lr=1e-3, warmup=10, total_steps=10_000, device="cuda")
+    opt = make_optimizer(model, cfg)
+    source = ShardSource(Shards("data/shards_full"), seed=1)
+    toks = cfg.batch_size * cfg.seq_len
+    for _ in range(3):
+        train_step(model, opt, source.next_batch(cfg.batch_size, cfg.seq_len), cfg)
+    torch.cuda.synchronize()
+    pw = Power()
+    time.sleep(2.5)
+    n, t0 = 0, time.perf_counter()
+    while time.perf_counter() - t0 < seconds:
+        train_step(model, opt, source.next_batch(cfg.batch_size, cfg.seq_len), cfg)
+        n += 1
+        if n % 5 == 0:
+            torch.cuda.synchronize()
+    torch.cuda.synchronize()
+    wall = time.perf_counter() - t0
+    p_mean, k = pw.mean_between(t0, t0 + wall)
+    pw.close()
+    return {"int": int_path, "steps": n, "wall_s": round(wall, 3), "tok_per_s": n * toks / wall,
+            "power_w": round(p_mean, 2), "watts_n": k}
+
+
+def run_step_mode() -> None:
+    rows = []
+    t_idle0 = time.perf_counter()
+    pw = Power()
+    time.sleep(5.0)
+    p_idle, _k = pw.mean_between(t_idle0, time.perf_counter())
+    pw.close()
+    print("idle: %.2f W" % p_idle, flush=True)
+    for int_path in (False, True):
+        r = step_arm(int_path)
+        rows.append({**r, "j_per_tok": r["power_w"] / r["tok_per_s"],
+                     "j_per_tok_marg": (r["power_w"] - p_idle) / r["tok_per_s"]})
+        print("%-8s %4d steps  %7.0f tok/s  %6.2f W  J/token %.3e  marginal %.3e"
+              % ("int" if int_path else "fp32", r["steps"], r["tok_per_s"], r["power_w"],
+                 rows[-1]["j_per_tok"], rows[-1]["j_per_tok_marg"]), flush=True)
+    if len(rows) == 2 and rows[1]["tok_per_s"]:
+        print(chr(10) + "J/token ratio fp32/int %.2fx, speed ratio %.2fx"
+              % (rows[0]["j_per_tok"] / rows[1]["j_per_tok"],
+                 rows[1]["tok_per_s"] / rows[0]["tok_per_s"]))
+
+
 def main():
     pw = Power()
     time.sleep(3.0)
@@ -96,4 +157,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if "--step" in sys.argv:
+        run_step_mode()
+    else:
+        sys.exit(main())

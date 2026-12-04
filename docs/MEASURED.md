@@ -11880,3 +11880,29 @@ Cross-check against the CPU estimate from the previous section: 2.7 nJ/MAC (AVX2
 (0.064 J/byte / 12.6 M MAC) there, 0.05-0.08 nJ/MAC here. The GPU is 50-100x more energy-efficient per
 MAC on this box, which is the honest reason the 135M route belongs on a GPU and the only reason the
 in-tab demo is a demo.
+
+## 2026-12-04 20:5x -- joules per training step, not per GEMM: 2.75e-3 J/token on the int path
+
+The GEMM-only number above is a component. `python -m bench.gpu_joules --step` measures the whole thing:
+a real `trainer.loop.train_step` (forward, backward, optimizer) at the `small` rung -- 13,772,544 params,
+batch 12, seq 512 = 6,144 tokens per step -- 20 s per arm, nvidia-smi power sampled at 5 Hz, two runs.
+Both arms carry `apply_qat(model, "token")`, so both are the ternary-weight model; the arms differ in
+whether the ternary grid runs through the int kernels (`int_gemm`, `int_dw`, `int_head`) or through fp32.
+
+| arm | tok/s | power | J/token | marginal over 25.9 W idle |
+|---|---|---|---|---|
+| fp32 kernels | 21,180 / 20,574 | 95.98 / 95.75 W | 4.532e-3 / 4.654e-3 | 3.307e-3 / 3.366e-3 |
+| int kernels | 28,413 / 29,170 | 77.99 / 82.72 W | **2.745e-3 / 2.836e-3** | 1.832e-3 / 1.928e-3 |
+
+So the integer path is **1.64-1.65x less energy per token** and **1.34-1.42x faster** on a full step, for
+the same model and the same tokens. The speed ratio is larger than the GEMM-only 1.09-1.14x because
+`int_dw` and `int_head` are in the step but not in the GEMM benchmark; it is also larger than the 1.17x
+`--int-gemm` end-to-end figure measured earlier on a different protocol (fixed step count, one arm), which
+is why this row states its own.
+
+Derived, and clearly extrapolated rather than measured: 20 G tokens (the from-scratch budget in
+`docs/PLAN.md` 12.12) at 2.79e-3 J/token is **15.5 kWh** on this 13.8M model, and scaling energy with
+parameters puts a 135M run near **155 kWh** -- about 22 USD at 0.14 USD/kWh, against 256 kWh and 36 USD
+for the same run on fp32 kernels. That is the honest size of the electricity argument: the ternary path
+saves ~40% of a bill that was already tens of dollars. The win that matters is not the kWh, it is that the
+same tokens do not need a card you have to rent.

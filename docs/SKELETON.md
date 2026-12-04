@@ -1414,18 +1414,20 @@ that needs the body.
   def fit_noise(sizes, means)  #:57  
   def main(argv=None)  #:69  
 
-# bench/gpu_joules.py (99 lines)
-  SHAPES = ...  #:23
-  T = ...  #:24
-  MACS_PER_ITER = ...  #:25
-  class Power  #:28  
-    def __init__(self)  #:29  
-    def _read(self)  #:37  
-    def mean_between(self, t0, t1)  #:42  
-    def close(self)  #:46  
-  def arms()  #:50  
-  def measure(label, fn, seconds=20.0) -> dict  #:58  
-  def main()  #:75  
+# bench/gpu_joules.py (163 lines)
+  SHAPES = ...  #:30
+  T = ...  #:31
+  MACS_PER_ITER = ...  #:32
+  class Power  #:35  
+    def __init__(self)  #:36  
+    def _read(self)  #:44  
+    def mean_between(self, t0, t1)  #:49  
+    def close(self)  #:53  
+  def arms()  #:57  
+  def measure(label, fn, seconds=20.0) -> dict  #:65  
+  def step_arm(int_path: bool, seconds: float = 20.0) -> dict  #:82  
+  def run_step_mode() -> None  #:115  
+  def main()  #:136  
 
 # bench/graph_step.py (152 lines)
   BATCH = ...  #:34
