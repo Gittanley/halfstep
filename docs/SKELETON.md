@@ -1414,6 +1414,19 @@ that needs the body.
   def fit_noise(sizes, means)  #:57  
   def main(argv=None)  #:69  
 
+# bench/gpu_joules.py (99 lines)
+  SHAPES = ...  #:23
+  T = ...  #:24
+  MACS_PER_ITER = ...  #:25
+  class Power  #:28  
+    def __init__(self)  #:29  
+    def _read(self)  #:37  
+    def mean_between(self, t0, t1)  #:42  
+    def close(self)  #:46  
+  def arms()  #:50  
+  def measure(label, fn, seconds=20.0) -> dict  #:58  
+  def main()  #:75  
+
 # bench/graph_step.py (152 lines)
   BATCH = ...  #:34
   CTX = ...  #:35
@@ -3715,6 +3728,20 @@ that needs the body.
   def _avail_mib()  #:22  
   def _build(tmp_path)  #:28  
   @pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc is not on PATH") @pytest.mark.skipif(not MODEL.exists(), reason="the packed enwik8 artifact is not on this machine") def test_the_codec_round_trips_a_slice(tmp_path)  #:64  
+
+# tests/test_native_order1.py (127 lines)
+  ROOT = ...  #:18
+  NATIVE = ...  #:19
+  MODEL = ...  #:20
+  SRC = ...  #:21
+  def _build(tmp_path)  #:24  
+  @pytest.fixture(scope="module") def exe(tmp_path_factory)  #:56  
+  def _code(exe, *args)  #:60  
+  def _encode(exe, tmp_path, raw, *flags)  #:64  
+  def _decode(exe, tmp_path, arc_bytes)  #:72  
+  @pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc is not on PATH") @pytest.mark.skipif(not MODEL.exists(), reason="the packed enwik8 artifact is not on this machine") def test_a_digit_slice_falls_back_instead_of_expanding(exe, tmp_path): # the MIDI header and note bytes: 8.62 bits/byte through the LM alone, which is the defect  #:82  
+  @pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc is not on PATH") @pytest.mark.skipif(not MODEL.exists(), reason="the packed enwik8 artifact is not on this machine") def test_the_order1_stream_is_the_same_length_as_python(exe, tmp_path)  #:98  
+  @pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc is not on PATH") @pytest.mark.skipif(not MODEL.exists(), reason="the packed enwik8 artifact is not on this machine") def test_prose_keeps_the_language_model_and_pays_one_byte(exe, tmp_path)  #:118  
 
 # tests/test_native_rope.py (120 lines)
   ROOT = ...  #:16

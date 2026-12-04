@@ -11712,3 +11712,171 @@ the window costs about 0.86 MiB per 10x of n and not linear memory, and the 4,00
 lighter than the streamed one, which is the buffer it no longer allocates.
 
 Trap recorded: a single-cell memory column over two processes is ambiguous by construction. Name the direction.
+
+## 2026-12-04 16:5x -- the fallback: input the model never saw stops expanding
+
+`native/hstcodec.c` coded every byte with the byte LM, so a file unlike enwik8 expanded: 4,000 B of
+`web/midi_a.mid` -> 4,311 B = **8.5862 bits/byte**, two words in, twice the size out. The Python path
+fixed this at `zoo/byte_lm_archive.py:200-215` by coding both models and keeping the smaller behind one
+flag byte (`b" "` = LM, `b""` = order-1 prefix model), and the native path had neither branch.
+
+Landed, all new files: `native/order1.h` + `native/order1.c` (a C port of `zoo/order1.py`: counts
+`ALPHA+1 x ALPHA` int32, prior 0.5 per symbol, `ctx` carried in the model struct), `o1_encode` writing
+through `rc_enc*` without finishing so callers can stream chunks, `o1_decode` reading one symbol per
+call, `pick()` binary search identical to `zoo/ac.py:140`. `native/hstcodec.c` gained `--fallback`: code
+the LM into a tmpfile, code order-1 into a second tmpfile from offset 1, keep the smaller, write the flag
+byte then the 17-byte `HSZ2` payload; decode reads the flag (`<= 1`) and takes the order-1 branch when it
+is 1, so a legacy `H` archive still reads.
+
+Measured, 4,000 bytes each, `--rung small` artifact (`native/enwik8_d384.bin` 1,747,508 B), every row
+`cmp` identical:
+
+| input | LM alone | with `--fallback` | winner | bits/byte |
+|---|---|---|---|---|
+| `web/midi_a.mid` | 4,311 B (8.5862) | **1,858 B** = 1,857 payload + 1 flag | order-1 | **3.6793** |
+| `web/midi_b.mid` | 4,343 B (8.6861) | 1,761 B = 1,743 payload + 1 flag | order-1 | 3.5220 |
+| 4,000 B of `docs/NUMBERS.md` | 1,772 B (3.5440) | 1,773 B = 1,772 + 1 flag | LM | 3.5460 |
+
+Encode 7.8 s / 514.2 B/s, decode 0.0 s / 281,203 B/s (the order-1 model is a counter, not matmuls), peak
+working set 17,240 KiB encode and 5,900 KiB decode. So the expansion is gone and the cost on prose is
+exactly the one flag byte.
+
+Parity with the Python reference is equal *length*, not equal bits: 1,840 and 1,743 payload bytes on both
+sides for the two MIDI slices, identical up to byte 159 and 178, then a handful differ because Python
+divides a float64 probability sum while the C multiplies an exact integer row. I tested an exact-integer
+quantiser on the Python side and it did not reproduce Python's own rounding either, so the faithful
+mirror stands. That is the same relationship the LM path already has (Python 19,161 B vs native 19,185 B
+on 100 kB): each side decodes only the stream it wrote, and the length is the claim.
+
+Bug found and fixed on the way: `o1_decode` reset `int ctx = O1_START` on every call, so decoding one
+symbol per call lost the previous byte and the 4,000 B round trip failed `crc` with the archive 1 byte
+short. Isolating it took two probes (`_tmp/o1_dbg.c` single-call encode+decode of 8 bytes, payload
+`5468640000001d50`, 63 bits, match; `_tmp/o1_dbg2.c` replicating `hstcodec`'s read sequence, correct)
+which proved coder and model were fine and only the per-call state reset was wrong. Context now lives in
+`o1_model`. Lesson: a codec that streams must keep its context in the state object, never in a local.
+
+Tests: new `tests/test_native_order1.py` (3) -- a digit slice falls back and round trips, the C order-1
+stream is the same length as `zoo/order1.py`'s, 4,000 B of prose keeps the LM and pays exactly one flag
+byte. `tests/test_native_codec.py`'s build line now also compiles `native/order1.c` (5 passed in 57 s).
+
+Not claimed: that the fallback helps enwik8 (it never wins there: the LM is better on its own domain by
+2,500x on the MIDI slices), or that cross-decoding between Python and C order-1 streams works. Trap
+recorded: `native/hstcodec.c` and `tests/test_native_codec.py` are CRLF, so read with universal newlines
+and write `newline="\r\n"`, or a one-line edit shows as a whole-file diff; and a bash heredoc eats one
+level of backslash, so build C escape sequences with `chr(92)`.
+
+## 2026-12-04 19:1x -- CPU joules on this rig: the three candidates, and the wall
+
+Question: can CPU energy be measured here, so a benchmark can score joules per byte. Three candidates,
+each tested rather than assumed. The wall is the same for all three: reading RAPL needs MSR access,
+which on Windows means a kernel driver, which means an administrator token. `whoami /groups` on this
+account matches `S-1-5-32-544` zero times, so no prompt can even be raised -- an admin credential would
+be needed, not a click.
+
+1. **LibreHardwareMonitor 0.9.6, .NET 10 asset**, driven from a 20-line console probe
+   (`_tmp/joules/probe/Program.cs`, `Reference` to `LibreHardwareMonitorLib.dll`): `Computer.Open()`
+   succeeds, and the Xeon E5-2620 v3 enumerates exactly four power sensors -- `CPU Package`,
+   `CPU Cores`, `CPU Memory`, `CPU Platform` -- and six core temperatures. Every value is `(null)` for
+   temperature and `0.000` for power, because `sc query WinRing0_1_2_0` reports 1060 (service not
+   installed) and installing it needs admin. Note the .NET 10 asset is required: the plain
+   `LibreHardwareMonitor.zip` lib throws `MissingMethodException: Method not found: 'Void
+   System.Threading.Mutex..ctor(Boolean, System.String, Boolean ByRef, System.Security.AccessControl.
+   MutexSecurity)'` on .NET 10, i.e. it is a .NET Framework build.
+2. **HWiNFO64 portable** (`hwi_861_6135.zip`): will not start at all from this token --
+   `./HWiNFO64.exe -r=hwinfo_report.csv` returns exit 126, `Permission denied`, because the executable
+   manifest demands elevation. No CSV report was written and the shared-memory section
+   (`Global\HWiNFO_SENS_SM2`) is absent, so neither logging route is testable without admin. Separately,
+   shared-memory support is a paid feature after a trial window, which disqualifies it as a gate metric
+   even with admin.
+3. **Intel PCM / Intel Power Gadget**: `intel/pcm` release 202604 ships **zero assets**, so there is no
+   Windows binary to test; it has to be built with MSVC 14.44 and still needs its own driver plus admin.
+   Intel Power Gadget is end-of-life (last release 3.6, 2019) and needs an admin install.
+
+Conclusion, which is also the ruling used by `bench/onepass/README.md` rule 9: **energy is a disclosure,
+never a gate.** What is measurable here and is exact: child CPU-seconds (100 ns units from
+`GetProcessTimes` on the live child handle -- `os.times()` children fields are always 0 on Windows), peak
+working set (`GetProcessMemoryInfo`), wall clock, and GPU power via `nvidia-smi power.draw` at 1 Hz as a
+lower bound. `lz4 -9` at 100 MB uses 7.69 cores inside 1.0 s of wall clock and `zstd -19` 2.83, so
+`cores_used = cpu_s / wall_s` is a necessary column whether or not joules exist.
+
+## 2026-12-04 19:2x -- elevated RAPL probe: a number appears, and it is wrong
+
+The non-elevated probe returned nulls because no MSR driver existed. Repeated with the user approving the
+UAC prompt (`Start-Process -Verb RunAs`, so the admin token is a separate elevated process writing to
+`_tmp/joules/elevated.txt`; the calling shell still has no `S-1-5-32-544`). Now a number appears.
+
+`_tmp/joules/probe/Program.cs`, LibreHardwareMonitor 0.9.6 (.NET 10 asset), Xeon E5-2620 v3, elevated:
+
+| state | CPU Package W mean | CPU Package temp |
+|---|---|---|
+| idle (before load) | 2.86 (max 4.91, sd over 16 samples) | 42 C |
+| 12 threads, 3 s | 5.50 (max 5.72) | 43 C |
+| 12 threads, 20 s, per-second | 6.05-6.23, flat | 42-44 C, flat |
+
+Only `CPU Package` reports; `CPU Cores`, `CPU Memory`, `CPU Platform` read exactly 0. The load is real:
+the same 12-thread loop measured `threads=12 wall=5.09s cpu=55.05s cores_used=10.81`, so 10.8 cores were
+saturated for the whole 20 s window.
+
+Verdict: **readable, not accurate.** The part is an 85 W TDP Xeon, and 6.07 W under a verified 10.8-core
+saturation is 10-14x low; 6.07 x 14 ~ 85 W and 2.86 x 14 ~ 40 W are both plausible, so the shape of the
+error looks like a wrong energy-status unit or MSR domain on this Haswell-EP platform rather than noise.
+The temperature channel is suspect the same way: 42-44 C flat while six cores run at 100% is not a
+physical response. Both numbers come through the same driver, so neither can serve as the other's check.
+There is no wall-plug meter on this box, so the reading cannot be calibrated here.
+
+Ruling unchanged and now evidence-backed: `bench/onepass/README.md` rule 9 -- energy is a disclosure,
+never a gate. Publish headroom as `cores_used = cpu_s / wall_s` plus peak working set; if joules are ever
+scored, they must come from a plug meter, not from RAPL on this rig.
+
+## 2026-12-04 19:5x -- cores_used per compressor, and the E_est energy column
+
+Child CPU-seconds are the honest thread count (`GetProcessTimes` on the live handle; `os.times()` children
+fields are always 0 here). Measured with `_tmp/ltcb_cores.py`, 100 MB of enwik8 text, cores_used = cpu_s /
+wall_s: `zstd -3` **3.06**, `lz4 -9` **7.96**, `zstd -19` **2.83**, `gzip -9` **1.02**, `bzip2 -9` **1.00**,
+`7z -m0=PPMd:o16 -mx9` **1.00**, `brotli -q 11` **1.00**. A 10 MB slice understates the multi-threaded
+tools (`zstd -3` 1.24, `lz4 -9` 2.18) because they size their thread pool from the input, which is why the
+100 MB figures are the ones quoted.
+
+With RAPL unusable (previous section) the energy column is an estimate by construction:
+`P(u) = 40 + 45*u/12` W, `E_est = P(u) * wall`, error bar +-30-50%. At 100 MB that gives zstd -3 2.4e-7
+J/byte (24 J), lz4 -9 6.7e-7 (67 J), gzip -9 3.1e-6 (314 J), bzip2 -9 4.2e-6 (418 J), 7z PPMd 1.2e-5
+(1,233 J), zstd -19 1.6e-5 (1,613 J), brotli -q 11 1.2e-4 (12,276 J), and our decodable decoder
+**0.064 J/byte = 6.41 MJ = 1.78 kWh** for the whole file, i.e. ~2.7e5 x zstd -3 per byte, the same order
+as the 3.1e5 x time gap.
+
+Cross-check that makes the estimate worth quoting: 0.064 J/byte over 6.3 M ternary params x 2 = 12.6 M
+MAC/byte gives **5.1 nJ/MAC**, while the independent AVX2 matvec ceiling (22 G-MAC/s at a ~60 W package)
+gives **2.7 nJ/MAC**. Two unrelated routes, 2x apart. That "~3-5 nJ per MAC on this box" is the number to
+carry for energy, and it is what an estimated column can honestly claim. Recorded in
+`bench/onepass/README.md` as the `E_est` table (disclosure, never a gate).
+
+## 2026-12-04 20:0x -- GPU joules per MAC: the ternary int path draws 1.6x less energy than fp32
+
+CPU RAPL is unusable on this box (two sections back), but `nvidia-smi --query-gpu=power.draw -lms 200`
+works, so GPU energy is measurable where CPU energy is not. `bench/gpu_joules.py` (new, in the tree: the
+claim needs a command) runs the four step shapes from `bench/int_linear.py` -- proj 512x512, qkv
+512x1536, w1 2048x512, w2 512x2048, T=4096, 12.886 G-MAC per iteration -- through torch fp32 and through
+`trainer.inttorch.int_linear`, forward only under `no_grad`, 20 s per arm, one GPU job at a time.
+
+Idle draw on this GTX 1650 SUPER is **25.86 / 26.54 W** (two runs). Two runs, both recorded:
+
+| arm | G-MAC/s | power | J/MAC at the wall | marginal J/MAC (over idle) |
+|---|---|---|---|---|
+| torch fp32 | 1,181.6 / 1,173.4 | 99.33 / 98.73 W | 8.407e-11 / 8.413e-11 | 6.218e-11 / 6.151e-11 |
+| ternary int | 1,352.0 / 1,281.6 | 69.02 / 67.44 W | 5.105e-11 / 5.263e-11 | 3.193e-11 / 3.191e-11 |
+
+So the ternary integer path costs **1.60-1.65x less energy per MAC** at the wall and **1.93x** marginal,
+and it is also **1.09-1.14x faster** on the same MAC count. fp32 sits at its 100 W power limit in both
+runs while the int arm draws 67-69 W, i.e. fp32 is not merely slower, it is capped; the int path has
+power headroom left, which is what the marginal column shows.
+
+What this does and does not say. It is the training-time GEMM only, forward only, four shapes as one
+layer, through `int_linear` including its packing and activation quantisation -- so the 1.1x speed
+matches the 1.17x `--int-gemm` end-to-end figure and is NOT the 4x the kernel alone suggests. It is a
+same-card, same-shape, same-MAC-count comparison, measured twice, 1.6x apart from 1.0 with a stable sign;
+it is not a claim about tokens per joule at 135M, which needs the flagship at batch on this card.
+
+Cross-check against the CPU estimate from the previous section: 2.7 nJ/MAC (AVX2 matvec) and 5.1 nJ/MAC
+(0.064 J/byte / 12.6 M MAC) there, 0.05-0.08 nJ/MAC here. The GPU is 50-100x more energy-efficient per
+MAC on this box, which is the honest reason the 135M route belongs on a GPU and the only reason the
+in-tab demo is a demo.
