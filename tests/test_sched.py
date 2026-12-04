@@ -329,9 +329,17 @@ def test_qat_quote_matches_the_measured_step_wall():
         ["python", "-m", "trainer.train", "--rung", "reference", "--steps", "60000", "--qat", "acts"], 1
     )
     assert ref is not None and ref < 1.4 * 60000 * 0.459 / 60.0, ref
-    # a rung with no measured QAT factor is unpriceable, not guessed
-    unpriced = ["python", "-m", "trainer.train", "--rung", "small", "--steps", "700", "--qat", "acts"]
+    # a rung with no measured QAT factor is unpriceable, not guessed. `tiny` still has none; `small`
+    # gained one on 2026-12-05, three --qat acts runs on file at 0.355-0.361 s/step against the
+    # 0.334 s plain step in `bench/walls.py`.
+    unpriced = ["python", "-m", "trainer.train", "--rung", "tiny", "--steps", "700", "--qat", "acts"]
     assert estimate_minutes(unpriced, 1) is None
+    small_qat = estimate_minutes(
+        ["python", "-m", "trainer.train", "--rung", "small", "--steps", "60000", "--qat", "acts"], 1
+    )
+    small_plain = estimate_minutes(["python", "-m", "trainer.train", "--rung", "small", "--steps", "60000"], 1)
+    assert small_qat is not None and small_plain is not None
+    assert 1.05 < small_qat / small_plain < 1.10, small_qat / small_plain
 
 
 def test_identical_command_is_refused(root, capsys):

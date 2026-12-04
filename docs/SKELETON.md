@@ -4044,7 +4044,7 @@ that needs the body.
   def test_external_anchor_rejects_the_covering_number_beta()  #:35  
   def test_the_interior_optimum_moves_with_the_token_budget()  #:42  
 
-# tests/test_sched.py (344 lines)
+# tests/test_sched.py (352 lines)
   @pytest.fixture() def root(tmp_path, monkeypatch)  #:14  
   def _entry(name, cost=1.0, kind="cpu", status="queued", prio=0.0, needs_net=False, eid=1)  #:25  
   def test_atomic_roundtrip(root)  #:40  
@@ -4078,7 +4078,7 @@ that needs the body.
   def test_a_cli_add_survives_a_tick_that_read_the_queue_first(root)  #:279  
   def test_concurrent_adds_never_share_an_id(root)  #:291  
   def test_qat_quote_matches_the_measured_step_wall()  #:319  
-  def test_identical_command_is_refused(root, capsys)  #:337  
+  def test_identical_command_is_refused(root, capsys)  #:345  
 
 # tests/test_score.py (61 lines)
   TINY_TPB = ...  #:14
@@ -4414,7 +4414,7 @@ that needs the body.
   END_GATES = ...  #:193
   def main(argv: list[str] | None = None) -> int  #:196  
 
-# tools/jobs.py (1295 lines)
+# tools/jobs.py (1389 lines)
   LOG_DIR = ...  #:36
   RUNLOG = ...  #:37
   PAIRED = ...  #:40
@@ -4427,20 +4427,20 @@ that needs the body.
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:98  
   def _paired_gate( threshold: float, control: str, arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:106  
   def _horizon_gate( limit: float, control: str = "adam", arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:132  
-  def _cuda() -> bool  #:1040  
-  def _cuda_name() -> str  #:1046  
-  def _lock_state() -> str  #:1052  
-  def _size(path: pathlib.Path) -> int  #:1063  
-  def _mem() -> tuple[int, int]  #:1069  
-  def _stamp() -> str  #:1075  
-  def _parse(text: str) -> dict[str, Any]  #:1079  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:1089  
-  def cmd_list() -> int  #:1101  
-  def cmd_doctor() -> int  #:1109  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:1139  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1221  
-  def cmd_next() -> int  #:1257  
-  def main(argv: list[str] | None = None) -> int  #:1272  
+  def _cuda() -> bool  #:1133  
+  def _cuda_name() -> str  #:1139  
+  def _lock_state() -> str  #:1145  
+  def _size(path: pathlib.Path) -> int  #:1156  
+  def _mem() -> tuple[int, int]  #:1162  
+  def _stamp() -> str  #:1168  
+  def _parse(text: str) -> dict[str, Any]  #:1172  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:1182  
+  def cmd_list() -> int  #:1194  
+  def cmd_doctor() -> int  #:1202  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:1232  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1314  
+  def cmd_next() -> int  #:1351  
+  def main(argv: list[str] | None = None) -> int  #:1366  
 
 # tools/judge.py (76 lines)
   ROOT = ...  #:16
@@ -4506,7 +4506,7 @@ that needs the body.
   def victims() -> list[tuple[str, str]]  #:26  
   def main(argv: list[str] | None = None) -> int  #:43  
 
-# tools/sched.py (1059 lines)
+# tools/sched.py (1065 lines)
   STATE_DIR = ...  #:63
   QUEUE = ...  #:64
   HEARTBEAT = ...  #:65
@@ -4537,44 +4537,45 @@ that needs the body.
   def cost_of(entry: dict) -> float  #:271  
   STEP_MS = ...  #:281
   QAT_FACTOR = ...  #:286
-  BOUNDARY_FACTOR = ...  #:287
-  STARTUP_MIN = ...  #:288
-  def _free_mib() -> int  #:291  
-  def auto_workers() -> int  #:320  
-  def estimate_minutes(argv: list[str], seeds: int | None) -> float | None  #:326  
-  def _module_file(mod: str) -> tuple[str | None, str]  #:352  
-  def preflight(entry: dict) -> str | None  #:368  
-  def rank(entries: list[dict], mode: str) -> list[dict]  #:393  
-  def pick(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[dict]  #:401  
-  def why_skipped(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[str]  #:416  
-  def reconcile(doc: dict) -> list[str]  #:435  
-  def verdict_of(log: pathlib.Path) -> str  #:465  
-  def _argv(entry: dict) -> list[str]  #:474  
-  def launch(eid: int) -> tuple[subprocess.Popen, pathlib.Path] | None  #:485  
-  def _finish_locked(eid: int, rc: int | None) -> dict  #:525  
-  def finish(doc: dict, entry: dict, rc: int | None) -> None  #:535  
-  def _priced(args: argparse.Namespace, entry: dict) -> tuple[float | None, str | None]  #:555  
-  def cmd_add(args: argparse.Namespace) -> int: # noqa: PLR0911, PLR0912 - one exit per refusal reason, each names its fix  #:568  
-  def _find(doc: dict, ref: str) -> dict | None  #:643  
-  def cmd_rm(args: argparse.Namespace) -> int  #:653  
-  def cmd_set(args: argparse.Namespace) -> int  #:670  
-  def cmd_mode(args: argparse.Namespace) -> int  #:696  
-  def cmd_pause(args: argparse.Namespace) -> int  #:706  
-  def cmd_resume(_args: argparse.Namespace) -> int  #:712  
-  def cmd_offline(args: argparse.Namespace) -> int  #:718  
-  def cmd_status(args: argparse.Namespace) -> int  #:728  
-  def cmd_plan(args: argparse.Namespace) -> int  #:765  
-  def cmd_tail(args: argparse.Namespace) -> int  #:777  
-  def cmd_reconcile(_args: argparse.Namespace) -> int  #:788  
-  def cmd_kill(_args: argparse.Namespace) -> int  #:795  
-  def cmd_halt(_args: argparse.Namespace) -> int  #:811  
-  def cmd_start(args: argparse.Namespace) -> int  #:818  
-  def _beat_pid() -> int  #:839  
-  def _reap(procs: dict[int, subprocess.Popen]) -> None  #:846  
-  def _start_ready(doc: dict, procs: dict[int, subprocess.Popen], cap: dict, max_minutes: float) -> int  #:857  
-  def _other_supervisor() -> int  #:902  
-  def cmd_serve(args: argparse.Namespace) -> int: # noqa: PLR0912 - the loop is the four threat branches  #:913  
-  def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 - one flat verb table  #:973  
+  EMB4_FACTOR = ...  #:289
+  BOUNDARY_FACTOR = ...  #:291
+  STARTUP_MIN = ...  #:292
+  def _free_mib() -> int  #:295  
+  def auto_workers() -> int  #:324  
+  def estimate_minutes(argv: list[str], seeds: int | None) -> float | None  #:330  
+  def _module_file(mod: str) -> tuple[str | None, str]  #:358  
+  def preflight(entry: dict) -> str | None  #:374  
+  def rank(entries: list[dict], mode: str) -> list[dict]  #:399  
+  def pick(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[dict]  #:407  
+  def why_skipped(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[str]  #:422  
+  def reconcile(doc: dict) -> list[str]  #:441  
+  def verdict_of(log: pathlib.Path) -> str  #:471  
+  def _argv(entry: dict) -> list[str]  #:480  
+  def launch(eid: int) -> tuple[subprocess.Popen, pathlib.Path] | None  #:491  
+  def _finish_locked(eid: int, rc: int | None) -> dict  #:531  
+  def finish(doc: dict, entry: dict, rc: int | None) -> None  #:541  
+  def _priced(args: argparse.Namespace, entry: dict) -> tuple[float | None, str | None]  #:561  
+  def cmd_add(args: argparse.Namespace) -> int: # noqa: PLR0911, PLR0912 - one exit per refusal reason, each names its fix  #:574  
+  def _find(doc: dict, ref: str) -> dict | None  #:649  
+  def cmd_rm(args: argparse.Namespace) -> int  #:659  
+  def cmd_set(args: argparse.Namespace) -> int  #:676  
+  def cmd_mode(args: argparse.Namespace) -> int  #:702  
+  def cmd_pause(args: argparse.Namespace) -> int  #:712  
+  def cmd_resume(_args: argparse.Namespace) -> int  #:718  
+  def cmd_offline(args: argparse.Namespace) -> int  #:724  
+  def cmd_status(args: argparse.Namespace) -> int  #:734  
+  def cmd_plan(args: argparse.Namespace) -> int  #:771  
+  def cmd_tail(args: argparse.Namespace) -> int  #:783  
+  def cmd_reconcile(_args: argparse.Namespace) -> int  #:794  
+  def cmd_kill(_args: argparse.Namespace) -> int  #:801  
+  def cmd_halt(_args: argparse.Namespace) -> int  #:817  
+  def cmd_start(args: argparse.Namespace) -> int  #:824  
+  def _beat_pid() -> int  #:845  
+  def _reap(procs: dict[int, subprocess.Popen]) -> None  #:852  
+  def _start_ready(doc: dict, procs: dict[int, subprocess.Popen], cap: dict, max_minutes: float) -> int  #:863  
+  def _other_supervisor() -> int  #:908  
+  def cmd_serve(args: argparse.Namespace) -> int: # noqa: PLR0912 - the loop is the four threat branches  #:919  
+  def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 - one flat verb table  #:979  
 
 # tools/skeleton.py (161 lines)
   ROOT = ...  #:20

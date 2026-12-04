@@ -283,7 +283,11 @@ STEP_MS = WALLS_MS
 # logs/train_resume.log, 8925 tok/s). The micro step wall above already includes it (104 ms measured WITH
 # --qat acts), so micro's factor is 1.0. A rung with no measured factor returns None: an unpriced arm must be
 # priced by hand with --cost, not guessed.
-QAT_FACTOR = {"micro": 1.0, "reference": 1.2}
+QAT_FACTOR = {"micro": 1.0, "small": 1.07, "reference": 1.2}
+# small: three --qat acts runs on file -- 721.1 s / 2,000 (0.361 s/step), 1,420.3 / 4,000 (0.355),
+# 10,703.2 / 30,000 (0.357) -- against the 0.334 s plain step in `bench/walls.py` -> 1.06-1.08.
+EMB4_FACTOR = 1.012  # the 4-bit tied embedding: 729.7 s vs 721.1 at 2,000 steps, same shapes
+# (`docs/MEASURED.md` `## 2026-12-04 23:0x`), so the grid costs 1.2% of the step and no more
 BOUNDARY_FACTOR = 1.05  # the boundary kernel is ~5% of the step at a=0.9315 (bench/lever_time.py)
 STARTUP_MIN = 0.12  # import torch is ~5 s per process; one process per seed arm
 
@@ -346,6 +350,8 @@ def estimate_minutes(argv: list[str], seeds: int | None) -> float | None:
         factor *= QAT_FACTOR[rung]
     if val("--boundary"):
         factor *= BOUNDARY_FACTOR
+    if "--qat-emb4" in argv:  # store_true: val() would return the NEXT flag and price it as a value
+        factor *= EMB4_FACTOR
     return STARTUP_MIN + (seeds or 1) * count * STEP_MS[rung] * factor / 1000.0 / 60.0
 
 
