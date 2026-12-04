@@ -37,13 +37,14 @@ def _ternary_names(cfg):
 
 def _ternary_shape(name, cfg):
     d, ffn = cfg.d, cfg.ffn
+    h = ffn * 2 // 3 // 32 * 32 if cfg.swiglu else ffn  # torch keeps 2/3 for swiglu, model.py:127
     return {
         "qkv": (3 * d, d),
         "q": (d, d),
         "kv": (2 * cfg.n_kv * (d // cfg.heads), d),
         "proj": (d, d),
-        "w1": (ffn, d),
-        "w2": (d, ffn),
+        "w1": (2 * h if cfg.swiglu else ffn, d),  # gate rows then up rows, fused by the exporter
+        "w2": (d, h),
     }[name]
 
 
@@ -173,6 +174,32 @@ def test_an_alibi_artifact_exports_without_a_position_table(tmp_path):
         assert ("pos.weight" in truth.state_dict()) is (name == "table")
         sizes[name] = dst.stat().st_size
     assert sizes["table"] - sizes["alibi"] == table_cfg.ctx * table_cfg.d + table_cfg.ctx * 4
+
+
+def test_a_swiglu_artifact_round_trips_with_the_fused_gate_and_up(tmp_path):
+    """The fused w1 block carries gate rows then up rows at 2/3 width, and the file ends exactly there."""
+    import dataclasses
+
+    cfg = dataclasses.replace(get("tiny").model, ffn=192, swiglu=True)  # h = 128, so w1 holds 256 rows
+    model = TinyLM(cfg)
+    art = tmp_path / "swiglu.npz"
+    save_compressed(model, art, emb_bits=8)
+    truth = TinyLM(cfg)
+    load_compressed(art, truth)
+    dst = tmp_path / "swiglu.bin"
+    with dst.open("wb") as f:
+        build(cfg, truth.state_dict(), stored_state(art), f, 8)
+    got, end = _read_binary(dst.read_bytes(), cfg, 8)
+    assert end == dst.stat().st_size
+    assert "blocks.0.wg.weight" in truth.state_dict()
+    assert truth.state_dict()["blocks.0.wg.weight"].shape == (128, cfg.d)
+    expect = dict(truth.state_dict())
+    for layer in range(cfg.layers):
+        gate = expect.pop("blocks.%d.wg.weight" % layer)
+        up = expect.pop("blocks.%d.w1.weight" % layer)
+        expect["blocks.%d.w1.weight" % layer] = torch.cat([gate, up])  # one fused gate-then-up block
+    for key, want in expect.items():
+        assert torch.allclose(got[key], want.float(), atol=1e-6), "%s differs from the artifact" % key
 
 
 def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path):

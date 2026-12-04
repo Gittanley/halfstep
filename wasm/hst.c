@@ -32,7 +32,7 @@ static const uint8_t *model;
 static int n_vocab, n_ctx, n_d, n_layers, n_heads, n_ffn, tied, swiglu;
 /* v5: `n_kv` is 0 or `n_heads` when every query head owns a KV head (the v3/v4 model) and smaller under
    grouped-query attention; `n_hd` is the per-head width, `n_kvd` the KV row width, both fixed at init */
-static int rope, n_kv, n_kvd, n_hd;
+static int rope, n_kv, n_kvd, n_hd, n_h;
 /* embedding width: 8 = one int8 per entry, 4 = two nibbles per byte, low nibble first */
 static int emb_bits = 8, emb_top = 127;
 /* 0 = LayerNorm with bias, 1 = RMSNorm: the trainer's `norm="rms"` models store no bias at all */
@@ -174,6 +174,9 @@ int hst_init(const uint8_t *p, int len) {
     if (n_kv && (n_heads % n_kv || n_d % n_kv)) return -1;
     n_hd = n_d / n_heads;
     n_kvd = n_kv ? n_kv : n_heads;
+    /* the hidden width: torch keeps 2/3 of `ffn` for swiglu (trainer/model.py:127), and the kernel's
+       w1 is the gate and up rows fused, so ffn_buf holds 2*n_h entries, not n_ffn */
+    n_h = swiglu ? (n_ffn * 2 / 3) / 32 * 32 : n_ffn;
     if (rope && (n_hd & 1)) return -10; /* the (even, odd) pairing needs an even head width */
     if (rope && alibi) return -11;      /* a model is one positional encoding or the other, never both */
     if (alibi && n_heads > MAX_HEADS_STATIC) return -9;
@@ -181,6 +184,7 @@ int hst_init(const uint8_t *p, int len) {
     if (emb_bits == 4 && (n_d % 8)) return -6;
     if (emb_bits == 4 && (long)n_vocab * n_d > EMB_DECODE) return -7;
     if (n_d > MAX_D || n_ffn > MAX_FFN || n_vocab > MAX_VOCAB || n_layers > MAX_LAYERS) return -2;
+    if (n_h <= 0 || 2 * n_h > MAX_FFN) return -2;
     if (n_ctx > 512) return -3;
     /* under GQA the cached row is n_kvd * n_hd wide, not n_d; a 30x512x576 flagship needs 70.8 MB here
        and must raise KV_FLOATS at build time rather than silently shrink the cache */
@@ -215,10 +219,10 @@ int hst_init(const uint8_t *p, int len) {
         }
         wproj[l].rows = n_d;
         wproj[l].cols = n_d;
-        w1[l].rows = swiglu ? 2 * n_ffn : n_ffn;
+        w1[l].rows = swiglu ? 2 * n_h : n_h; /* gate rows then up rows, fused by the exporter */
         w1[l].cols = n_d;
         w2[l].rows = n_d;
-        w2[l].cols = swiglu ? n_ffn : n_ffn;
+        w2[l].cols = n_h;
         ms[n_m++] = &wproj[l];
         ms[n_m++] = &w1[l];
         ms[n_m++] = &w2[l];
@@ -344,6 +348,10 @@ static void gelu_ip(float *v, int n) {
     for (int i = 0; i < n; i++) v[i] = 0.5f * v[i] * (1.0f + ferf(v[i] * 0.70710678118654752f));
 }
 
+static void silu_ip(float *v, int n) {
+    for (int i = 0; i < n; i++) v[i] = v[i] / (1.0f + fexp(-v[i]));
+}
+
 static void attention(int layer, int head, float *out) {
     const int hd = n_hd;
     const int kh = head * n_kvd / n_heads; /* grouped-query: several query heads share one KV head */
@@ -424,8 +432,16 @@ int hst_step(int token) {
         for (int i = 0; i < n_d; i++) x_buf[i] += xn_buf[i];
         layer_norm(x_buf, ln2w[l], ln2b[l], xn_buf, n_d);
         matvec(&w1[l], xn_buf, ffn_buf);
-        gelu_ip(ffn_buf, w1[l].rows);
-        matvec(&w2[l], ffn_buf, xn_buf);
+        if (swiglu) {
+            /* silu(gate) * up, in place: w2 reads the first n_h entries and the up half sits above
+               them, so the multiply lands where the matvec will look */
+            silu_ip(ffn_buf, n_h);
+            for (int i = 0; i < n_h; i++) ffn_buf[i] *= ffn_buf[n_h + i];
+            matvec(&w2[l], ffn_buf, xn_buf);
+        } else {
+            gelu_ip(ffn_buf, w1[l].rows);
+            matvec(&w2[l], ffn_buf, xn_buf);
+        }
         for (int i = 0; i < n_d; i++) x_buf[i] += xn_buf[i];
     }
     layer_norm(x_buf, lnfw, lnfb, xn_buf, n_d);

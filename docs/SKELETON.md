@@ -4255,17 +4255,18 @@ that needs the body.
   def test_tok_per_s_does_not_order_the_rungs_but_the_mac_rate_does(): # micro reads 4.4x the tok/s of the reference rung while doing less work per second: quoting tok/s # across rungs is the mistake this module exists to prevent.  #:15  
   def test_the_cli_verdict_passes()  #:23  
 
-# tests/test_wasm_export.py (192 lines)
+# tests/test_wasm_export.py (219 lines)
   def _artifact(tmp_path, emb_bits, bitcos=False)  #:23  
   def _ternary_names(cfg)  #:31  
   def _ternary_shape(name, cfg)  #:38  
-  def _read_matrices(blob, off, cfg, out)  #:50  
-  def _read_binary(blob, cfg, emb_bits)  #:69  
-  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:126  
-  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:140  
-  def test_an_alibi_artifact_exports_without_a_position_table(tmp_path)  #:153  
-  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:178  
-  def test_pack_nibbles_is_low_nibble_first()  #:189  
+  def _read_matrices(blob, off, cfg, out)  #:51  
+  def _read_binary(blob, cfg, emb_bits)  #:70  
+  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:127  
+  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:141  
+  def test_an_alibi_artifact_exports_without_a_position_table(tmp_path)  #:154  
+  def test_a_swiglu_artifact_round_trips_with_the_fused_gate_and_up(tmp_path)  #:179  
+  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:205  
+  def test_pack_nibbles_is_low_nibble_first()  #:216  
 
 # tests/test_wasm_rope_gqa.py (218 lines)
   ZIG_CANDIDATES = ...  #:34
@@ -4284,6 +4285,18 @@ that needs the body.
   def _measure(tmp_path, wasm, name, cfg, gain=1.0)  #:144  
   @pytest.mark.skipif(NODE is None, reason="node is not on PATH") @pytest.mark.skipif(ZIG is None, reason="zig is not on PATH (set one in ZIG_CANDIDATES)") def test_rope_and_grouped_kv_agree_with_torch_at_every_position(tmp_path)  #:163  
   @pytest.mark.skipif(NODE is None, reason="node is not on PATH") @pytest.mark.skipif(ZIG is None, reason="zig is not on PATH (set one in ZIG_CANDIDATES)") def test_a_v5_file_without_rope_or_groups_is_the_v4_math(tmp_path): # same widths as the rope case, but a learned position table and one KV head per query head: this # file carries the two new header ints set to zero and must still step exactly like a v4 artifact  #:199  
+
+# tests/test_wasm_swiglu_parity.py (137 lines)
+  FLOOR_CAP = ...  #:36
+  MUTANT_MARGIN = ...  #:37
+  UP_MULTIPLY = ...  #:40
+  def _cfg()  #:43  
+  def _build(src, out)  #:61  
+  def _maxdiff(a, b)  #:82  
+  def _mutant(tmp_path)  #:86  
+  def _measure(tmp_path, name, gain)  #:94  
+  def test_the_swiglu_mlp_matches_torch_and_the_fused_gate_is_pinned(tmp_path)  #:111  
+  def test_the_exporter_writes_the_swiglu_widths_the_kernel_reads(tmp_path)  #:122  
 
 # tests/test_wasm_vocab.py (73 lines)
   ROOT = ...  #:13
@@ -4361,7 +4374,7 @@ that needs the body.
   END_GATES = ...  #:193
   def main(argv: list[str] | None = None) -> int  #:196  
 
-# tools/jobs.py (1073 lines)
+# tools/jobs.py (1182 lines)
   LOG_DIR = ...  #:36
   RUNLOG = ...  #:37
   PAIRED = ...  #:40
@@ -4374,20 +4387,20 @@ that needs the body.
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:98  
   def _paired_gate( threshold: float, control: str, arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:106  
   def _horizon_gate( limit: float, control: str = "adam", arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:132  
-  def _cuda() -> bool  #:820  
-  def _cuda_name() -> str  #:826  
-  def _lock_state() -> str  #:832  
-  def _size(path: pathlib.Path) -> int  #:843  
-  def _mem() -> tuple[int, int]  #:849  
-  def _stamp() -> str  #:855  
-  def _parse(text: str) -> dict[str, Any]  #:859  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:869  
-  def cmd_list() -> int  #:881  
-  def cmd_doctor() -> int  #:889  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:919  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1001  
-  def cmd_next() -> int  #:1035  
-  def main(argv: list[str] | None = None) -> int  #:1050  
+  def _cuda() -> bool  #:929  
+  def _cuda_name() -> str  #:935  
+  def _lock_state() -> str  #:941  
+  def _size(path: pathlib.Path) -> int  #:952  
+  def _mem() -> tuple[int, int]  #:958  
+  def _stamp() -> str  #:964  
+  def _parse(text: str) -> dict[str, Any]  #:968  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:978  
+  def cmd_list() -> int  #:990  
+  def cmd_doctor() -> int  #:998  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:1028  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1110  
+  def cmd_next() -> int  #:1144  
+  def main(argv: list[str] | None = None) -> int  #:1159  
 
 # tools/judge.py (76 lines)
   ROOT = ...  #:16

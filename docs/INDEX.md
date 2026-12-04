@@ -206,7 +206,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (11507 lines, 731.4 KB)
+## docs/MEASURED.md (11624 lines, 739.6 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -641,12 +641,15 @@ authoritative for numbers.
   2026-12-04 11:4x -- the tangency band in the ray-circle oracle sat below the kernel's own float32 resolution  #:11378
   2026-12-04 12:21 -- P12.7: rope and grouped KV heads land in the wasm kernel, gated by discrimination  #:11409
   2026-12-04 13:0x -- P12.12: the borrowed base loads, and the norm epsilon was the whole gap  #:11465
+  2026-12-04 13:3x -- P12.6 first sub-step: ternarise and continue, 3.57 -> 1.0315 nats in 2,000 steps  #:11508
+  2026-12-04 14:1x -- P12.12b: the swiglu MLP in the kernel was gate-only, fused and pinned at 34.2x  #:11547
+  2026-12-04 14:1x -- P12.6 second sub-step: 4,000 steps of ternarise-then-continue reach 1.0180 nats and cross   #:11595
 
-## docs/NUMBERS.md (60 lines, 6.7 KB)
+## docs/NUMBERS.md (62 lines, 7.3 KB)
   Numbers  #:1
   1. What is measured  #:14
-  2. Check it yourself  #:40
-  3. The pages  #:51
+  2. Check it yourself  #:42
+  3. The pages  #:53
 
 ## docs/OPERATORS.md (90 lines, 10.6 KB)
   OPERATORS -- the operator ledger and the end-to-end step  #:1
@@ -772,7 +775,7 @@ authoritative for numbers.
   Proving the hand launch before spending quota  #:179
   The two hand-launchable configs  #:192
 
-## docs/RUNLOG.md (15 lines, 1.0 KB)
+## docs/RUNLOG.md (18 lines, 1.3 KB)
   Run log  #:1
 
 ## docs/SHIP.md (164 lines, 10.4 KB)

@@ -11505,3 +11505,120 @@ parity at gate 1e-4, and both teeth (eps, interleave). Every case skips without 
 Not claimed: training on this base, throughput of a 135M step, or the wasm kernel running a Llama body
 -- the kernel's own rmsnorm epsilon is a separate question from `ModelCfg.norm_eps`, and the exporter
 does not write eps into the artifact.
+## 2026-12-04 13:3x -- P12.6 first sub-step: ternarise and continue, 3.57 -> 1.0315 nats in 2,000 steps
+
+The question PLAN 12.6 wrote down: quantising a trained fp checkpoint with no further training costs 0.9467
+-> 3.6820 nats, so the borrowed-base route lives or dies on whether the weights adapt back. One arm, one
+seed, local GPU, no quota:
+
+    PYTHONPATH=. python -m tools.jobs run qat-decide --steps 2000 --seeds 1 --yes   # logs/qat-decide-20261204-130929.log
+
+which runs `trainer.train --rung small --shards data/shards_enwik8 --eval-shards data/shards_enwik8_valid
+--steps 2000 --log-every 200 --eval-every 250 --eval-batches 20 --device cuda --ctx 512 --seq 512 --batch 12
+--pos-enc alibi --warm-start _tmp/alibi30k.pt --qat acts --lr 0.7e-3 --save _tmp/qat_decide.pt`. `--warm-start`
+and not `--resume`: resume keeps step 30,000 and the horizon, so 0.7e-3 would not be the lr at that step; a
+fresh schedule makes the quoted 0.7e-3 the number measured (`## 2026-12-03`), with the rung's 50-step warmup.
+
+| step | held-out nats (20 batches) | what it shows |
+|---|---|---|
+| 0 | 3.5741 | the grid, no training: 3.6820 at the fuller eval, 0.03 of it is eval noise |
+| 1,000 | 1.0841 | 2.49 nats of the 2.65-nat recovery happens in the first half |
+| 2,000 | **1.0315** | 0.0526 in the second half, still falling |
+
+Gate written before the run: <= 1.03 keeps the borrowed-base route alive, > 1.15 kills it. **1.0315 misses
+the keep line by 0.0015 nats**, and the fp source it was quantised from is 0.9798, so the grid plus 2,000
+steps sits 0.0517 above plain fp. 2,061 MiB peak, 709.4 s for 2,000 steps = 17,322 tok/s. The curve is still
+descending at the cut, so the honest verdict is a tie with the gate, not a pass and not a kill: a 4,000-step
+continuation from `_tmp/qat_decide.pt` at the same lr is registered as `qat-decide4k` and decides the last
+0.05.
+
+TRAP, and it cost a launch: `tools/jobs.py` drops a `--steps` and its value from a stage whenever the CLI
+gives no `--steps` ("keep the bench's own default"), which is right for benches whose default is the horizon
+but wrong here, where `trainer.train`'s default is 100. The first launch printed a stage with no `--steps`,
+ran 100 steps, and landed 1.2815 (RUNLOG row `20261204-130908`, `logs/qat-decide-20261204-130821.log`) --
+a real number from a schedule that never reached its lr peak. The stage now carries `{steps}` and the
+command quotes `--steps 2000`, so the horizon lives in the command line, where the runner cannot drop it.
+
+Not claimed: one seed, so no CI on 1.0315; the 0.9798 comparison is the fp artifact's own number from a
+different schedule (30,000 steps at lr 2.0e-3), not a paired control. A paired "fp at 0.7e-3 for 2,000
+steps" arm would isolate the grid's price from the schedule's, and is the cheaper half of `qat-decide4k`
+if the 4,000-step arm lands under 1.03.
+
+## 2026-12-04 14:1x -- P12.12b: the swiglu MLP in the kernel was gate-only, fused and pinned at 34.2x
+
+`trainer/model.py:246-248` computes `self._lin(F.silu(self._lin(x, self.wg)) * self._lin(x, self.w1), self.w2)`
+with `trainer/model.py:127` `h = cfg.ffn * 2 // 3 // 32 * 32`. The wasm kernel did not. Measured before the
+fix, at `d=64 layers=2 heads=4 ffn=192 swiglu` (so `h = 128`), 8 tokens `[1..8]`, seed 0:
+
+| path | max abs logit difference vs torch |
+|---|---|
+| kernel before the fix | 2.132e-01 |
+| kernel after the fix | **6.235e-03** |
+| the fp32 floor on this shape (d64 table, no swiglu) | 5.25e-03 |
+
+Two separate defects, both on the critical path because the PL12.12 flagship sets `swiglu=True`:
+
+1. `wasm/hst.c` sized `w1[l].rows = swiglu ? 2 * n_ffn : n_ffn` and then ran
+   `matvec(&w1[l], xn_buf, ffn_buf); gelu_ip(ffn_buf, w1[l].rows); matvec(&w2[l], ffn_buf, xn_buf);`, i.e.
+   `gelu(gate x) @ w2` with the up half discarded and the wrong activation. `w2` read the first `h` rows of
+   a buffer holding `2h`.
+2. `wasm/export_model.py`'s `TERNARY = ("qkv","proj","w1","w2")` has no `wg`, so the gate matrix was never
+   written into the artifact at all. Any swiglu artifact this tree could build was unusable, not mis-sized.
+
+The fix: `n_h = swiglu ? (n_ffn * 2 / 3) / 32 * 32 : n_ffn`, `w1` holds `2*n_h` gate-then-up rows,
+`w2` reads `n_h`; a new `silu_ip` runs over the gate half and the two halves are multiplied before `w2`;
+the exporter concatenates the PACKED codes and gammas of `wg` and `w1` row-wise (never re-quantising, which
+is the 0.63x gamma trap at `## 2026-11-30`). The non-swiglu path keeps the identical calls in the identical
+order: the shipped v4/alibi MIDI artifact is bit-unchanged, `node _tmp/midi_wasm_probe.mjs` -> `init
+consumed 557940 of 557940 | vocab 208 | ctx 512`, `PYTHONPATH=. python _tmp/midi_parity.py` -> max |diff|
+**2.007e-04** rms 7.792e-05, top 12.0136 both.
+
+`tests/test_wasm_swiglu_parity.py` (new) gates this by discrimination, not by an absolute tolerance,
+because the fp32 floor on a random-init shape is 3.97e-03..8.78e-03 (`## 2026-12-04 12:2x`):
+`FLOOR_CAP 1e-2`, and the tooth is a mutant built from the same source with the up-multiply line deleted,
+which reads **2.132e-01** = **34.2x** the truth distance, argmax equal at all 8 positions. A second test
+asserts the exporter writes the fused width: `w1` codes `(256, 16)` for `d=64` (2-bit, 16 B/row), gammas
+`(256,)`, header `(5, 208, 64, 64, 2, 4, 192)` and flags `(tied 1, swiglu 1, emb_bits 8, alibi 0, rms 1)`.
+
+Also fixed in the tests: `tests/test_wasm_export.py::_ternary_shape` still described `w1` as `(ffn, d)`,
+which would have silently mis-parsed every swiglu artifact (every later offset shifts by `2*n_h*d/4` bytes).
+It now derives `h` from `cfg.swiglu`, and `test_a_swiglu_artifact_round_trips_with_the_fused_gate_and_up`
+reads such an artifact back and compares against `cat([wg, w1])`.
+
+`web/hst.wasm` 43,596 -> **46,898 B**. Gates: `PYTHONPATH=. python -m pytest tests/test_wasm_rope_gqa.py
+tests/test_wasm_export.py tests/test_configs.py tests/test_wasm_swiglu_parity.py -q` -> **19 passed**.
+
+Not claimed: this is a random-init tiny shape. The kernel's rmsnorm epsilon is still not written into the
+artifact (separate question from `ModelCfg.norm_eps`), and no swiglu model has been trained, so 6.235e-03
+says the step is right, not that the architecture is.
+
+## 2026-12-04 14:1x -- P12.6 second sub-step: 4,000 steps of ternarise-then-continue reach 1.0180 nats and cross the keep line
+
+The 2,000-step arm landed at 1.0315, 0.0015 over the 1.03 gate (`## 2026-12-04 13:3x`). This arm starts from
+the same artifact (`--warm-start _tmp/qat_decide.pt`, `--qat acts`) and runs the same schedule shape twice as
+long, so the only change is horizon.
+
+Protocol: `python -u -m trainer.train --rung small --shards data/shards_enwik8 --eval-shards
+data/shards_enwik8_valid --steps 4000 --log-every 400 --eval-every 500 --eval-batches 20 --device cuda --ctx 512
+--seq 512 --batch 12 --pos-enc alibi --warm-start _tmp/alibi30k.pt --qat acts --lr 0.7e-3 --save
+_tmp/qat_decide4k.pt` (job `qat-decide4k`, 1 seed, 27.6 min, `logs/qat-decide4k-20261204-132521.log`).
+
+| step | held-out nats |
+|---|---|
+| 0 (ternarised weights, before any step) | 3.5741 |
+| 1,000 | 1.0841 |
+| 2,000 | 1.0315 |
+| 4,000 | **1.0180** |
+
+4,000 steps in 1,420.3 s -> 17,303 tok/s, peak VRAM 2,061 MiB, train loss 0.9225 -> 0.8519. Gate `<= 1.03`
+**PASSES** at 1.0180. Against the fp16 source artifact (0.9798) the same weights with activation quantisation
+sit **+0.0382** nats, down from +0.0517 at 2,000 steps. The curve is still descending at the cut (1.0315 ->
+1.0180 over the second half), so the honest reading is "the grid's price keeps shrinking with steps", not
+"the grid is free": no 4,000-step fp control was run, so the 0.0382 is not yet separated from the price of
+a different schedule.
+
+Two measurement traps, both hit here, both about waiting on a log:
+- `pgrep` does not exist on this box (msys2 without procps), so a wait loop must poll the file, not the process.
+- a quiet window shorter than one log interval is not "finished". With `--log-every 400` at ~2.4 min per line, a
+  20 s window declared the 4,000-step run dead at step 2,800 while it had 1,200 steps and 7 min left. Use
+  >= 3x the log interval, i.e. 240 s here.

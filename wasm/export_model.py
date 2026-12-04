@@ -142,6 +142,13 @@ def build(cfg, sd, state, out, emb_bits=8):
         for name in (TERNARY_GQA if gqa else TERNARY):
             key = "blocks.%d.%s.weight" % (layer, name)
             codes, gamma = state[key]
+            if name == "w1" and cfg.swiglu:
+                # the kernel's w1 is the gate and up rows fused (silu(gate) * up), so the codes are
+                # concatenated row-wise and the gammas with them: no re-quantisation, which would
+                # recompute every gamma from dequantised weights and scale the rows to 0.63x
+                gcodes, ggamma = state["blocks.%d.wg.weight" % layer]
+                codes = np.concatenate([gcodes, codes], axis=0)
+                gamma = np.concatenate([ggamma, gamma], axis=0)
             out.write(np.ascontiguousarray(codes, dtype=np.uint8).tobytes())
             out.write(gamma.astype("<f4").tobytes())
     # the embedding is written at the width the artifact stores when the caller asks for that width;
