@@ -1,0 +1,95 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=22mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black}
+\title{halfstep: the arithmetic the kernels rest on}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent
+This note collects the closed-form statements behind three pieces of shipped code: the ternary
+quantiser, the integer GEMMs, and the arithmetic coder that turns a loss into archive bytes. Each
+statement is proved mechanically --- see \texttt{proofs/range\_coder.py} (SMT) and
+\texttt{proofs/Arithmetic.lean} (Lean~4) --- because a quantiser that is wrong on one input does not
+report an error, it produces a slightly worse file.
+
+\section*{1. The ternary rule}
+
+Weights are scaled by $\gamma$, the per-row absolute mean, so that the master weight is
+$r = w/\gamma$ with $\mathbb{E}\,|r| = 1$. A threshold $t$ then sends $r$ to a code
+$q \in \{-1,0,+1\}$. Two spellings appear in the tree, one in Python and one in C:
+
+\begin{equation}
+q_{\mathrm{py}}(r) =
+\begin{cases}
+0 & |r| < t,\\
+\operatorname{sign}(r) & \text{otherwise},
+\end{cases}
+\qquad
+q_{\mathrm{C}}(r) = \mathbb{1}[r \ge t] - \mathbb{1}[r \le -t].
+\end{equation}
+
+\begin{equation}
+\forall r,t \in \mathbb{Z},\ t > 0:\quad q_{\mathrm{py}}(r) = q_{\mathrm{C}}(r).
+\end{equation}
+
+On integers the identity is exact, which is what licenses the C form: it compiles to $19$ retired
+instructions where the branch form takes $71$ (\texttt{docs/MEASURED.md}, 2026-12-04). The rule is
+also idempotent on its own output,
+
+\begin{equation}
+\forall q \in \{-1,0,1\},\ 0 < t \le 1:\quad q_{\mathrm{C}}(q) = q,
+\end{equation}
+
+so a packed code survives a decode--re-encode round trip unchanged.
+
+\section*{2. Why int32 accumulation is safe}
+
+Quantised codes satisfy $|q| \le 127$, so a dot product of length $n$ is bounded by $127^2 n$. The
+widest accumulation any shipped kernel performs is $n = T = 4096$,
+
+\begin{equation}
+127^{2} \cdot 4096 = 66\,060\,288 \;<\; 2^{31} - 1 = 2\,147\,483\,647 .
+\end{equation}
+
+Hence the accumulation can run in int32 and its lanes may be reordered, which is what permits the
+four-accumulator matvec and the transposed-key attention without changing a single loss digit.
+
+\section*{3. The arithmetic coder}
+
+With $rng = hi - lo + 1$ and a probability resolution of $2^{16}$, a symbol with cumulative
+frequencies $cum_{lo} < cum_{hi}$ writes
+
+\begin{equation}
+lo' = lo + \left\lfloor \frac{rng\cdot cum_{lo}}{total} \right\rfloor,
+\qquad
+hi' = lo + \left\lfloor \frac{rng\cdot cum_{hi}}{total} \right\rfloor - 1 .
+\end{equation}
+
+\paragraph{Non-collapse.} If $rng \ge 2^{30}$, $total \le 2^{16}$ and $cum_{hi}-cum_{lo} \ge 2$, then
+$hi' \ge lo'$. Writing $q = \lfloor u/total\rfloor$ and $v = u + rng\cdot(cum_{hi}-cum_{lo})$, the floor's
+own consequences, $u \le (q+1)\,total - 1$ and $v - u \ge total$, give
+$v \ge (q+1)\,total$, i.e. $\lfloor v/total \rfloor \ge q+1$.
+
+\paragraph{The floor cannot be lost.} Each renormalisation step (E1, E2 or E3) doubles the range exactly,
+in 32-bit arithmetic with wraparound, so $rng \ge 2^{30}$ is preserved.
+
+\paragraph{Termination and its bound.} On exit the range satisfies $rng \ge 2^{30} + 2$. A symbol write
+leaves at least $\lfloor 2^{30}\cdot 2/2^{16}\rfloor - 1 = 2^{15}-1$, and 16 doublings of that floor clear
+a quarter, so at most
+
+\begin{equation}
+\left\lceil \log_2 \frac{2^{30}}{2^{15}-1} \right\rceil = 15
+\end{equation}
+
+renormalisation iterations can occur per symbol. Measured on real text, the largest run the shipped
+encoder takes is $14$: the bound is tight enough to be about this code and not about arithmetic in
+general.
+
+\end{document}

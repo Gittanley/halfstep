@@ -767,11 +767,12 @@ authoritative for numbers.
   13. What we deliberately do not do  #:232
   14. The gate table, one screen  #:242
 
-## docs/PROOFS.md (72 lines, 4.0 KB)
+## docs/PROOFS.md (93 lines, 5.2 KB)
   PROOFS -- what is proved about the code, not measured  #:1
   The arithmetic coder  #:13
   Integer accumulation  #:55
-  What these proofs do not cover  #:61
+  The same statements in Lean 4  #:61
+  What these proofs do not cover  #:82
 
 ## docs/REFERENCE_SHEET.md (94 lines, 11.7 KB)
   Reference sheets: what they claim, and where this repo stands  #:1

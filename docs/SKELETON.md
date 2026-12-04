@@ -3933,6 +3933,10 @@ that needs the body.
   def test_a_caller_flag_is_not_overridden(monkeypatch)  #:18  
   @pytest.mark.skipif(sys.platform != "win32", reason="CREATE_NO_WINDOW is Windows-only") def test_the_default_flag_is_create_no_window()  #:34  
 
+# tests/test_proofs_lean.py (18 lines)
+  LEAN = ...  #:11
+  @pytest.mark.skipif(not LEAN.exists(), reason="lean toolchain not installed") def test_arithmetic_lemmas_check()  #:15  
+
 # tests/test_proposer.py (70 lines)
   def test_label_of_names_every_measured_level(): # a=0 is the plain rule; c only appears when it leaves the 0.1119 default  #:13  
   def test_grid_proposes_only_unmeasured_recombinations()  #:22  

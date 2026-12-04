@@ -58,6 +58,27 @@ bound that is not about the code.
 length $K \le 4096$ is at most $127^2 \cdot 4096 = 66{,}060{,}288 < 2^{31} - 1$. This covers the widest
 shape either shipped kernel uses (the wgrad accumulation over $T = 4096$ positions).
 
+## The same statements in Lean 4
+
+`proofs/Arithmetic.lean` states the integer facts in a proof assistant whose kernel will not accept a hand
+wave. It deliberately imports nothing but `Init` -- the checks are seconds and there is no dependency tree:
+
+    lean proofs/Arithmetic.lean
+
+| theorem | statement |
+|---|---|
+| `ternary_forms_agree` | for all integers $r$ and thresholds $t > 0$, `where(|r| < t, 0, sign r)` equals `(r >= t) - (r <= -t)` |
+| `ternary_idempotent` | for $q \in \{-1,0,1\}$ and $0 < t \le 1$, the C form maps $q$ to itself |
+| `int32_accumulate_safe` | $127^2 n \le 2^{31}-1$ for every length $n \le 4096$ |
+| `coder_subinterval_nonempty` | a scaled width of at least one `total` makes the sub-interval at least one wide |
+| `range_holds_a_frequency` | $2^{30} \cdot 2 \ge 2^{16}$, the constants as the code uses them |
+
+The file is checked by `tests/test_proofs_lean.py`, which skips when `elan` is absent. The loader is a
+black box: a deliberately wrong proof of the first theorem is rejected by the kernel (`rfl` fails), so a
+green run means the statements were really proved rather than skipped.
+
+A typeset version of the same three sections is `docs/tex/halfstep-math.tex`.
+
 ## What these proofs do not cover
 
 - They say nothing about the **model**: that a ternary grid is a good quantiser, that the loss is small,
