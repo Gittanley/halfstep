@@ -37,6 +37,9 @@ class ModelCfg:
     n_pages: int = 0  # 0 = flat head; 64 = two-level with 128 offsets
     checkpoint: bool = False  # recompute block activations in backward: less VRAM, more compute
     norm: str = "layer"  # layer | rms; RMSNorm drops the mean subtraction and its bias
+    norm_eps: float = (
+        0.0  # 0 keeps torch's default; llama-family bases carry 1e-5, and 1e-5 vs 1.19e-7 is 1.2e-2 on the logits
+    )
     depth: int = 0  # 0 = layers; > layers reuses blocks cyclically at equal compute
     qk_norm: bool = False  # RMS-normalise q and k per head; bounds logits so a higher LR is safe
     n_kv: int = 0  # key/value heads; 0 or heads = plain MHA, < heads = grouped-query attention
@@ -45,6 +48,7 @@ class ModelCfg:
     moe_aux: float = 0.01  # load-balance loss weight; 0 disables the router term
     swiglu: bool = False  # gate*up FFN at 2/3 width, so the parameter count stays level
     pos_enc: str = "table"  # table | rope | alibi | lslope; only `table` stores a position table
+    rope_theta: float = 10000.0  # rope base; llama-family bases carry 100000, not the classic 10000
     int_gemm: bool = False  # block projections through the dp4a kernels instead of fp32 cuBLAS
     int_dw: bool = False  # weight gradients integer too (per-tensor int8 scales)
     int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
@@ -112,7 +116,8 @@ class Block(nn.Module):
             raise ValueError("d_model must divide by n_kv")
         self.checkpoint = cfg.checkpoint
         norm = nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm
-        self.ln1, self.ln2 = norm(d), norm(d)
+        eps = {} if not cfg.norm_eps else {"eps": cfg.norm_eps}
+        self.ln1, self.ln2 = norm(d, **eps), norm(d, **eps)
         self._attn(cfg, d, hd, share_from)
         if share_from is not None and cfg.share_mlp:
             # One FFN for every depth: 2/3 of a block's parameters with the attention left distinct.
@@ -147,7 +152,11 @@ class Block(nn.Module):
         if cfg.pos_enc == "rope":
             if hd % 2:
                 raise ValueError("rope needs an even head_dim")
-            self.register_buffer("inv_freq", 1.0 / (10000 ** (torch.arange(0, hd, 2).float() / hd)), persistent=False)
+            self.register_buffer(
+                "inv_freq",
+                1.0 / (cfg.rope_theta ** (torch.arange(0, hd, 2).float() / hd)),
+                persistent=False,
+            )
         elif cfg.pos_enc == "alibi":
             # ALiBi's own slope sequence: 2^(-8h/H), one per head, so head h has its own distance decay.
             h = torch.arange(1, self.heads + 1, dtype=torch.float32)
@@ -161,7 +170,11 @@ class Block(nn.Module):
         self._aux = None  # router load-balance term, reset by every forward
         if cfg.qk_norm:
             shared = cfg.share_attn and share_from is not None and hasattr(share_from, "qn")
-            self.qn, self.kn = (share_from.qn, share_from.kn) if shared else (nn.RMSNorm(hd), nn.RMSNorm(hd))
+            self.qn, self.kn = (
+                (share_from.qn, share_from.kn)
+                if shared
+                else (nn.RMSNorm(hd, eps=cfg.norm_eps or 1e-6), nn.RMSNorm(hd, eps=cfg.norm_eps or 1e-6))
+            )
 
     def _attn(self, cfg, d, hd, share_from):
         """Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA."""
@@ -399,7 +412,9 @@ class TinyLM(nn.Module):
             # never changes the function the model computes.
             self.rot_in = nn.Parameter(torch.eye(cfg.d), requires_grad=False)
             self.rot_back = nn.Parameter(torch.eye(cfg.d), requires_grad=False)
-        self.lnf = (nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm)(cfg.d)
+        self.lnf = (nn.RMSNorm if cfg.norm == "rms" else nn.LayerNorm)(
+            cfg.d, **({} if not cfg.norm_eps else {"eps": cfg.norm_eps})
+        )
         if cfg.n_pages:
             self.off_size = cfg.vocab // cfg.n_pages
             self.page_w = nn.Parameter(torch.empty(cfg.n_pages, cfg.d))

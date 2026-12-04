@@ -11462,3 +11462,46 @@ handler needs `_offset`.
 Open: the v5 fields are not parsed by any page (`fetch` + `hst_init` + the three getters), so the kernel
 format change is invisible to `web/`, and `KV_FLOATS` stays at 16.8 MB -- a 30L ctx512 d576 GQA flagship
 needs 70.8 MB and must raise it at build time.
+## 2026-12-04 13:0x -- P12.12: the borrowed base loads, and the norm epsilon was the whole gap
+
+`bench/llama_load.py` maps a Llama-family checkpoint onto `TinyLM`. Three conversions, and only one of
+them was in the plan: names, the 2/3-width SwiGLU FFN, and a per-head row interleave on q and k. The
+third exists because `transformers` rotates channel `(i, i + hd/2)` while `trainer/model.py::_rope`
+rotates the adjacent pair `(2i, 2i + 1)` by the same angle, so a straight copy rotates the wrong
+channels. Measured on SmolLM2-135M (`_tmp/smol135`, `LlamaForCausalLM`, fp32) against `TinyLM` on 256
+fixed token ids:
+
+| load | max abs logit diff | rms | argmax equal |
+|---|---|---|---|
+| interleaved (shipped) | **4.768e-05** | 5.4e-06 | yes |
+| q/k not interleaved | 1.282e+01 | 3.1e+00 | no |
+| interleaved the other way | 1.101e+01 | 2.9e+00 | no |
+
+The first version of this loader was right about all three and still missed by 1.171e-02, 117x the
+gate. The cause was not the layout: `torch.nn.RMSNorm` defaults to `eps = 1.19e-07` and every Llama
+config sets `rms_norm_eps = 1e-5`. `ModelCfg` gained `norm_eps: float = 0.0`, where 0 keeps the torch
+default so every shipped artifact stays bit-identical, and the loader passes the checkpoint's value:
+
+| norm eps | max abs logit diff |
+|---|---|
+| 1e-5 (from `config.json`) | **3.433e-05** |
+| 1.19e-07 (torch default) | 1.279e-02 |
+
+372x. A single wrong constant, in a layer that looks like formatting. Also worth recording: at T=1 the
+diff is already 4.4e-03 on this model, so a rope or attention bug could not have been the explanation,
+and that measurement is what sent the search at the norm instead of the rotations.
+
+Geometry check: `ModelCfg(vocab=49152, ctx=8192, d=576, layers=30, heads=9, n_kv=3, ffn=2304,
+swiglu=True, tied=True, norm="rms", pos_enc="rope", rope_theta=1e5, norm_eps=1e-5)` is 134,515,008
+params, matching the base. `ffn` is 2304, not the checkpoint's 1536, because the swiglu branch keeps
+`h = 2 * ffn // 3 // 32 * 32` hidden channels; a loader that copied 1536 would build a 2/3-width FFN.
+
+`tests/test_llama_parity.py` (4 tests, 28.65 s) pins the mapping, the 134,515,008 count, the 4.768e-05
+parity at gate 1e-4, and both teeth (eps, interleave). Every case skips without the checkpoint or
+`transformers`. Commands:
+
+    PYTHONPATH=. python -m pytest tests/test_llama_parity.py -q -s
+
+Not claimed: training on this base, throughput of a 135M step, or the wasm kernel running a Llama body
+-- the kernel's own rmsnorm epsilon is a separate question from `ModelCfg.norm_eps`, and the exporter
+does not write eps into the artifact.

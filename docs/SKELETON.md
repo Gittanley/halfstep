@@ -406,43 +406,43 @@ that needs the body.
   def chunked_ce8(x, w, target, chunk=CHUNK)  #:155  `chunked_ce` with the head matmuls on the int8 dp4a kernels. CUDA only; falls back otherwise.
   def chunked_ce8_loss(out, targets, w, cfg)  #:164  Adapter with the same contract as `model.head_nll`, for the flat head only.
 
-# trainer/model.py (608 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (623 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:69  
-  def _check_factors(cfg)  #:83  Refuse the flag combinations that would silently train the dense matrix instead of the factors.
-  class Block(nn.Module)  #:104  
-    def __init__(self, cfg, share_from=None): # noqa: PLR0912, PLR0915 -- one branch per knob  #:105  
-    def _attn(self, cfg, d, hd, share_from)  #:166  Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA.
-    def forward(self, x, offset=0)  #:196  
-    def _lin(self, x, m)  #:201  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:222  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _rope(self, t, offset)  #:243  Rotate each (even, odd) pair of a (B, heads, T, hd) tensor by its absolute position.
-    def _slopes(self)  #:252  Per-head distance decay: the fixed ALiBi buffer, or exp(log_slope) when the slopes are learned.
-    def _alibi(self, T, offset, device, dtype)  #:256  Additive (query, key) attention bias: -slope_h * distance, -inf above the diagonal.
-    def _qkv(self, x, offset=0)  #:265  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:285  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:293  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:322  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def cached_chunk(self, x, kb, vb, offset)  #:349  `cached_static` for T > 1 new positions: what speculative decoding verifies a draft with.
-    def _fwd(self, x, offset=0)  #:372  
-  class TinyLM(nn.Module)  #:382  
-    def __init__(self, cfg: ModelCfg)  #:383  
-    def _init(self, m)  #:424  
-    def _embed(self, idx, offset=0)  #:428  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:436  
-    def _lnf(self, x)  #:445  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
-    def head_weights(self)  #:452  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:460  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:467  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:476  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:489  One generation step into fixed buffers. Returns logits for the given positions.
-    def forward_cached_chunk(self, idx, cache, offset)  #:496  Cached pass over T new positions at once. Returns logits for all of them.
-    def forward_cached_graph(self, idx, cache, offset)  #:503  `forward_cached_static`, but `offset` stays a device tensor so a CUDA graph can be captured.
-    def loss(self, out, targets)  #:518  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:549  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:565  
-  def head_nll(out, targets, cfg: ModelCfg)  #:586  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:607  
+    def __post_init__(self)  #:73  
+  def _check_factors(cfg)  #:87  Refuse the flag combinations that would silently train the dense matrix instead of the factors.
+  class Block(nn.Module)  #:108  
+    def __init__(self, cfg, share_from=None): # noqa: PLR0912, PLR0915 -- one branch per knob  #:109  
+    def _attn(self, cfg, d, hd, share_from)  #:179  Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA.
+    def forward(self, x, offset=0)  #:209  
+    def _lin(self, x, m)  #:214  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:235  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _rope(self, t, offset)  #:256  Rotate each (even, odd) pair of a (B, heads, T, hd) tensor by its absolute position.
+    def _slopes(self)  #:265  Per-head distance decay: the fixed ALiBi buffer, or exp(log_slope) when the slopes are learned.
+    def _alibi(self, T, offset, device, dtype)  #:269  Additive (query, key) attention bias: -slope_h * distance, -inf above the diagonal.
+    def _qkv(self, x, offset=0)  #:278  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:298  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:306  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:335  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def cached_chunk(self, x, kb, vb, offset)  #:362  `cached_static` for T > 1 new positions: what speculative decoding verifies a draft with.
+    def _fwd(self, x, offset=0)  #:385  
+  class TinyLM(nn.Module)  #:395  
+    def __init__(self, cfg: ModelCfg)  #:396  
+    def _init(self, m)  #:439  
+    def _embed(self, idx, offset=0)  #:443  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:451  
+    def _lnf(self, x)  #:460  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:467  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:475  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:482  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:491  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:504  One generation step into fixed buffers. Returns logits for the given positions.
+    def forward_cached_chunk(self, idx, cache, offset)  #:511  Cached pass over T new positions at once. Returns logits for all of them.
+    def forward_cached_graph(self, idx, cache, offset)  #:518  `forward_cached_static`, but `offset` stays a device tensor so a CUDA graph can be captured.
+    def loss(self, out, targets)  #:533  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:564  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:580  
+  def head_nll(out, targets, cfg: ModelCfg)  #:601  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:622  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -1704,6 +1704,12 @@ that needs the body.
   def per_log()  #:70  
   def aggregate(rows)  #:90  
   def main(argv=None)  #:103  
+
+# bench/llama_load.py (92 lines)
+  def config(path: str | Path) -> ModelCfg  #:27  
+  def interleave_rows(w: torch.Tensor, heads: int, hd: int) -> torch.Tensor  #:58  
+  def state_from_hf(cfg: ModelCfg, tensors: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]  #:65  
+  def load(path: str | Path) -> tuple[ModelCfg, dict[str, torch.Tensor]]  #:88  
 
 # bench/lmeval_suite.py (156 lines)
   ARTIFACT = ...  #:28
@@ -3547,6 +3553,19 @@ that needs the body.
 # tests/test_kv_rank.py (16 lines)
   def test_full_rank_truncation_is_the_identity()  #:6  
   def test_a_rank_one_matrix_needs_one_direction_and_the_rank_is_monotone()  #:11  
+
+# tests/test_llama_parity.py (115 lines)
+  HF = ...  #:27
+  GATE = ...  #:32
+  TOKENS = ...  #:33
+  def _ids(n: int = TOKENS, vocab: int = 49152, seed: int = 0) -> torch.Tensor  #:36  
+  def _tensor_logits(cfg, state, x)  #:42  
+  def _hf_logits(x)  #:49  
+  def _worst(a, b) -> float  #:57  
+  def test_smol135_maps_to_the_flagship_body()  #:61  
+  def test_the_borrowed_base_reproduces_transformers()  #:71  
+  def test_the_tolerated_norm_epsilon_is_load_bearing()  #:83  
+  def test_dropping_the_rope_interleave_breaks_the_parity()  #:96  
 
 # tests/test_lmeval_suite.py (56 lines)
   TOKENIZER = ...  #:15
