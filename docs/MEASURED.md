@@ -11653,3 +11653,62 @@ claim that the price halves per doubling.
 What this changes: P12.6's gate passing is not a schedule artefact, so the borrowed-base route stands on the
 grid's price alone. What it does not: the 4,000-step comparison needs its own control before the 0.0382 in
 `## 2026-12-04 14:1x` is quoted as the grid's price at that horizon.
+
+## 2026-12-04 15:5x -- P12.6 attribution at 4,000 steps: the grid costs +0.0506, and the schedule was most of the 4k arm's gain
+
+`fp-decide2k` priced the grid at **+0.0560 nats** at 2,000 steps and showed the fresh schedule is free
+(`## 2026-12-04 14:5x`). This is the matched control at the 4,000-step horizon, same shape as `qat-decide4k`.
+
+Protocol: `python -u -m trainer.train --rung small --shards data/shards_enwik8 --eval-shards
+data/shards_enwik8_valid --steps 4000 --log-every 400 --eval-every 500 --eval-batches 20 --device cuda --ctx
+512 --seq 512 --batch 12 --pos-enc alibi --warm-start _tmp/alibi30k.pt --qat none --lr 0.7e-3 --save
+_tmp/fp_decide4k.pt` (job `fp-decide4k`, 1 seed, 23.1 min, `logs/fp-decide4k-20261204-153208.log`).
+
+Step 0 reads val **0.9797**, the fp16 source's own number (0.9798), so the control starts where the source
+stopped. 4,000 steps in 1,302.7 s -> 18,865 tok/s, peak VRAM 1,917 MiB, train loss 0.8776 -> 0.8799.
+Final held-out **0.9674**.
+
+| horizon | fp control (`--qat none`) | ternary + activation grid | matched grid price |
+|---|---|---|---|
+| 2,000 steps | 0.9755 | 1.0315 | **+0.0560** |
+| 4,000 steps | 0.9674 | 1.0180 | **+0.0506** |
+| 30,000-step fp16 source, no continuation | 0.9798 | - | - |
+
+Gate `X <= 0.99 -> 1.0180 is the grid's price at 4,000 (+0.03 or more) and the price does NOT shrink with
+horizon` resolves on the first branch at X = 0.9674. Two readings, both recorded:
+
+- the grid's price falls from 0.0560 to 0.0506 between 2,000 and 4,000 steps, i.e. **it does shrink, by
+  0.0054 nats per doubling** - far slower than the 4,000-step arm's own 1.0315 -> 1.0180 improvement of 0.0135.
+- so **most of that improvement was the longer cosine, not the grid adapting**: the fp control gained 0.0081
+  (0.9755 -> 0.9674) over the same extra 2,000 steps, and the fp source itself gains 0.0043 from 30,000 steps
+  of the 0.7e-3 schedule (0.9798 -> 0.9755). My earlier "the curve is still descending at the cut, so the
+  grid's price keeps shrinking" was half right: it shrinks, but the schedule shrinks it faster for fp.
+
+What stands: after 30,000 fp steps plus 4,000 steps of adaptation, a 6,296,448-parameter ternary model with an
+activation grid sits **+0.0506 nats** from the same weights kept in fp32 under the same schedule. That is the
+number to quote as the grid's price at this scale.
+
+## 2026-12-04 16:1x -- correction: the "peak working set" column was two processes, encode and decode
+
+The W1 tables at `## 2026-12-04 06:2x` and `native/README.md` carry one "peak working set" cell per row.
+`mem_report` (`native/hstcodec.c:51`) is called once per invocation and `hstcodec` runs one verb per process
+(`:128` encode, `:212` decode), so encode and decode each print their own number - and the cell I filled with
+14,980 / 15,912 took the **encode** line both times. Correcting it here rather than in place, because the
+sections above are append-only and their timings and bits/byte are unaffected.
+
+The per-side numbers, read back from the two logs:
+
+| run | log | encode peak WS | decode peak WS | private |
+|---|---|---|---|---|
+| 100,001 B, 3 rounds | `logs/w1_native_bench.log` | 15,964 KiB | **14,976 / 14,956 / 15,032 KiB** | 25,344-25,348 KiB |
+| 1,000,001 B | `logs/w1_native_bench_1m.log` | 15,912 KiB | **15,840 KiB** | 25,348 KiB |
+| 4,000 B, buffered-era build | `docs/MEASURED.md:11370` | 14,012 KiB | **13,960 KiB** | 23,396-23,404 KiB |
+
+Decode is the smaller side everywhere, which matters because record #1 is about the decoder: **13,960 KiB on the
+buffered build, 14,956-15,032 KiB streamed at 100 kB, 15,840 KiB at 1 MB**, against a 32 MiB bar. The corrected
+claim is "decode peak working set 14.6-15.5 MiB, private 24.8 MiB", not "14,980 KiB" as one number for both
+directions. Two further readings worth keeping: the 1 MB decode is 15,840 KiB against the 100 kB 14,976 KiB, so
+the window costs about 0.86 MiB per 10x of n and not linear memory, and the 4,000 B buffered build is 1,016 KiB
+lighter than the streamed one, which is the buffer it no longer allocates.
+
+Trap recorded: a single-cell memory column over two processes is ambiguous by construction. Name the direction.

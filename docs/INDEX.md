@@ -206,7 +206,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (11655 lines, 741.6 KB)
+## docs/MEASURED.md (11714 lines, 745.8 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -645,12 +645,14 @@ authoritative for numbers.
   2026-12-04 14:1x -- P12.12b: the swiglu MLP in the kernel was gate-only, fused and pinned at 34.2x  #:11547
   2026-12-04 14:1x -- P12.6 second sub-step: 4,000 steps of ternarise-then-continue reach 1.0180 nats and cross   #:11595
   2026-12-04 14:5x -- P12.6 attribution: the fresh schedule is FREE, the +0.056 is the ternary grid  #:11626
+  2026-12-04 15:5x -- P12.6 attribution at 4,000 steps: the grid costs +0.0506, and the schedule was most of the  #:11657
+  2026-12-04 16:1x -- correction: the "peak working set" column was two processes, encode and decode  #:11691
 
-## docs/NUMBERS.md (63 lines, 7.8 KB)
+## docs/NUMBERS.md (64 lines, 8.2 KB)
   Numbers  #:1
   1. What is measured  #:14
-  2. Check it yourself  #:43
-  3. The pages  #:54
+  2. Check it yourself  #:44
+  3. The pages  #:55
 
 ## docs/OPERATORS.md (90 lines, 10.6 KB)
   OPERATORS -- the operator ledger and the end-to-end step  #:1
@@ -776,7 +778,7 @@ authoritative for numbers.
   Proving the hand launch before spending quota  #:179
   The two hand-launchable configs  #:192
 
-## docs/RUNLOG.md (19 lines, 1.3 KB)
+## docs/RUNLOG.md (20 lines, 1.4 KB)
   Run log  #:1
 
 ## docs/SHIP.md (164 lines, 10.4 KB)

@@ -462,6 +462,63 @@ JOBS: dict[str, Job] = {
         "arm against it",
         dry_argv=["--steps", "20"],
     ),
+    "fp-decide4k": Job(
+        name="fp-decide4k",
+        what="the matched fp control for `qat-decide4k`'s 1.0180: the same fp32 source (`_tmp/alibi30k.pt`), the "
+        "same 0.7e-3 cosine stretched over 4,000 steps, the same logging, `--qat none`. `fp-decide2k` priced the "
+        "grid at **+0.0560 nats** at 2,000 steps (`docs/MEASURED.md` `## 2026-12-04 14:5x`), so this run decides "
+        "whether the price really falls with horizon or whether 1.0180 is just a better schedule. Free, local "
+        "GPU, 22 min",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "trainer.train",
+                "--rung",
+                "small",
+                "--shards",
+                "data/shards_enwik8",
+                "--eval-shards",
+                "data/shards_enwik8_valid",
+                "--steps",
+                "{steps}",
+                "--log-every",
+                "400",
+                "--eval-every",
+                "500",
+                "--eval-batches",
+                "20",
+                "--device",
+                "cuda",
+                "--ctx",
+                "512",
+                "--seq",
+                "512",
+                "--batch",
+                "12",
+                "--pos-enc",
+                "alibi",
+                "--warm-start",
+                "_tmp/alibi30k.pt",
+                "--qat",
+                "none",
+                "--lr",
+                "0.7e-3",
+                "--save",
+                "_tmp/fp_decide4k.pt",
+            ]
+        ],
+        tokens_per_seed=4000 * 12 * 512,
+        rate=18_000.0,
+        gate="X <= 0.99 means 1.0180 is the grid's price at 4,000 steps (+0.03 or more) and the price does NOT "
+        "shrink with horizon; X >= 1.01 means the 4,000-step arm's read was the schedule after all",
+        next_pass="quote the matched grid price at 4,000 steps next to the 2,000-step +0.0560 and stop calling "
+        "the grid's price horizon-dependent until a third point says so",
+        next_fail="the fp control also clears 1.01: the qat 4k arm's gain was the longer cosine, not the grid "
+        "adapting; say so and drop the 'still descending' reading",
+        dry_argv=["--steps", "20"],
+    ),
     "fp-decide2k": Job(
         name="fp-decide2k",
         what="P12.6's paired control: the SAME fp32 source (_tmp/alibi30k.pt) continued 2,000 steps at the "
@@ -1188,6 +1245,7 @@ def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool)
 ORDER: list[tuple[str, str]] = [
     ("verify", "never spend GPU minutes on a tree that does not pass its own checks"),
     ("fp-decide2k", "14 min free, local: the paired fp control that prices the fresh schedule apart from the grid"),
+    ("fp-decide4k", "22 min free, local: the matched control that prices the grid at 4,000 steps too"),
     ("f135-tok", "10-15 min: the flagship body's tok/s on 2xT4, one session, kernel already pushed"),
     ("t12.6-gqa", "49 min: settles whether n_kv=2 (-12.5% params) is free at reference scale"),
     ("f1-variance", "54 min: the only falsifier that can RAISE the quality ceiling"),

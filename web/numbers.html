@@ -69,7 +69,7 @@
           <td class="note">--exact --roundtrip at --n 2000 and --n 10000</td></tr>
         <tr><td>in a browser tab, offline, no per-file training</td><td class="n">519 B &rarr; 115 B<br>1.7649 bits/byte, exact</td>
           <td class="note">this site, compress.html; gzip 317 B = 4.886 on the same input; 159 B/s</td></tr>
-        <tr><td>the same decode as a native process, under 32 MiB</td><td class="n">100,001 B &rarr; 19,185 B<br>1.5334 bits/byte, exact</td><td class="note">peak working set <b>14,980 KiB</b> at 100 kB and <b>15,912 KiB</b> at 1 MB, so memory does not grow with n; 682.6 B/s decode against 83.5 B/s in Python = 8.2x; the 1 MB slice codes 188,823 B = 1.5104; 3 rounds byte-identical; corpus streamed from disk. Build and verbs: native/README.md</td></tr>
+        <tr><td>the same decode as a native process, under 32 MiB</td><td class="n">100,001 B &rarr; 19,185 B<br>1.5334 bits/byte, exact</td><td class="note"><b>decode</b> peak working set <b>14,956-15,032 KiB</b> streamed at 100 kB, <b>15,840 KiB</b> at 1 MB, <b>13,960 KiB</b> buffered; encode 14,012-15,964 KiB, private 23,396-25,348 KiB at 100 kB and <b>15,912 KiB</b> at 1 MB, so memory does not grow with n; 682.6 B/s decode against 83.5 B/s in Python = 8.2x; the 1 MB slice codes 188,823 B = 1.5104; 3 rounds byte-identical; corpus streamed from disk. Build and verbs: native/README.md</td></tr>
         <tr><td>weights on disk</td><td class="n">6,296,448 ternary params<br>4.245 bits/param &asymp; 3.3 MB</td>
           <td class="note">packed 2-bit codes + one fp32 scale per row</td></tr>
         <tr><td>ternary against fp16, matched params and tokens</td><td class="n">+0.0170 nats at 5.3M<br>+0.0096 nats at 29.6M</td>
@@ -85,6 +85,7 @@
         <tr><td>the fused swiglu MLP in the kernel is the torch step</td><td>max abs logit difference <b>6.235e-03</b> vs torch (fp32 floor on that shape 5.25e-03, not a bit-exact claim); the gate-only mutant the fix removes reads <b>2.132e-01</b> = <b>34.2x</b>, argmax equal at all 8 positions</td><td><code>PYTHONPATH=. python -m pytest tests/test_wasm_swiglu_parity.py -q -s</code></td></tr>
         <tr><td>ternary weights, 4,000 steps after ternarisation</td><td>held-out <b>1.0180 nats</b> vs fp16 source 0.9798 (<b>+0.0382</b>), from 1.0315 at 2,000 steps: crossed the 1.03 keep line, still descending at the cut</td><td><code>PYTHONPATH=. python -m tools.jobs run qat-decide4k --steps 4000 --seeds 1 --yes</code></td></tr>
         <tr><td>the 2,000-step miss is the grid, not the schedule</td><td>fp control from the same 30,000-step source, same 0.7e-3 schedule, same 2,000 steps, <code>--qat none</code> -> <b>0.9755 nats</b> (better than the source by 0.0043), so the matched grid price is <b>+0.0560</b> (1.0315 - 0.9755); the 4,000-step 1.0180 has no fp control yet</td><td><code>PYTHONPATH=. python -m tools.jobs run fp-decide2k --steps 2000 --seeds 1 --yes</code></td></tr>
+        <tr><td>the grid&#39;s price at 4,000 steps, matched</td><td>fp control <b>0.9674</b> vs ternary 1.0180 = <b>+0.0506</b> nats (was +0.0560 at 2,000); it shrinks 0.0054 per doubling while the fp control gains 0.0081, so most of the 4k arm&#39;s gain was the longer cosine</td><td><code>PYTHONPATH=. python -m tools.jobs run fp-decide4k --steps 4000 --seeds 1 --yes</code></td></tr>
 <tr><td>the ternary rule has a cheaper exact form</td><td class="n">(r&gt;=t)-(r&lt;=-t)<br>19 instructions vs 71</td>
           <td class="note">z3-proved for all reals, 400,009-point float32 grid, unicorn retired-instruction count</td></tr>
         <tr><td>the MIDI model</td><td class="n">1,890,560 params, 0.45 MiB<br>1.3696 bits/token</td>
@@ -116,7 +117,7 @@ node _tmp/check_midi_gen.mjs              # the generator card: sample, write, p
 <footer>
   <p>halfstep. Ternary weights, one scale per row, an arithmetic coder, no GPU. The model card is on
     <a href="index.html">the model page</a>; the dated protocols are in docs/MEASURED.md; this page's source
-    of truth is docs/EVIDENCE.md.</p>
+    of truth is docs/NUMBERS.md.</p>
 </footer>
 </body>
 </html>
