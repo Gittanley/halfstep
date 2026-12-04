@@ -462,6 +462,60 @@ JOBS: dict[str, Job] = {
         "arm against it",
         dry_argv=["--steps", "20"],
     ),
+    "fp-decide2k": Job(
+        name="fp-decide2k",
+        what="P12.6's paired control: the SAME fp32 source (_tmp/alibi30k.pt) continued 2,000 steps at the "
+        "measured 0.7e-3 optimum with NO quantisation, so the gap to `qat-decide`'s 1.0315 separates the fresh "
+        "schedule's price from the ternary grid's. Without it the +0.0517 against the 30,000-step 0.9798 is "
+        "unattributed (`docs/MEASURED.md` `## 2026-12-04 14:1x`). Free, local GPU, 14 min",
+        stages=[
+            [
+                "python",
+                "-u",
+                "-m",
+                "trainer.train",
+                "--rung",
+                "small",
+                "--shards",
+                "data/shards_enwik8",
+                "--eval-shards",
+                "data/shards_enwik8_valid",
+                "--steps",
+                "{steps}",
+                "--log-every",
+                "200",
+                "--eval-every",
+                "250",
+                "--eval-batches",
+                "20",
+                "--device",
+                "cuda",
+                "--ctx",
+                "512",
+                "--seq",
+                "512",
+                "--batch",
+                "12",
+                "--pos-enc",
+                "alibi",
+                "--warm-start",
+                "_tmp/alibi30k.pt",
+                "--qat",
+                "none",
+                "--lr",
+                "0.7e-3",
+                "--save",
+                "_tmp/fp_decide2k.pt",
+            ]
+        ],
+        tokens_per_seed=2000 * 12 * 512,
+        rate=15_000.0,
+        gate="X >= 1.03 means the 2,000-step miss was the fresh schedule and the grid is free; X <= 0.99 means "
+        "the grid costs at least 0.04 nats at this horizon and that is its price",
+        next_pass="subtract X from 1.0315, quote that as the grid's price, then price P12.5 SFT",
+        next_fail="the fp control also clears 1.03: the loss is the warm-start regime, not the grid; say so",
+        dry_argv=["--steps", "20"],
+    ),
     "qat-decide": Job(
         name="qat-decide",
         what="P12.6 first sub-step: ternarise _tmp/alibi30k.pt and keep training 2,000 steps at the measured "
@@ -1133,6 +1187,7 @@ def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool)
 # says what to do when nobody has a better idea, and what must not be started unasked.
 ORDER: list[tuple[str, str]] = [
     ("verify", "never spend GPU minutes on a tree that does not pass its own checks"),
+    ("fp-decide2k", "14 min free, local: the paired fp control that prices the fresh schedule apart from the grid"),
     ("f135-tok", "10-15 min: the flagship body's tok/s on 2xT4, one session, kernel already pushed"),
     ("t12.6-gqa", "49 min: settles whether n_kv=2 (-12.5% params) is free at reference scale"),
     ("f1-variance", "54 min: the only falsifier that can RAISE the quality ceiling"),

@@ -11622,3 +11622,34 @@ Two measurement traps, both hit here, both about waiting on a log:
 - a quiet window shorter than one log interval is not "finished". With `--log-every 400` at ~2.4 min per line, a
   20 s window declared the 4,000-step run dead at step 2,800 while it had 1,200 steps and 7 min left. Use
   >= 3x the log interval, i.e. 240 s here.
+
+## 2026-12-04 14:5x -- P12.6 attribution: the fresh schedule is FREE, the +0.056 is the ternary grid
+
+`qat-decide` reached 1.0315 at 2,000 steps against a 30,000-step fp16 source of 0.9798, and I could not say
+whether the +0.0517 was the fresh 0.7e-3 schedule or the ternary grid. This arm is the paired control: the
+same source checkpoint, the same schedule, the same steps, `--qat none`.
+
+Protocol: `python -u -m trainer.train --rung small --shards data/shards_enwik8 --eval-shards
+data/shards_enwik8_valid --steps 2000 --log-every 200 --eval-every 250 --eval-batches 20 --device cuda --ctx
+512 --seq 512 --batch 12 --pos-enc alibi --warm-start _tmp/alibi30k.pt --qat none --lr 0.7e-3 --save
+_tmp/fp_decide2k.pt` (job `fp-decide2k`, 1 seed, 10.9 min, `logs/fp-decide2k-20261204-145629.log`).
+
+| arm at 2,000 steps from `_tmp/alibi30k.pt`, lr 0.7e-3 | held-out nats |
+|---|---|
+| fp32, no quantisation (this run) | **0.9755** |
+| ternary weights, activation grid (`qat-decide`) | 1.0315 |
+| 30,000-step fp16 source, no continuation | 0.9798 |
+
+652.9 s -> 18,822 tok/s, peak VRAM 1,917 MiB, train loss 0.8776 -> 0.9121 (up: a warm start dropped onto a
+fresh 0.7e-3 schedule leaves the train minimum while eval improves).
+
+Gate `X >= 1.03 -> the miss was the schedule; X <= 0.99 -> the grid costs >= 0.04` resolves on the second
+branch, and harder than the gate anticipated: the schedule is not merely free, it **helps** (-0.0043 nats
+against the source it started from), so the whole +0.0517 I reported at 2,000 steps is the grid, and the
+matched price is **+0.0560 nats** (1.0315 - 0.9755). The 4,000-step arm's 1.0180 has no fp control at 4,000
+yet, so the honest statement is "the grid costs 0.056 at 2,000 steps and 0.042 or less at 4,000" - not a
+claim that the price halves per doubling.
+
+What this changes: P12.6's gate passing is not a schedule artefact, so the borrowed-base route stands on the
+grid's price alone. What it does not: the 4,000-step comparison needs its own control before the 0.0382 in
+`## 2026-12-04 14:1x` is quoted as the grid's price at that horizon.

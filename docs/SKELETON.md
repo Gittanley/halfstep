@@ -4374,7 +4374,7 @@ that needs the body.
   END_GATES = ...  #:193
   def main(argv: list[str] | None = None) -> int  #:196  
 
-# tools/jobs.py (1182 lines)
+# tools/jobs.py (1237 lines)
   LOG_DIR = ...  #:36
   RUNLOG = ...  #:37
   PAIRED = ...  #:40
@@ -4387,20 +4387,20 @@ that needs the body.
   def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:98  
   def _paired_gate( threshold: float, control: str, arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:106  
   def _horizon_gate( limit: float, control: str = "adam", arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:132  
-  def _cuda() -> bool  #:929  
-  def _cuda_name() -> str  #:935  
-  def _lock_state() -> str  #:941  
-  def _size(path: pathlib.Path) -> int  #:952  
-  def _mem() -> tuple[int, int]  #:958  
-  def _stamp() -> str  #:964  
-  def _parse(text: str) -> dict[str, Any]  #:968  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:978  
-  def cmd_list() -> int  #:990  
-  def cmd_doctor() -> int  #:998  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:1028  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1110  
-  def cmd_next() -> int  #:1144  
-  def main(argv: list[str] | None = None) -> int  #:1159  
+  def _cuda() -> bool  #:983  
+  def _cuda_name() -> str  #:989  
+  def _lock_state() -> str  #:995  
+  def _size(path: pathlib.Path) -> int  #:1006  
+  def _mem() -> tuple[int, int]  #:1012  
+  def _stamp() -> str  #:1018  
+  def _parse(text: str) -> dict[str, Any]  #:1022  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:1032  
+  def cmd_list() -> int  #:1044  
+  def cmd_doctor() -> int  #:1052  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:1082  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1164  
+  def cmd_next() -> int  #:1199  
+  def main(argv: list[str] | None = None) -> int  #:1214  
 
 # tools/judge.py (76 lines)
   ROOT = ...  #:16
