@@ -4414,7 +4414,7 @@ that needs the body.
   END_GATES = ...  #:193
   def main(argv: list[str] | None = None) -> int  #:196  
 
-# tools/jobs.py (1389 lines)
+# tools/jobs.py (1400 lines)
   LOG_DIR = ...  #:36
   RUNLOG = ...  #:37
   PAIRED = ...  #:40
@@ -4438,9 +4438,9 @@ that needs the body.
   def cmd_list() -> int  #:1194  
   def cmd_doctor() -> int  #:1202  
   def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:1232  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1314  
-  def cmd_next() -> int  #:1351  
-  def main(argv: list[str] | None = None) -> int  #:1366  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1325  
+  def cmd_next() -> int  #:1362  
+  def main(argv: list[str] | None = None) -> int  #:1377  
 
 # tools/judge.py (76 lines)
   ROOT = ...  #:16

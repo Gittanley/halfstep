@@ -1258,6 +1258,17 @@ def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> i
         print("\nnot started: pass --yes to pay %.1f minutes, or --dry to check the command for 1 minute." % minutes)
         return 2
 
+    if not dry and steps is None and any("{steps}" in stage for stage in job.stages):
+        # a stage that carries {steps} has no step count in the command itself: dropping the pair
+        # hands the bench its own default and the gate then reads a curve that never ran (id
+        # 20261205-011717 ran 100 steps of a 30,000-step job and recorded "ran" for it)
+        print(
+            "\nnot started: this job's stages carry {steps}; pass --steps N. A real run with "
+            "no --steps drops the flag, the bench trains its own default, and the gate reads it as "
+            "the full arm."
+        )
+        return 3
+
     if job.gpu:
         from trainer import gpulock  # noqa: PLC0415
 
