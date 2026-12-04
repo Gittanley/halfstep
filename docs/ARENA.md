@@ -596,3 +596,9 @@ body that stands still, and a body that stands still loses the energy economy it
 term can push a gene whose payoff is negative when handed out for free -- so "pay for being unseen" is closed
 as a design change, and the camo gene stays as a sensor-side feature (the retina can read paint) rather than a
 lever. Fixing it would mean concealment that survives movement, which is a different game, not a tuning knob.
+
+## Where the next step lives
+
+Next steps for this lane are items in `docs/PLAN.md` (Part 12), priced in minutes with the question each one
+settles. The 2026-12-01 handoff note that used to carry them is deleted; the state it recorded is in the
+sections above and in the plan.

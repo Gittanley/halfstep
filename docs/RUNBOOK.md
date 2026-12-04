@@ -17,11 +17,12 @@ python -m tools.jobs next              # the order to spend GPU time in, with th
 python -m bench.control_cache report   # what control training is already paid for, and its spread
 python -m tools.jobs list              # every pending job, its cost in minutes, its gate
 python -m tools.jobs run <job> --dry   # 20 steps, 2 seeds: does the command run at all (about 1 min)
-python -m tools.jobs run <job> --yes   # pay the quoted minutes and write docs/RUNLOG.md
+python -m tools.jobs run <job> --yes   # pay the quoted minutes and write the local run log
 ```
 
 `run` prints the cost before it starts and refuses to start without `--yes`. It holds the GPU lock, so
-a second job cannot start. It appends one row per launch to `docs/RUNLOG.md` and one JSON line to
+a second job cannot start. It appends one row per launch to `docs/RUNLOG.md` (kept local, not in the
+repo) and one JSON line to
 `logs/results.jsonl`, and it writes the full output to `logs/<job>-<stamp>.log`.
 
 The last block of a real run is the only thing that matters:
@@ -92,7 +93,8 @@ One record in `JOBS` in `tools/jobs.py`:
 ## Kaggle: the long runs, 30 GPU-hours a week
 
 What a week, a month and two months of that quota actually buys is estimated in
-`_tmp/_archive/KAGGLE_PLAN.md` (params, tokens, VRAM wall, data mix for the general-purpose model).
+the free-tier plan kept outside the tree (params, tokens, VRAM wall, data mix for the general-purpose
+model).
 
 The ship jobs are 20 h here and about 3.1 h on Kaggle's two T4s, so prefer Kaggle for anything
 over 3 h. `kaggle-ship-combo` and `kaggle-ship-emb4` upload the code dataset and push the kernel.

@@ -11335,3 +11335,73 @@ against 858 B = 1.7147 for the same length of the old prose slice. The test's ga
 (2,400 B), so it passes with room, and it is now a harder input than before: same corpus, different
 content type. Nothing about the model changed. That is the whole point of the row it feeds -- "works on
 any data" -- and the number now sits in the table on `docs/EVIDENCE.md` as 3.69.
+
+## 2026-12-04 09:5x -- the published tree is the plan, the measurements and the pages; nothing else
+
+What changed, and why each change was made rather than another:
+
+- `docs/EVIDENCE.md` -> `docs/NUMBERS.md` and `web/evidence.html` -> `web/numbers.html`, h1 "Evidence" ->
+  "Numbers". "Evidence" claims more than a table of measured rows backed by logs. Same bytes, one smaller
+  claim. Refs rewritten in `README.md:119`, `docs/MATH.md:167,360` (both now cite `docs/PAPER.md` §7, which
+  lists the eight fetched sources), `tools/jobs.py:476`, `tests/test_native_codec.py:69`,
+  `web/index.html:41`, `web/midi.html:52`, `_tmp/check_pages3.mjs:33`.
+- `docs/METERS.md` -> `docs/THROUGHPUT.md`, h1 "GPU arithmetic throughput meters, five tiers each way" ->
+  "Throughput: what each tier reaches, five tiers each way". The old name read as a meter driver.
+- `docs/HANDOFF_ARENA.md` deleted. Its next steps are items in `docs/PLAN.md` Part 12; `docs/ARENA.md` gained
+  `## Where the next step lives` naming that, so the pointer survives the file.
+- `docs/SHIP.md` retitled "# Ship record: what is in `model_ref_codes.npz`", and the comparison table no
+  longer names `_tmp/w15*.npz` as if those were repository files: rows are labelled by what they are
+  (`w15` one 1,500-step scale pass, `w15_t2` top-2 blocks, `w15_b2` rank-2 block deltas, `w30` second pass),
+  with a line saying `_tmp/` is local and the candidates are rebuilt by the printed `bench.fit_scales`
+  command. The numbers are unchanged.
+- Untracked, kept on disk, added to `.gitignore`: `AGENTS.md`, `docs/START_HERE.md`, `docs/CONTINUITY.md`,
+  `docs/BUILDLOG.md`, `docs/RUNLOG.md`, `docs/LINEUP.md`, `docs/LITERATURE.md`. `docs/PLAN.md` stays
+  tracked (the user's explicit exception). Refs in published docs were repointed, not left dangling:
+  `docs/PLAN.md:4` -> `README.md`, `docs/PLAN.md:189` -> `docs/PAPER.md` §7, `docs/RUNBOOK.md:20,24` say
+  the run log is local, `docs/RUNBOOK.md:95` says the free-tier plan is kept outside the tree,
+  `zoo/arena_law.py:8` and `zoo/__init__.py:1` say the line-up table is local, `audit.md:3` points at
+  `docs/ARENA.md`. This section's own prose still cites those working notes by name, which is why it is
+  append-only: the numbers stay, the file they came from may not.
+- `tools/skeleton.py` publishes an explicit 16-file set again (`DOC_FILES`, `DOC_DIRS = ()`) because
+  untracked working docs remain in `docs/`; the glob version listed 24 and would have advertised files a
+  reader cannot open.
+
+Measured while renaming: 4,000 B of `docs/NUMBERS.md` (mostly table rows) -> 1,781 archive bytes =
+**3.5275 bits/byte**, 6.0-6.1 s = 660.7-669.5 B/s, peak working set 15,976 KiB, private 25,380 KiB, twice.
+The earlier 3.69 for the same kind of slice was `docs/EVIDENCE.md` in its old byte layout; the h1 shift
+renames the row boundaries, and the slice is what it is.
+
+Gates: `python -m tools.skeleton` regenerated (`docs/INDEX.md` 56.9 KB, 16 published docs listed);
+`PYTHONPATH=. python -m pytest tests/test_skeleton.py tests/test_formulas.py tests/test_native_codec.py -q`
+-> 19 passed.
+
+## 2026-12-04 11:4x -- the tangency band in the ray-circle oracle sat below the kernel's own float32 resolution
+
+Failing case, found by hypothesis in `tests/test_oracle_geom.py::test_ray_circles_matches_the_scalar_oracle`:
+origin `(-9.0, 0.0)`, `ang = -5.960464477539063e-08` (= -2^-24), one circle `(0.0, 1.0, 1.0)` with `max_dist`
+1e4. Then `fx, fy = 9, 1`, `d2 = 82`, `proj = 9*cos(ang) + 1*sin(ang) = 8.9999999403953...`,
+`perp2 = 82 - proj^2 = 1.0000010728839` — a gap of **1.0729e-06** above `r^2`. The oracle's band was
+`abs(perp2 - r*r) < 1e-6 * max(1.0, r*r)` = 1e-6, so the gap fell just outside it, the oracle called a miss
+(`inf`) and the kernel returned `9.0`.
+
+The kernel is right and the oracle was wrong. In fp32 near 9 the ulp is 9.5367e-07, so `proj` rounds to
+`9.0` exactly (the offset is 5.96e-08, one sixteenth of an ulp), `proj^2 = 81`, `perp2 = 82 - 81 = 1 = r^2`,
+and the entry distance is `proj - sqrt(r^2 - perp2) = 9.0`. The sign of `perp2 - r^2` is undecidable in
+fp32 within roughly `4 * 2^-24 * d2 = 1.95e-05` at `d2 = 82`, so a 1e-6 band cannot separate a graze from a
+miss at all: it is an epsilon picked by hand, an order of magnitude finer than the arithmetic that decides it.
+
+Fix, in the oracle only (no kernel change): `band = 4.0 * 2.0**-24 * max(d2, r*r, 1.0)`, the cancellation
+error of `perp2 = d2 - proj*proj` in single precision. Second defect fixed in the same place: `tie` was one
+flag for the whole call, so a tangent circle skipped the assertions on the other circles of the same batch
+(up to four per case) — ties are now returned per circle and zipped with the distances.
+
+Verified: `tests/test_oracle_geom.py` **8 passed, 1 xfailed**; the 11 heavy files
+(`test_mre_law test_controller test_arena_env test_oracle_* test_resume_contract test_numerical_guards
+test_rulestep`) **102 passed, 1 xfailed** in 250.48 s; the fast suite **886 passed, 2 skipped, 13 deselected,
+1 xfailed** in 408.21 s; `python -m tools.skeleton` regenerated and `PYTHONPATH=. python -m tools.check
+--full` -> `VERDICT PASS`.
+
+Also recorded here rather than dropped: the fast suite reported "1 failed, 885 passed" on two of today's gate
+runs and none of the failing names could be reproduced — one was this oracle case (now fixed), the other did
+not reappear in a targeted rerun, a heavy-file rerun, or a full fast-suite rerun (886/886). So one occurrence
+is this fix and one is still unexplained; it is not being called flaky and closed.

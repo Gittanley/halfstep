@@ -1,4 +1,4 @@
-# Evidence
+# Numbers
 
 The work here is measuring how ternary weights behave, and turning each measurement into a change in the
 code: faster, smaller, or a number corrected. Every row below carries the command that produced it and the
@@ -7,7 +7,7 @@ append-only, one section per experiment -- and this page is the index into it. N
 is not in there.
 
 Each row is on enwik8 English prose with ternary weights unless it says otherwise. Off that distribution it
-degrades: 4,000 B of markdown table rows from this page code at **3.69 bits/byte**, a chaotic digit file at
+degrades: 4,000 B of markdown table rows from this page code at **3.5275 bits/byte**, a chaotic digit file at
 **4.2834**. The nulls, the failed arms and the unrun targets are in `docs/MEASURED.md`, recorded as nulls
 rather than dropped.
 
@@ -53,6 +53,6 @@ node _tmp/check_midi_gen.mjs                            # the generator card: sa
 | `web/index.html` | 29.6M ternary model writing TinyStories, in the tab, no GPU |
 | `web/compress.html` | the compressor on text you paste, decompressed in the tab, no upload |
 | `web/midi.html` | two 1.9M-parameter ternary pieces, played from their `.mid` files by a small in-page synth; a third card samples new ones here |
-| `web/evidence.html` | this list, with the commands |
+| `web/numbers.html` | this list, with the commands |
 
 Pages fetch their binaries; no weights are inlined in HTML, and nothing typed leaves the tab.

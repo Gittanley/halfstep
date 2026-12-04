@@ -116,7 +116,8 @@ Honest inventory, because a repo written by a machine must not overclaim:
 
 - **Published equivalents exist.** The loss-vs-tokens curve `nats(D) = A + B·D^-c` is Kaplan/Chinchilla
   shaped; our annealing gain is WSD/cooldown shaped; our token-equivalent pricing is AlgoPerf shaped.
-  These rows are marked as *known* in [docs/LITERATURE.md](docs/LITERATURE.md).
+  These rows are marked as *known* in [docs/PAPER.md](docs/PAPER.md) §7 (related work), which also lists
+  the eight sources that were actually fetched.
 - **We believe the following have no published equivalent** (each with a falsifier in the repo): the
   boundary/step-mask commutation law (a per-weight lever survives only on the side of the optimizer's
   normalisation), the reach law `reach = (lr/γ)(1+a)`, the composition law

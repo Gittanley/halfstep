@@ -164,8 +164,8 @@ small-(G-1) limit of this form, not the law; most of the lever's worth is in hav
 
 ### Literature pass (2026-11-28 18:00) — what other work fixes, and what it changes here
 
-Full notes with sources: `docs/LITERATURE.md`. Eight sources were actually fetched; the rest of the
-25-paper list is listed there as not verified and must not be quoted as read.
+Full notes with sources: `docs/PAPER.md` §7. Eight sources were actually fetched; the rest of the
+25-paper list is not verified and must not be quoted as read.
 
 1. **Amends 1.36's scope, not its result.** `t = 0.5` is the MSE optimum for THIS exporter's fixed cells
    `{0, +-gamma}`. BitNet b1.58 uses a different convention — `gamma = mean|W|` with dead zone
@@ -357,7 +357,7 @@ the gap is a difference of two levels, and a difference inherits corrections tha
 gradient under AdamW. Four recorded pairs close to 4.5e-3 nats (the seed floor is 0.0107), and the
 anti-stack of law 1.34 stops being a separate phenomenon: the orthogonaliser does not create an interaction,
 it multiplies the one AdamW already pays by 3.3x, close to its measured 2.29x step-norm lift. This is the
-quantitative form of the modular-duality reading (docs/LITERATURE.md pass 2): a spectral map has no room for
+quantitative form of the modular-duality reading (docs/PAPER.md §7, pass 2): a spectral map has no room for
 per-weight modulation, so the disagreeing part of the two levers is amplified rather than rescaled.
 
 Falsifier registered before the arm ran: `muon x bnd0.5` (id 62) must land at **+0.008 nats** vs plain

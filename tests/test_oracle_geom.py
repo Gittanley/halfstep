@@ -221,32 +221,40 @@ def test_ray_tie_behaviour_is_pinned():
 def ref_ray_circles(ox, oy, ang, circles, max_dist):
     """Per-circle spec: entry distance, 0 for a point-blank hit (inside and facing), inf for a miss.
 
-    Returns (distance, tie): `tie` marks inputs where the answer is a decision boundary (tangent, or the
-    shooter exactly on a body's surface), where "grazes" and "misses" are both defensible.
+    Returns (distances, ties): `ties[i]` marks a circle whose answer is a decision boundary (tangent, or the
+    shooter exactly on its surface), where "grazes" and "misses" are both defensible. Ties are per circle:
+    one tangency used to skip the assertions on every other circle in the same batch.
+
+    The tangency band is the float32 cancellation error of `perp2 = d2 - proj*proj`, not a hand-picked
+    1e-6: the kernel rounds `proj` at 2^-24 relative, so the sign of `perp2 - r*r` carries no information
+    within about 4 * 2^-24 * d2 of zero. The old 1e-6 band called a true tangency a miss at d2 = 82 where
+    the gap is 1.07e-6 (found by hypothesis 2026-12-04: origin (-9, 0), circle (0, 1, 1), ang -6e-8).
     """
     dx, dy = math.cos(ang), math.sin(ang)
-    out = []
-    tie = False
+    out, ties = [], []
     for cx, cy, r in circles:
         fx, fy = cx - ox, cy - oy
         d2 = fx * fx + fy * fy
         proj = fx * dx + fy * dy
         perp2 = d2 - proj * proj
+        band = 4.0 * 2.0**-24 * max(d2, r * r, 1.0)
         if (
-            abs(perp2 - r * r) < 1e-6 * max(1.0, r * r)
+            abs(perp2 - r * r) < band
             or abs(proj) < 1e-6
             or abs(math.sqrt(d2) - r) < 1e-6
             or math.sqrt(d2) < 1e-4  # body centred on the shooter: the ray direction is undefined in float32
         ):
-            tie = True
+            ties.append(True)
             out.append(math.inf)
-        elif d2 < r * r:  # point blank: inside the body and facing it
+            continue
+        ties.append(False)
+        if d2 < r * r:  # point blank: inside the body and facing it
             out.append(0.0 if proj >= 0.0 else math.inf)
         elif perp2 <= r * r and proj > 0.0:
             out.append(min(proj - math.sqrt(max(r * r - perp2, 0.0)), max_dist))
         else:
             out.append(math.inf)
-    return out, tie
+    return out, ties
 
 
 @settings(max_examples=MAX, deadline=None)
@@ -268,8 +276,9 @@ def test_ray_circles_matches_the_scalar_oracle(ox, oy, ang, circles):
     circles = [(float(c[0]), float(c[1]), float(c[2])) for c in arr]
     dist = np.asarray(geom.ray_circles(F32(fx), F32(fy), F32(ang), arr[:, 0], arr[:, 1], arr[:, 2], F32(1e4)))
     assert dist.shape == (len(circles),), "one distance per circle; the caller takes the min"
-    want, tie = ref_ray_circles(fx, fy, float(F32(ang)), circles, 1e4)
-    for got, exp in zip(dist.tolist(), want, strict=True):
+    want, ties = ref_ray_circles(fx, fy, float(F32(ang)), circles, 1e4)
+    assert len(ties) == len(circles)
+    for got, exp, tie in zip(dist.tolist(), want, ties, strict=True):
         if tie:
             continue  # decision boundary: grazes or misses, both defensible
         if exp == math.inf:

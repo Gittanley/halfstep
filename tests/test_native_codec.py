@@ -66,7 +66,7 @@ def test_the_codec_round_trips_a_slice(tmp_path):
     # prose, because the coder does not expand gracefully off-distribution: 4,000 bytes of the MIDI
     # pieces came back as 4,311 B (8.62 bits/byte) from a model trained on enwik8, so a slice of the
     # corpus is the honest input for a ratio assertion.
-    raw = (ROOT / "docs" / "EVIDENCE.md").read_bytes()[:4000]  # ~6 s each way at the measured 680 B/s
+    raw = (ROOT / "docs" / "NUMBERS.md").read_bytes()[:4000]  # ~6 s each way at the measured 680 B/s
     src = tmp_path / "raw.bin"
     src.write_bytes(raw)
     arc = tmp_path / "a.hsz"

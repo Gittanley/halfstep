@@ -5,7 +5,7 @@ The arena's dynamics are exact and free. This measures capacity instead of vibin
 per tick -- a number anyone can check. The closed form IS the sim, so its residual is zero by construction
 and the interesting rows are the naive predictor and the learned ones at equal packed bytes.
 
-    python -m zoo.arena_law                # the table in docs/LINEUP.md
+    python -m zoo.arena_law                # the table is kept local, not in the repo
     python -m zoo.arena_law --check        # asserts the truth and the baseline agree with one tick
 
 Shortcut: no wall collisions in the target (open arena, one step from spawn, `push_out` still runs but the

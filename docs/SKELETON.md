@@ -3763,7 +3763,7 @@ that needs the body.
   def test_every_usable_shard_is_sampled()  #:191  
   def test_a_shard_shorter_than_the_window_is_unusable()  #:212  
 
-# tests/test_oracle_geom.py (293 lines)
+# tests/test_oracle_geom.py (302 lines)
   F32 = ...  #:23
   MAX = ...  #:25
   BOX = ...  #:30
@@ -3780,8 +3780,8 @@ that needs the body.
   @pytest.mark.xfail(reason="centre exactly on a face gives a zero normal; known limit, not reachable in play") def test_centre_exactly_on_a_face_is_not_resolved()  #:198  
   def test_ray_tie_behaviour_is_pinned()  #:205  
   def ref_ray_circles(ox, oy, ang, circles, max_dist)  #:221  
-  @settings(max_examples=MAX, deadline=None) @given( ox=st.floats(-500, 500), oy=st.floats(-500, 500), ang=st.floats(-math.pi, math.pi), circles=st.lists( st.tuples(st.floats(-500, 500), st.floats(-500, 500), st.floats(1.0, 120.0)), min_size=1, max_size=4 ), ) def test_ray_circles_matches_the_scalar_oracle(ox, oy, ang, circles)  #:261  
-  def test_ray_boxes_broadcasts_over_many_rays()  #:283  
+  @settings(max_examples=MAX, deadline=None) @given( ox=st.floats(-500, 500), oy=st.floats(-500, 500), ang=st.floats(-math.pi, math.pi), circles=st.lists( st.tuples(st.floats(-500, 500), st.floats(-500, 500), st.floats(1.0, 120.0)), min_size=1, max_size=4 ), ) def test_ray_circles_matches_the_scalar_oracle(ox, oy, ang, circles)  #:269  
+  def test_ray_boxes_broadcasts_over_many_rays()  #:292  
 
 # tests/test_oracle_inttorch.py (241 lines)
   MAX = ...  #:21

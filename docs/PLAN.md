@@ -1,7 +1,7 @@
 # The plan
 
 One file. Every claim below points at a measurement, a formula, a log or a tool inside this repository —
-never at another plan. Read `docs/START_HERE.md` first, then `docs/MATH.md` (the laws) and
+never at another plan. Read `README.md` first, then `docs/MATH.md` (the laws) and
 `docs/MEASURED.md` (the protocol behind every number).
 
 **Status legend.** `[x]` done and verified — the evidence is named on the line. `[ ]` open.
@@ -186,7 +186,7 @@ Everything in this part has its evidence in the repository. It is the baseline e
   boosters on curve features do not beat the power law.
 - [x] **Telemetry does not pay**: the bounded sketch failed its gate (`logs/diag_gym` re-collect, 26 min GPU,
   +0.0032 nats at best); no telemetry channel adds to the loss curve's predictive content.
-- [x] **Literature audit** — `docs/LITERATURE.md`: pass 1 (BNSL, Kumar precision-scaling, Yin STE, Muon,
+- [x] **Literature audit** — `docs/PAPER.md` §7: pass 1 (BNSL, Kumar precision-scaling, Yin STE, Muon,
   KIVI, BitNet, TTQ, oscillation paper) changed four scoped claims; pass 2 read 9 sources and left 20
   marked "not read — do not quote". What each source changed is listed in that file; the one that became
   code is P2.10.

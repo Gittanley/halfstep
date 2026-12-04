@@ -1,6 +1,6 @@
 # Audit — arena lane, 2026-12-01
 
-Scope: `arena/` (the lane `docs/HANDOFF_ARENA.md` names) plus the arena tests, later widened to the whole
+Scope: `arena/` (the lane `docs/ARENA.md` describes) plus the arena tests, later widened to the whole
 repo. **Every finding except 13 (withdrawn: my probe was wrong) and 20's original defect (the kernel was
 already correct; its missing test is now written) is FIXED in the tree**, with the check that pins each fix
 recorded in `## Fix wave (2026-12-02)`. The `## Nukeproof hardening` section records what the hardening wave

@@ -473,7 +473,7 @@ JOBS: dict[str, Job] = {
         gate="record tok/s and peak VRAM at 97,615,872 params; the arm counts as measured only if it beats "
         "18,000 tok/s on 2xT4 (the 29.6M rung's 67,742 scaled by 29.6/97.6) and peak VRAM stays under "
         "15,000 MiB; below that, quote the number you got and say the flagship does not fit the free clock",
-        next_pass="quote it in docs/EVIDENCE.md and web/evidence.html as the flagship's throughput; the browser "
+        next_pass="quote it in docs/NUMBERS.md and web/numbers.html as the flagship's throughput; the browser "
         "build still waits on P12.7 rope + grouped K/V",
         next_fail="write the shortfall next to the 29.6M row in docs/MEASURED.md and price the rental again",
         remote=True,

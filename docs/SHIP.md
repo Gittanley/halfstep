@@ -1,4 +1,4 @@
-# The artifact ship decision (morning brief)
+# Ship record: what is in `model_ref_codes.npz`
 
 ## SHIPPED 2026-11-30: `artifacts/v35_emb4.npz` is now `model_ref_codes.npz`
 
@@ -27,14 +27,19 @@ scales fitted on `data/shards_full` (train) so none of the gains are fitted on t
 | candidate | nats | vs shipped | bpb | MiB | what it costs |
 |---|---:|---:|---:|---:|---|
 | `model_ref_codes.npz` (pre-ship) | 1.5050 +-0.0053 | -- | 0.5159 | **7.451** | nothing |
-| `_tmp/w15.npz` | **1.4845** +-0.0053 | **-0.0205** (3 se) | 0.5089 | 7.452 | zero extra bytes |
-| `_tmp/w15_t2.npz` | 1.4838 +-0.0053 | -0.0212 | 0.5087 | 7.468 | +17 KiB |
-| `_tmp/w15_b2.npz` | 1.4803 +-0.0053 | -0.0247 | 0.5075 | 7.589 | +138 KiB (rank-2 delta patch) |
+| `w15` — one 1,500-step scale pass | **1.4845** +-0.0053 | **-0.0205** (3 se) | 0.5089 | 7.452 | zero extra bytes |
+| `w15_t2` — top-2 blocks | 1.4838 +-0.0053 | -0.0212 | 0.5087 | 7.468 | +17 KiB |
+| `w15_b2` — rank-2 block deltas | 1.4803 +-0.0053 | -0.0247 | 0.5075 | 7.589 | +138 KiB (rank-2 delta patch) |
 
-| `_tmp/w30.npz` (second scale pass on w15) | 1.4841 +-0.0053 | -0.0209 | 0.5088 | 7.453 | zero extra bytes, no gain over w15 |
+| `w30` — second pass on w15 | 1.4841 +-0.0053 | -0.0209 | 0.5088 | 7.453 | zero extra bytes, no gain over w15 |
 
 The refit converges after one pass: a second 1,500-step pass moves 1.4845 -> 1.4841, i.e. -0.0004, well
 inside the 0.0053 se. One pass is the closed form; iterating buys nothing.
+
+Those four candidates are local files, not repository files: `_tmp/` is this box's work directory and is
+never published. They are rebuilt in 1,500 steps by the `bench.fit_scales` line at the end of this page, so
+every number above can be reproduced rather than downloaded. The one artifact that exists here is
+`model_ref_codes.npz`.
 
 ## Recommendation
 
@@ -66,7 +71,7 @@ never been scored together (one `python -m bench.score` on the built file settle
 | candidate | nats | MiB | vs shipped |
 |---|---:|---:|---:|
 | `model_ref_codes.npz` (pre-ship) | 1.5050 | 7.451 | -- |
-| `_tmp/w15.npz` (scale refit) | **1.4845** | 7.452 | -0.0205 nats, same bytes |
+| `w15` (scale refit) | **1.4845** | 7.452 | -0.0205 nats, same bytes |
 | + base-3 radix packing of the block codes | 1.4845 | **7.36** | -1.2% bytes, 0 nats (`bench/trit_pack.py`) |
 | + emb at 4 bits, pos at 4 bits | 1.4976* | **5.31** | -2.14 MiB for +0.0131 nats* |
 | + both | 1.4976* | **5.24** | -2.21 MiB for +0.0131 nats* |

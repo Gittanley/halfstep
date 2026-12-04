@@ -1,4 +1,4 @@
-# GPU arithmetic throughput meters, five tiers each way
+# Throughput: what each tier reaches, five tiers each way
 
 Part of [halfstep](../README.md). Ten standalone CUDA/C++ programs, what each unit reaches on one consumer card.
 
