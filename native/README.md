@@ -12,7 +12,7 @@ runs: `wasm/hst.c` compiles unchanged for both targets.
 
 ```
 gcc -O3 -mavx2 -ffp-contract=off -DHST_NATIVE -I native \
-    native/hstcodec.c native/coder.c wasm/hst.c -o native/hstcodec -lpsapi
+    native/hstcodec.c native/coder.c native/order1.c wasm/hst.c -o native/hstcodec -lpsapi
 ```
 
 * `-DHST_NATIVE` makes `wasm/hst.c` include `native/hst_simd.h` (an SSE2 shim for the wasm SIMD
@@ -25,6 +25,7 @@ gcc -O3 -mavx2 -ffp-contract=off -DHST_NATIVE -I native \
 
 ```
 native/hstcodec encode --model native/enwik8_d384.bin --in raw.bin --n 100001 --out a.hsz
+native/hstcodec encode --model native/enwik8_d384.bin --in raw.bin --n 4000 --fallback --out a.hsz
 native/hstcodec decode --model native/enwik8_d384.bin --in a.hsz --out back.bin
 native/hstcodec probe  --model native/enwik8_d384.bin --in raw.bin --n 12
 ```
@@ -32,6 +33,10 @@ native/hstcodec probe  --model native/enwik8_d384.bin --in raw.bin --n 12
 `probe` prints the 256 logits the coder sees at each position, for the torch parity check. Encode and
 decode stream both sides: input in 1 MiB chunks, archive in a sliding 1 MiB window, decoded bytes out in
 1 MiB blocks, so peak memory is the model plus two buffers, not the corpus.
+
+`--fallback` codes the input twice, once with the byte LM and once with the adaptive order-1 model of
+`native/order1.c` (the C port of `zoo/order1.py`), keeps the smaller, and puts one flag byte in front:
+`0` = LM, `1` = order-1. The flag costs a byte on prose to save the expansion below.
 
 ## Measured
 
@@ -57,6 +62,27 @@ n: 14,980 KiB at 100 kB against 15,912 KiB at 1 MB, so the window keeps memory a
 The Python reference path (`zoo/byte_lm_archive.py --exact`) codes the same 100,001 bytes to 19,161 B
 (1.5329 bits/byte) at 83.5 B/s, so the native decoder is **8.2x faster** for +0.0023 bits/byte. The 1 MB
 row is 1.5104 because the model has more context to work with, not because the coder changed.
+
+## Off-domain input
+
+A model trained on enwik8 prose is confidently wrong on anything else, and a confidently wrong model
+codes worse than a counter. 4,000 bytes of the MIDI pieces:
+
+| input | plain | with `--fallback` | bits/byte | round trip |
+|-------|-------|-------------------|-----------|------------|
+| `web/midi_a.mid` | 4,311 B (8.5862) | **1,858 B** (1,857 payload + 1 flag) | **3.6793** | exact, `cmp` identical |
+| `web/midi_b.mid` | — | 1,761 B (1,743 payload + 1 flag) | 3.5220 | exact |
+| 4,000 B of `docs/NUMBERS.md` | 1,772 B (3.5440) | 1,773 B, LM kept | 3.5460 | exact |
+
+Encode 7.8 s / 514.2 B/s, peak working set 17,240 KiB encoding and 5,900 KiB decoding (the order-1 model
+is 257x256 int32 counts, 263 KiB). So the archive stops expanding by 2,311 bytes on input the model has
+never seen, and pays exactly one flag byte on input it has.
+
+`tests/test_native_order1.py` pins this. The C order-1 stream is the same *length* as `zoo/order1.py`'s
+(1,840 and 1,743 payload bytes on the two MIDI slices) but not the same last bits, from byte 159 and 178
+on: Python divides a float64 probability sum, the C multiplies an exact integer row. That is the same
+relationship the LM path already has (Python 19,161 B, native 19,185 B on 100 kB), so each side decodes
+only the stream it wrote.
 
 ## What this does not prove
 

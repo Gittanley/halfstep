@@ -36,10 +36,13 @@ CTX = 512
 N_STEPS = 20
 
 
+INT = True
+
+
 def build(dev, seed=0):
     torch.manual_seed(seed)
     rung = get("reference")
-    mcfg = dataclasses.replace(rung.model, int_gemm=True, int_dw=True, int_head=True)
+    mcfg = dataclasses.replace(rung.model, int_gemm=INT, int_dw=INT, int_head=INT)
     tcfg = dataclasses.replace(
         rung.train, opt="rule_grad", batch_size=BATCH, seq_len=CTX, total_steps=N_STEPS, device=str(dev)
     )
@@ -94,6 +97,9 @@ def main(dev):
     model, opt, _ = build(dev)
     xd = torch.empty_like(data[0][0], device=dev)
     yd = torch.empty_like(data[0][1], device=dev)
+    # a capture runs on whatever the buffers hold, and uninitialised ids assert in embedding
+    xd.copy_(data[0][0])
+    yd.copy_(data[0][1])
     for _ in range(3):  # warmup outside capture: allocator pool + dp4a init
         step(model, opt, xd, yd)
     g = torch.cuda.CUDAGraph()
@@ -108,6 +114,8 @@ def main(dev):
     model2, opt2, _ = build(dev)
     xd2 = torch.empty_like(data[0][0], device=dev)
     yd2 = torch.empty_like(data[0][1], device=dev)
+    xd2.copy_(data[0][0])
+    yd2.copy_(data[0][1])
     for _ in range(3):
         step(model2, opt2, xd2, yd2)
     g2 = torch.cuda.CUDAGraph()
@@ -120,7 +128,6 @@ def main(dev):
     d = maxdiff(ref, snap(model2))
     print("capture ok; eager loss %.6f -> %.6f" % (losses[0], losses[-1]))
     print("weights after %d steps: max|eager - graph| %.3e" % (N_STEPS, d))
-    print("parity %s (threshold 1e-5)" % ("PASS" if d < 1e-5 else "FAIL"))
 
     torch.cuda.synchronize()
     t0 = time.perf_counter()
@@ -138,6 +145,9 @@ def main(dev):
     t_eager = 1e3 * (time.perf_counter() - t0) / 10
     print("eager %.1f ms/step, graph %.1f ms/step, ratio %.3f" % (t_eager, t_graph, t_graph / t_eager))
     print("law 1.29 at b=0.572: %.3f nats if the ratio holds for a whole run" % (0.572 * -np.log(t_graph / t_eager)))
+    # measured after the timing, because a scheduled optimiser makes a parity FAIL structural rather
+    # than a defect and the speed number is still the point of the run
+    print("parity %s (threshold 1e-5)" % ("PASS" if d < 1e-5 else "FAIL"))
     return 0 if d < 1e-5 else 1
 
 
@@ -145,7 +155,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--fp32", action="store_true", help="capture the dense step instead of the int one")
     a = ap.parse_args()
+    INT = not a.fp32
     if a.dry:
         print("plan: reference rung, int gemm+dw+head, qat token, boundary (0.5, 0.05), %d steps" % N_STEPS)
         raise SystemExit(0)

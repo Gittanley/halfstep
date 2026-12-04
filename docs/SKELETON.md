@@ -1429,17 +1429,18 @@ that needs the body.
   def run_step_mode() -> None  #:115  
   def main()  #:136  
 
-# bench/graph_step.py (152 lines)
+# bench/graph_step.py (164 lines)
   BATCH = ...  #:34
   CTX = ...  #:35
   N_STEPS = ...  #:36
-  def build(dev, seed=0)  #:39  
-  def step(model, opt, x, y)  #:54  
-  def snap(model)  #:64  
-  def maxdiff(a, b)  #:68  
-  def batches(n=N_STEPS, shard_dir="data/shards_full", seed=0)  #:72  
-  def eager_curve(dev, data, n=N_STEPS)  #:82  
-  def main(dev)  #:90  
+  INT = ...  #:39
+  def build(dev, seed=0)  #:42  
+  def step(model, opt, x, y)  #:57  
+  def snap(model)  #:67  
+  def maxdiff(a, b)  #:71  
+  def batches(n=N_STEPS, shard_dir="data/shards_full", seed=0)  #:75  
+  def eager_curve(dev, data, n=N_STEPS)  #:85  
+  def main(dev)  #:93  
 
 # bench/gsm8k.py (240 lines)
   URL = ...  #:35

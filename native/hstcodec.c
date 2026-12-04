@@ -19,6 +19,7 @@
 
 #include "coder.h"
 #include "hst.h"
+#include "order1.h"
 
 #define SEQ_MAX 512
 
@@ -91,6 +92,29 @@ static uint32_t get32(const uint8_t **p) {
     return v;
 }
 
+static long file_size(FILE *f) { /* bits sit in the FILE buffer until fflush, so measure after it */
+    fflush(f);
+    long cur = ftell(f);
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, cur, SEEK_SET);
+    return sz;
+}
+
+static int copy_file(FILE *src, FILE *dst) {
+    uint8_t *b = malloc(1u << 20);
+    if (!b) return -1;
+    rewind(src);
+    size_t got;
+    while ((got = fread(b, 1, 1u << 20, src)) > 0)
+        if (fwrite(b, 1, got, dst) != got) {
+            free(b);
+            return -1;
+        }
+    free(b);
+    return 0;
+}
+
 static int load_model(const char *path) {
     size_t len;
     uint8_t *blob = slurp(path, &len);
@@ -109,11 +133,13 @@ int main(int argc, char **argv) {
     }
     const char *verb = argv[1], *model = NULL, *in = NULL, *out = NULL;
     long n = -1;
+    int fallback = 0;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "--model")) model = argv[++i];
         else if (!strcmp(argv[i], "--in")) in = argv[++i];
         else if (!strcmp(argv[i], "--out")) out = argv[++i];
         else if (!strcmp(argv[i], "--n")) n = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--fallback")) fallback = 1;
         else {
             fprintf(stderr, "unknown arg %s\n", argv[i]);
             return 2;
@@ -160,7 +186,10 @@ int main(int argc, char **argv) {
             crc = ~crc;
         }
         rewind(fi);
-        FILE *fh = fopen(out, "wb");
+        /* --fallback codes both models and keeps the smaller, so a file the LM was never trained on
+         * cannot expand past a trivial counter; both candidates go to temp files because the choice
+         * needs both sizes, and one flag byte in front says which follows. */
+        FILE *fh = fallback ? tmpfile() : fopen(out, "wb");
         if (!fh) return 2;
         fwrite("HSZ2", 1, 4, fh);
         put32(fh, 1);
@@ -190,20 +219,58 @@ int main(int argc, char **argv) {
             rc_enc_write(e, cum[sym], cum[sym + 1], tot);
         }
         uint64_t nbits = rc_enc_finish(e);
-        fclose(fh);
-        fclose(fi);
         double dt = now() - t0;
-        size_t alen = (size_t)0;
-        FILE *fa = fopen(out, "rb");
-        if (fa) {
-            fseek(fa, 0, SEEK_END);
-            alen = (size_t)ftell(fa);
-            fclose(fa);
+        long alen = 0;
+        if (!fallback) {
+            fclose(fh);
+            fclose(fi);
+            FILE *fa = fopen(out, "rb");
+            if (fa) {
+                fseek(fa, 0, SEEK_END);
+                alen = ftell(fa);
+                fclose(fa);
+            }
+        } else {
+            long lm_size = file_size(fh);
+            if (fseek(fi, 1, SEEK_SET) != 0) return 2;
+            FILE *fo1 = tmpfile();
+            if (!fo1) return 2;
+            fwrite("HSZ2", 1, 4, fo1);
+            put32(fo1, 1);
+            put32(fo1, (uint32_t)total);
+            put32(fo1, crc);
+            fputc(first, fo1);
+            o1_model *m1 = o1_new();
+            rc_enc *e1 = rc_enc_new(fo1);
+            long left = total - 1;
+            while (left > 0) {
+                size_t want = (size_t)left < RBUF ? (size_t)left : RBUF;
+                size_t got1 = fread(raw, 1, want, fi);
+                if (!got1) break;
+                o1_encode(m1, raw, got1, e1);
+                left -= (long)got1;
+            }
+            uint64_t nbits1 = rc_enc_finish(e1);
+            long o1_size = file_size(fo1);
+            int use_o1 = o1_size < lm_size;
+            FILE *fo = fopen(out, "wb");
+            if (!fo) return 2;
+            fputc(use_o1 ? 1 : 0, fo);
+            if (copy_file(use_o1 ? fo1 : fh, fo) < 0) return 2;
+            fclose(fo);
+            printf("fallback: byte lm %ld bytes, order-1 %ld bytes, keeping %s", lm_size, o1_size,
+                   use_o1 ? "order-1" : "byte lm");
+            putchar(10);
+            alen = (use_o1 ? o1_size : lm_size) + 1;
+            nbits = use_o1 ? nbits1 : nbits;
+            o1_free(m1);
+            fclose(fo1);
+            fclose(fh);
+            fclose(fi);
         }
-        printf("coded %ld bytes -> %zu archive bytes = %.4f bits/byte", total, alen, (double)nbits / total);
-        printf("%s", "");
+        printf("coded %ld bytes -> %ld archive bytes = %.4f bits/byte", total, alen, (double)nbits / total);
         putchar(10);
-        mem_report("encode", dt, (size_t)total);
+        mem_report(fallback ? "encode (fallback)" : "encode", dt, (size_t)total);
         free(raw);
         free(buf);
         return 0;
@@ -218,10 +285,23 @@ int main(int argc, char **argv) {
             return 2;
         }
         uint8_t hdr[17];
-        if (fread(hdr, 1, 17, fi) != 17 || memcmp(hdr, "HSZ2", 4)) {
-            fprintf(stderr, "not a HSZ2 archive");
-            fputc(10, stderr);
-            return 2;
+        int order1 = 0;
+        int head = fgetc(fi);
+        if (head < 0) return 2;
+        if (head <= 1) { /* a flag byte, then the same header: 0 = byte lm, 1 = order-1 */
+            order1 = head;
+            if (fread(hdr, 1, 4, fi) != 4 || memcmp(hdr, "HSZ2", 4) || fread(hdr + 4, 1, 13, fi) != 13) {
+                fprintf(stderr, "not a HSZ2 archive");
+                fputc(10, stderr);
+                return 2;
+            }
+        } else {
+            hdr[0] = (uint8_t)head;
+            if (fread(hdr + 1, 1, 16, fi) != 16 || memcmp(hdr, "HSZ2", 4)) {
+                fprintf(stderr, "not a HSZ2 archive");
+                fputc(10, stderr);
+                return 2;
+            }
         }
         uint32_t ver = (uint32_t)hdr[4] | (uint32_t)hdr[5] << 8 | (uint32_t)hdr[6] << 16 |
                        (uint32_t)hdr[7] << 24;
@@ -243,6 +323,31 @@ int main(int argc, char **argv) {
         int prev = hdr[16];
         got_crc = crc32_put(got_crc, (const uint8_t *)&prev, 1);
         back[have++] = (uint8_t)prev;
+        if (order1) {
+            o1_model *m1 = o1_new();
+            rc_dec *d1 = rc_dec_new_file(fi);
+            double t1 = now();
+            for (uint32_t p = 1; p < total; p++) {
+                uint8_t sym;
+                o1_decode(m1, d1, &sym, 1);
+                prev = sym;
+                got_crc = crc32_put(got_crc, (const uint8_t *)&prev, 1);
+                back[have++] = (uint8_t)prev;
+                if (have == WBUF) {
+                    fwrite(back, 1, have, fo);
+                    have = 0;
+                }
+            }
+            if (have) fwrite(back, 1, have, fo);
+            fclose(fo);
+            fclose(fi);
+            int ok1 = ~got_crc == crc;
+            mem_report("decode (order-1)", now() - t1, (size_t)total);
+            printf("round trip: %u bytes, crc match %s", total, ok1 ? "True" : "False");
+            putchar(10);
+            o1_free(m1);
+            return ok1 ? 0 : 1;
+        }
         rc_dec *d = rc_dec_new_file(fi);
         hst_reset();
         double t0 = now();

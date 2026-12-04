@@ -40,7 +40,7 @@ def _build(tmp_path):
     # a different `as`/`ld` comes first.
     cmd = [
         gcc, "-B", str(pathlib.Path(gcc).parent), "-O3", "-mavx2", "-ffp-contract=off", "-DHST_NATIVE",
-        "-I", str(NATIVE), str(NATIVE / "hstcodec.c"), str(NATIVE / "coder.c"),
+        "-I", str(NATIVE), str(NATIVE / "hstcodec.c"), str(NATIVE / "coder.c"), str(NATIVE / "order1.c"),
         str(ROOT / "wasm" / "hst.c"), "-o", str(exe), "-lpsapi",
     ]
     for _ in range(3):

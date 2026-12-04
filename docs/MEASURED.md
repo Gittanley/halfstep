@@ -11906,3 +11906,63 @@ parameters puts a 135M run near **155 kWh** -- about 22 USD at 0.14 USD/kWh, aga
 for the same run on fp32 kernels. That is the honest size of the electricity argument: the ternary path
 saves ~40% of a bill that was already tens of dollars. The win that matters is not the kWh, it is that the
 same tokens do not need a card you have to rent.
+
+## 2026-12-04 22:3x -- the flagship body size on this card: it fits at batch 2, and costs 106 days per 20 G tokens
+
+The Kaggle quota is spent until 2026-12-05T00:00Z, so the 135M-class throughput question was asked
+locally instead, on the `smol135` rung (97,615,872 params by the cost model, 97,981,056 in torch, d576 /
+30 layers / 9 heads / ffn 1536 / ctx 512, ALiBi). Command, 20-30 steps each, fp32 + AdamW:
+
+    python -m trainer.train --rung smol135 --shards data/shards_full         --eval-shards data/shards_enwik8_valid --batch N --seq 512 --ctx 512         --pos-enc alibi --steps 30 --log-every 15 --eval-every 0 --device cuda
+
+| batch | tok/s | peak VRAM | verdict |
+|---|---|---|---|
+| 1 | 1,552 | 2,015 MiB | fits |
+| 2 | **2,182** | **2,549 MiB** | fits, and is the wall |
+| 4 | 280 | 3,548 MiB | spills: 7.8x slower, WDDM paging |
+| 6 | 176 | 4,579 MiB | past the card entirely |
+
+So the flagship body does fit this 4 GB card, at batch 2. The cost, stated plainly: 20 G tokens at 2,182
+tok/s is 9.17e6 s = **2,547 h = 106 days** of continuous local training. A 2xT4 Kaggle session at the
+measured 67,742 tok/s would take 82 GPU-hours, i.e. 12.5 weeks at the 30 GPU-h/week quota -- the same
+calendar, because the quota is the limit and not the card. This is the number the flagship decision rests
+on: nothing about a 135M from-scratch run is impossible on free hardware, it is simply two orders of
+magnitude of patience.
+
+Energy for the same run, extrapolating the measured 2.745e-3 J/token at 13.77M by the parameter ratio
+(7.09x): ~1.95e-2 J/token -> 20 G tokens = **108 kWh**, about 15 USD at 0.14 USD/kWh; the fp32-kernel path
+would be 179 kWh. Extrapolation, not measurement: the card was not power-sampled at this size.
+
+## 2026-12-04 22:4x -- CUDA graphs on the training step: capture works, the win is a null, and the int path cannot be captured
+
+The coverage audit ranked "CUDA-graph the step" as the top unmeasured efficiency lever (5-15%). The
+prototype `bench/graph_step.py` existed but had never produced a number, for three reasons found here.
+
+Defects fixed in the prototype: (a) the capture ran on `torch.empty_like` buffers, so uninitialised token
+ids reach embedding and CUDA asserts (`device-side assert triggered`, reported asynchronously at whatever
+call comes next) -- both graph buffers are now seeded with a real batch; (b) the parity verdict returned
+before the timing block, so a scheduled optimiser made the run stop with no speed measurement; the verdict
+now prints after the timing; (c) there was no way to capture the dense step, so `--fp32` was added.
+
+Measured, reference rung, batch 8, ctx 512, `rule_grad`, qat token, fresh process per arm:
+
+| arm | eager ms/step | graph replay ms/step | ratio | peak |
+|---|---|---|---|---|
+| dense (fp32 kernels) | 400.3 | 393.8 | **1.016x** | 2,063 MiB |
+| integer kernels | 255.1 | cannot capture | -- | 1,818 MiB |
+
+So the dense graph is a **null**: 1.6% is inside this box's +-5% resolution and far below the 5-15% the
+audit hoped for. Reason it was never going to be more: the step is 1,095 launches but each is already
+large (the reference rung is matmul-bound at 90% of cuBLAS fp32), so removing host gaps recovers little.
+
+The integer path cannot be captured at all, and the blocker is exact:
+`trainer/inttorch.py:83` in `quantize_tensor_t` returns `float(smax)`, a device-to-host read inside the
+capture region, which CUDA forbids (`cudaErrorStreamCaptureUnsupported`, surfacing afterwards as
+`cudaErrorStreamCaptureInvalidated` at `capture_end`). Removing it means a device-side variant of the
+wgrad quantiser (scale kept in device memory and passed as a pointer), which is only worth writing if a
+graph pays; on this evidence it does not.
+
+A trap worth more than the result: measuring eager in the SAME process as a completed capture reads
+3,603 ms/step against 400 ms in a fresh process, because torch's graph memory pool degrades the ordinary
+allocator path afterwards. Any graph A/B must use two processes, or the eager arm looks 9x worse than it
+is.
