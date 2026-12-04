@@ -3903,6 +3903,9 @@ that needs the body.
   def test_it_is_flat_in_the_zero_fraction_so_sparsity_is_not_a_size_lever()  #:18  
   def test_it_rejects_an_impossible_fraction()  #:23  
 
+# tests/test_packing_proofs.py (12 lines)
+  def test_the_packing_lemmas_hold()  #:8  
+
 # tests/test_paired_power.py (38 lines)
   def test_the_token_count_reported_is_the_one_that_reaches_two_sigma()  #:11  
   def test_a_correlated_corpus_costs_more_tokens_than_the_iid_bar_says(): # batches carry a shared offset, so the batch-level se is larger than the per-token bar pretends  #:25  

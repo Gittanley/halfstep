@@ -79,6 +79,22 @@ green run means the statements were really proved rather than skipped.
 
 A typeset version of the same three sections is `docs/tex/halfstep-math.tex`.
 
+## The 2-bit packing the kernels read back
+
+`proofs/packing.py` (`python -m proofs.packing`) proves the packing every integer kernel depends on:
+`trainer/inttorch.py::pack_t` writes four codes as `c0 | c1<<2 | c2<<4 | c3<<6` with `c = code + 1 in {0,1,2}`,
+and each CUDA kernel reads a field back as `(byte >> 2k) & 3`.
+
+| lemma | statement | how |
+|---|---|---|
+| P1 | every field reads back the code written into it, for all 81 combinations | z3, BitVec 8 |
+| P2 | no field can ever hold 3, so a read of 3 means memory is not what the packer wrote | z3, BitVec 8 |
+| P3 | the packing scale `absmean + 1e-12` is strictly positive, so no code comes from a division by zero | z3, Float32 |
+| P4 | P1 and P2 through the shipped `pack_t` rather than a model of it, 24 codes | numpy read-back |
+
+P1 and P2 are the ones that matter: a wrong field is not an exception, it is a slightly wrong weight in
+every matmul.
+
 ## What these proofs do not cover
 
 - They say nothing about the **model**: that a ternary grid is a good quantiser, that the loss is small,

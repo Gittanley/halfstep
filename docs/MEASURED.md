@@ -12002,3 +12002,41 @@ is tight enough to be about this code.
 
 Statements and their scope live in `docs/PROOFS.md`; `tests/test_range_coder_proofs.py` re-runs the module
 so a lemma that stops proving fails the gate.
+
+## 2026-12-05 01:0x -- the same integer facts in Lean 4, and the packing lemmas
+
+The z3 module proved the coder's lemmas over unbounded integers and 32-bit bitvectors. The same three
+statements now also check in Lean 4, with imports limited to `Init` so the kernel has no mathlib to hide
+behind (Lean 4.36.0, installed on this box via `_tmp/lean/elan-init.exe -y --no-modify-path` then
+`elan toolchain install stable`):
+
+    ~/.elan/bin/lean proofs/Arithmetic.lean     # 2.98 s, no output, rc 0
+
+Theorems: `ternary_forms_agree` (`where(|r|<t,0,sign r) = (r>=t)-(r<=-t)` for all `r`, `t > 0`, by `omega`),
+`ternary_idempotent` (`0 < t <= 1`, `q in {-1,0,1}`), `int32_accumulate_safe` (`127*127*n <= 2^31-1` for
+`n <= 4096`), `coder_subinterval_nonempty` (`u/total + 1 <= v/total` from `u + total <= v`, via
+`Nat.add_mul_div_right`), `range_holds_a_frequency` (`2^30 * 2 >= 2^16`, by `decide`).
+
+What is and is not covered: the products that establish `v >= u + total` from `rng*freq >= total` are
+nonlinear and stay in the z3 module; the Lean file states the linear consequence, which is where the collapse
+would actually happen. `nlinarith` and `norm_num` are mathlib and absent -- `omega` and `decide` do the work.
+
+Negative control, so a green run is evidence: replacing `omega` in `ternary_forms_agree` with `rfl` is
+rejected by the kernel (`rc=1`, "Tactic `rfl` failed: ... is not definitionally equal to ..."). Lean reports
+errors on stdout, so the test asserts both `rc == 0` and empty stdout (`tests/test_proofs_lean.py`, skipped
+when elan is absent).
+
+Packing, which every integer kernel depends on (`trainer/inttorch.py::pack_t` writes
+`c0 | c1<<2 | c2<<4 | c3<<6` with `c = code + 1 in {0,1,2}`, kernels read `(byte >> 2k) & 3`):
+`proofs/packing.py` (`python -m proofs.packing`, 4.4 s) proves P1 lossless for all 81 combinations, P2 no
+field can hold 3 (so a read of 3 is evidence of corrupt memory, not a legal weight), P3 the scale
+`absmean + 1e-12` is strictly positive in Float32, and P4 the same round trip through the shipped packer on 24
+codes. `tests/test_packing_proofs.py` runs all four (1 passed, 4.21 s).
+
+Typed: `docs/tex/halfstep-math.tex` (article, four sections) compiles with MiKTeX 25.12
+(`winget install --id MiKTeX.MiKTeX`, `pdflatex -interaction=nonstopmode -halt-on-error`) to
+`_tmp/tex/halfstep-math.pdf`, 2 pages, 221,646 B, 0 overfull boxes, text extracts cleanly. The PDF is a build
+artefact and stays in `_tmp`; the `.tex` is tracked.
+
+Gates after the wave: `python -m tools.skeleton` regenerated, `python -m ruff check .` clean,
+`PYTHONPATH=. python -m tools.check --full` -> VERDICT PASS.

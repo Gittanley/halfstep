@@ -92,4 +92,30 @@ renormalisation iterations can occur per symbol. Measured on real text, the larg
 encoder takes is $14$: the bound is tight enough to be about this code and not about arithmetic in
 general.
 
+\section*{4. The packing the kernels read back}
+
+A code $q \in \{-1,0,+1\}$ is stored as $c = q+1 \in \{0,1,2\}$, four to a byte:
+
+\begin{equation}
+\mathit{byte} = c_0 + 4c_1 + 16c_2 + 64c_3 .
+\end{equation}
+
+Every kernel reads field $k$ back as $(\mathit{byte} \gg 2k) \wedge 3$, so the packing is lossless exactly when
+
+\begin{equation}
+\forall c_0,\dots,c_3 \in \{0,1,2\}:\quad \big((\mathit{byte} \gg 2k) \wedge 3\big) = c_k, \quad k=0,\dots,3,
+\end{equation}
+
+and the fourth value of a field is unreachable,
+
+\begin{equation}
+\big((\mathit{byte} \gg 2k) \wedge 3\big) \ne 3 ,
+\end{equation}
+
+which is the property worth having: a field that reads $3$ is evidence that memory is not what the packer
+wrote, rather than a legal weight that quietly multiplies every row. Both hold for all $3^4 = 81$
+combinations (\texttt{proofs/packing.py}, z3, and the same claim re-run through the shipped packer), because
+the fields are disjoint bit ranges: no carry out of one field can reach another.
+
 \end{document}
+
