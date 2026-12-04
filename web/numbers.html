@@ -79,6 +79,8 @@
         <tr><td>reruns are deterministic</td><td class="n">byte-identical loss lines</td><td class="note">two 200-step tiny runs, cmp</td></tr>
         <tr><td>kernel rewrites are free and proven</td><td class="n">STE 1.065x at +0.0000 nats<br>attention max diff 1.863e-09</td>
           <td class="note">identical loss lines; 21 (ctx, head_dim) shapes; z3 unsat for the reorder and the int32 overflow</td></tr>
+        <tr><td>rope positions and grouped KV heads</td><td class="n">max diff 3.63e-03 at 8 positions<br>16.2x closer to the rope reference</td>
+          <td class="note">random d=64/2L/4-head/n_kv=2 model; the fp32 floor, not bit-exact; skipping the rotation reads 4.26e-2, wrong KV group 8.28e-1; argmax equal everywhere</td></tr>
         <tr><td>the ternary rule has a cheaper exact form</td><td class="n">(r&gt;=t)-(r&lt;=-t)<br>19 instructions vs 71</td>
           <td class="note">z3-proved for all reals, 400,009-point float32 grid, unicorn retired-instruction count</td></tr>
         <tr><td>the MIDI model</td><td class="n">1,890,560 params, 0.45 MiB<br>1.3696 bits/token</td>

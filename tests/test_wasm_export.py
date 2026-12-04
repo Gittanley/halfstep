@@ -28,25 +28,30 @@ def _artifact(tmp_path, emb_bits, bitcos=False):
     return cfg, model, path
 
 
-def _read_binary(blob, cfg, emb_bits):
-    """Parse the flat file back into float tensors, mirroring wasm/hst.c."""
-    assert blob[:4] == b"HST2"
-    ver, vocab, ctx, d, layers, heads, ffn = struct.unpack("<7i", blob[4:32])
-    assert (vocab, ctx, d, layers, heads, ffn) == (cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn)
-    # version 4 appends the norm flag; versions 3 and 4 share every other offset, so both must parse.
-    assert ver in (3, 4)
-    tied, swiglu, bits, alibi = struct.unpack("<4i", blob[32:48])
-    assert bits == emb_bits
-    assert bool(alibi) == (cfg.pos_enc == "alibi")
-    off = 48
-    if ver >= 4:
-        (rms,) = struct.unpack("<i", blob[48:52])
-        assert bool(rms) == (cfg.norm == "rms")
-        off = 52
-    out = {}
-    for layer in range(layers):
-        for name in ("qkv", "proj", "w1", "w2"):
-            rows, cols = {"qkv": (3 * d, d), "proj": (d, d), "w1": (ffn, d), "w2": (d, ffn)}[name]
+def _ternary_names(cfg):
+    """Per layer, in the order the exporter writes: grouped files split q from kv, plain ones fuse them."""
+    if cfg.n_kv and cfg.n_kv != cfg.heads:
+        return ("q", "kv", "proj", "w1", "w2")
+    return ("qkv", "proj", "w1", "w2")
+
+
+def _ternary_shape(name, cfg):
+    d, ffn = cfg.d, cfg.ffn
+    return {
+        "qkv": (3 * d, d),
+        "q": (d, d),
+        "kv": (2 * cfg.n_kv * (d // cfg.heads), d),
+        "proj": (d, d),
+        "w1": (ffn, d),
+        "w2": (d, ffn),
+    }[name]
+
+
+def _read_matrices(blob, off, cfg, out):
+    """The two-bit ternary blocks plus their per-row scales, low-bit-plane first."""
+    for layer in range(cfg.layers):
+        for name in _ternary_names(cfg):
+            rows, cols = _ternary_shape(name, cfg)
             nbytes = rows * cols // CODES_PER_BYTE
             codes = np.frombuffer(blob[off : off + nbytes], dtype=np.uint8).reshape(rows, cols // CODES_PER_BYTE)
             off += nbytes
@@ -58,6 +63,32 @@ def _read_binary(blob, cfg, emb_bits):
             out["blocks.%d.%s.weight" % (layer, name)] = torch.from_numpy(q.astype(np.float32)) * torch.tensor(
                 gamma[:, None]
             )
+    return off
+
+
+def _read_binary(blob, cfg, emb_bits):
+    """Parse the flat file back into float tensors, mirroring wasm/hst.c."""
+    assert blob[:4] == b"HST2"
+    ver, vocab, ctx, d, layers, heads, ffn = struct.unpack("<7i", blob[4:32])
+    assert (vocab, ctx, d, layers, heads, ffn) == (cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn)
+    # version 4 appends the norm flag, version 5 the rope flag and the KV head count; every earlier
+    # offset is shared, so all three must parse.
+    assert ver in (3, 4, 5)
+    tied, swiglu, bits, alibi = struct.unpack("<4i", blob[32:48])
+    assert bits == emb_bits
+    assert bool(alibi) == (cfg.pos_enc == "alibi")
+    off = 48
+    if ver >= 4:
+        (rms,) = struct.unpack("<i", blob[48:52])
+        assert bool(rms) == (cfg.norm == "rms")
+        off = 52
+    if ver >= 5:
+        rope, n_kv = struct.unpack("<2i", blob[52:60])
+        assert bool(rope) == (cfg.pos_enc == "rope")
+        assert n_kv == (cfg.n_kv or 0)
+        off = 60
+    out = {}
+    off = _read_matrices(blob, off, cfg, out)
     cells = vocab * d
     nbytes = cells // 2 if emb_bits == 4 else cells
     raw = np.frombuffer(blob[off : off + nbytes], dtype=np.uint8)

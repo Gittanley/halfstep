@@ -19,7 +19,7 @@ typedef uint64_t usize;
 typedef unsigned long usize;
 #endif
 
-#define MAX_LAYERS 24
+#define MAX_LAYERS 32
 
 typedef struct {
     const uint8_t *codes;
@@ -30,12 +30,15 @@ typedef struct {
 
 static const uint8_t *model;
 static int n_vocab, n_ctx, n_d, n_layers, n_heads, n_ffn, tied, swiglu;
+/* v5: `n_kv` is 0 or `n_heads` when every query head owns a KV head (the v3/v4 model) and smaller under
+   grouped-query attention; `n_hd` is the per-head width, `n_kvd` the KV row width, both fixed at init */
+static int rope, n_kv, n_kvd, n_hd;
 /* embedding width: 8 = one int8 per entry, 4 = two nibbles per byte, low nibble first */
 static int emb_bits = 8, emb_top = 127;
 /* 0 = LayerNorm with bias, 1 = RMSNorm: the trainer's `norm="rms"` models store no bias at all */
 static int rms;
 #define MAX_HEADS_STATIC 16
-static tmat wqkv[MAX_LAYERS], wproj[MAX_LAYERS], w1[MAX_LAYERS], w2[MAX_LAYERS];
+static tmat wqkv[MAX_LAYERS], wkv[MAX_LAYERS], wproj[MAX_LAYERS], w1[MAX_LAYERS], w2[MAX_LAYERS];
 static const uint8_t *emb;   /* rows as the file carries them */
 /* shortcut: one decode buffer sized for this model's vocab x d, checked against the header; a bigger
    model needs the buffer computed from the header instead */
@@ -47,6 +50,9 @@ static const int8_t *pos;      /* NULL for an alibi model: the bias needs no tab
 static const float *pos_scale;
 static int alibi;              /* 1 = additive per-head distance bias, no table in the file */
 static float alibi_slope[MAX_HEADS_STATIC];
+/* rope: inv_freq[j] = exp(-(2j/hd) * ln 10000), the trainer's own table, computed once at init.
+   n_hd <= MAX_D / 2 because n_heads >= 1, so 512 entries is every head width the scratch buffer allows. */
+static float inv_freq[512];
 static const float *ln1w[MAX_LAYERS], *ln1b[MAX_LAYERS], *ln2w[MAX_LAYERS], *ln2b[MAX_LAYERS];
 static const float *lnfw, *lnfb;
 
@@ -86,6 +92,55 @@ static float ferf(float v) {
     return sign * (1.0f - y * fexp(-a * a));
 }
 
+/* exp on doubles, 12 Taylor terms: used once per init for the rope frequencies, where float is not
+ * enough. A 6-term float exp leaves 7.75e-07 relative on inv_freq[1], the angle error grows with the
+ * position, and the logits do not forgive that. */
+static double dexp(double v) {
+    double n = __builtin_floor(v * 1.44269504088896341 + 0.5);
+    double r = v - n * 0.69314718055994531;
+    double p = 1.0 + r * (1.0 + r * (0.5 + r * (0.16666666666666666 + r * (0.041666666666666664 +
+               r * (0.008333333333333333 + r * (0.001388888888888889 + r * (0.0001984126984126984 +
+               r * (2.48015873015873e-05 + r * (2.7557319223985893e-06 + r * (2.755731922398589e-07 +
+               r * 2.505210838544172e-08))))))))));
+    union { double d; uint64_t u; } b;
+    int64_t e = (int64_t)n;
+    if (e > 1023) return 1e300;
+    if (e < -1022) return 0.0;
+    b.u = (uint64_t)(e + 1023) << 52;
+    return p * b.d;
+}
+
+/* sin with quadrant reduction in double: a float reduction already costs 1.97e-05 by position 2047, and
+   cos is the same series a quadrant away */
+static float fsin(float v) {
+    double d = (double)v;
+    double n = __builtin_floor(d * 0.63661977236758134 + 0.5);
+    double r = d - n * 1.57079632679489662;
+    double r2 = r * r;
+    double sn = r * (1.0 + r2 * (-0.16666666666666666 + r2 * (0.008333333333333333 + r2 *
+                (-0.0001984126984126984 + r2 * (2.7557319223985893e-06 + r2 * -2.505210838544172e-08)))));
+    double cs = 1.0 + r2 * (-0.5 + r2 * (0.041666666666666664 + r2 * (-0.001388888888888889 + r2 *
+                (2.48015873015873e-05 + r2 * -2.755731922398589e-07))));
+    int q = (int)((int64_t)n & 3);
+    if (q == 0) return (float)sn;
+    if (q == 1) return (float)cs;
+    if (q == 2) return (float)-sn;
+    return (float)-cs;
+}
+
+static float fcos(float v) { return fsin(v + 1.57079632679f); }
+
+/* one head's (even, odd) pairs, rotated by the absolute position -- trainer/model.py::_rope's pairing */
+static void rope_rotate(float *v, int at) {
+    for (int j = 0; j < n_hd / 2; j++) {
+        float ang = (float)((double)at * (double)inv_freq[j]);
+        float c = fcos(ang), s = fsin(ang);
+        float a = v[2 * j], b = v[2 * j + 1];
+        v[2 * j] = a * c - b * s;
+        v[2 * j + 1] = a * s + b * c;
+    }
+}
+
 /* 256 four-float rows: byte -> the codes it carries, as {-1, 0, +1}. */
 static float lut[256][4] __attribute__((aligned(16)));
 
@@ -100,7 +155,7 @@ int hst_init(const uint8_t *p, int len) {
     if (len < 48 || p[0] != 'H' || p[1] != 'S' || p[2] != 'T' || p[3] != '2') return -1;
     const uint8_t *q = p + 4;
     int version = (int)rd32(&q);
-    if (version != 3 && version != 4) return -8; /* 3 = pos_enc field, 4 = the rms flag */
+    if (version != 3 && version != 4 && version != 5) return -8; /* 3 = pos_enc, 4 = rms, 5 = rope + n_kv */
     n_vocab = (int)rd32(&q);
     n_ctx = (int)rd32(&q);
     n_d = (int)rd32(&q);
@@ -112,17 +167,27 @@ int hst_init(const uint8_t *p, int len) {
     emb_bits = (int)rd32(&q);
     alibi = (int)rd32(&q);
     rms = version >= 4 ? (int)rd32(&q) : 0;
+    rope = version >= 5 ? (int)rd32(&q) : 0;
+    n_kv = version >= 5 ? (int)rd32(&q) : 0;
     if (emb_bits != 8 && emb_bits != 4) return -5;
+    if (n_d % n_heads) return -1; /* the row is split evenly into heads, or nothing below means anything */
+    if (n_kv && (n_heads % n_kv || n_d % n_kv)) return -1;
+    n_hd = n_d / n_heads;
+    n_kvd = n_kv ? n_kv : n_heads;
+    if (rope && (n_hd & 1)) return -10; /* the (even, odd) pairing needs an even head width */
+    if (rope && alibi) return -11;      /* a model is one positional encoding or the other, never both */
     if (alibi && n_heads > MAX_HEADS_STATIC) return -9;
     emb_top = (1 << (emb_bits - 1)) - 1;
     if (emb_bits == 4 && (n_d % 8)) return -6;
     if (emb_bits == 4 && (long)n_vocab * n_d > EMB_DECODE) return -7;
     if (n_d > MAX_D || n_ffn > MAX_FFN || n_vocab > MAX_VOCAB || n_layers > MAX_LAYERS) return -2;
     if (n_ctx > 512) return -3;
-    if ((usize)2 * n_layers * n_ctx * n_d > KV_FLOATS) return -4;
+    /* under GQA the cached row is n_kvd * n_hd wide, not n_d; a 30x512x576 flagship needs 70.8 MB here
+       and must raise KV_FLOATS at build time rather than silently shrink the cache */
+    if ((usize)2 * n_layers * n_ctx * n_kvd * n_hd > KV_FLOATS) return -4;
     for (int l = 0; l < n_layers; l++) {
-        kptr[l] = kv_arena + (usize)l * n_ctx * n_d;
-        vptr[l] = kv_arena + (usize)(n_layers + l) * n_ctx * n_d;
+        kptr[l] = kv_arena + (usize)l * n_ctx * n_kvd * n_hd;
+        vptr[l] = kv_arena + (usize)(n_layers + l) * n_ctx * n_kvd * n_hd;
     }
     for (int b = 0; b < 256; b++) {
         for (int i = 0; i < 4; i++) {
@@ -131,12 +196,33 @@ int hst_init(const uint8_t *p, int len) {
         }
     }
     /* explicit, ordered read: the same order the exporter writes */
+    /* five matrices under grouped-query attention (q, kv, proj, w1, w2), four otherwise: the exporter
+       writes the same order, and n_kvd != n_heads is what tells the two apart */
     for (int l = 0; l < n_layers; l++) {
-        int sizes[4][2] = {{3 * n_d, n_d}, {n_d, n_d}, {swiglu ? 2 * n_ffn : n_ffn, n_d}, {n_d, swiglu ? n_ffn : n_ffn}};
-        tmat *ms[4] = {&wqkv[l], &wproj[l], &w1[l], &w2[l]};
-        for (int k = 0; k < 4; k++) {
-            ms[k]->rows = sizes[k][0];
-            ms[k]->cols = sizes[k][1];
+        tmat *ms[5];
+        int n_m = 0;
+        if (n_kvd != n_heads) {
+            wqkv[l].rows = n_d;
+            wqkv[l].cols = n_d;
+            wkv[l].rows = 2 * n_kvd * n_hd;
+            wkv[l].cols = n_d;
+            ms[n_m++] = &wqkv[l];
+            ms[n_m++] = &wkv[l];
+        } else {
+            wqkv[l].rows = 3 * n_d;
+            wqkv[l].cols = n_d;
+            ms[n_m++] = &wqkv[l];
+        }
+        wproj[l].rows = n_d;
+        wproj[l].cols = n_d;
+        w1[l].rows = swiglu ? 2 * n_ffn : n_ffn;
+        w1[l].cols = n_d;
+        w2[l].rows = n_d;
+        w2[l].cols = swiglu ? n_ffn : n_ffn;
+        ms[n_m++] = &wproj[l];
+        ms[n_m++] = &w1[l];
+        ms[n_m++] = &w2[l];
+        for (int k = 0; k < n_m; k++) {
             ms[k]->codes = q;
             q += (usize)ms[k]->rows * (ms[k]->cols / 4);
             ms[k]->gamma = (const float *)q;
@@ -160,7 +246,12 @@ int hst_init(const uint8_t *p, int len) {
     }
     emb_scale = (const float *)q;
     q += (usize)n_vocab * 4;
-    if (alibi) {
+    if (rope) {
+        for (int j = 0; j < n_hd / 2; j++)
+            inv_freq[j] = (float)dexp(-(double)(2 * j) / (double)n_hd * 9.210340371976184);
+        pos = 0;
+        pos_scale = 0;
+    } else if (alibi) {
         /* ALiBi's own slopes, 2^(-8h/H) for head h = 1..H, the same sequence trainer/model.py builds */
         for (int h = 0; h < n_heads; h++) alibi_slope[h] = fexp(-8.0f * (float)(h + 1) / (float)n_heads * 0.6931472f);
         pos = 0;
@@ -254,7 +345,9 @@ static void gelu_ip(float *v, int n) {
 }
 
 static void attention(int layer, int head, float *out) {
-    const int hd = n_d / n_heads;
+    const int hd = n_hd;
+    const int kh = head * n_kvd / n_heads; /* grouped-query: several query heads share one KV head */
+    const usize stride = (usize)n_kvd * hd;
     float *q = qkv_buf + head * hd;
     const float *k = kptr[layer], *vv = vptr[layer];
     float sc[512];
@@ -262,7 +355,7 @@ static void attention(int layer, int head, float *out) {
     for (int t = 0; t <= cur_pos; t++) {
         v128_t acc = wasm_f32x4_splat(0.0f);
         for (int i = 0; i + 4 <= hd; i += 4)
-            acc = wasm_f32x4_add(acc, wasm_f32x4_mul(wasm_v128_load(&q[i]), wasm_v128_load(&k[(usize)t * n_d + head * hd + i])));
+            acc = wasm_f32x4_add(acc, wasm_f32x4_mul(wasm_v128_load(&q[i]), wasm_v128_load(&k[(usize)t * stride + kh * hd + i])));
         float s = hsum(acc) / fsqrt((float)hd);
         if (alibi) s -= alibi_slope[head] * (float)(cur_pos - t);
         sc[t] = s;
@@ -277,7 +370,7 @@ static void attention(int layer, int head, float *out) {
     for (int i = 0; i < hd; i++) out[head * hd + i] = 0.0f;
     for (int t = 0; t <= cur_pos; t++) {
         float wgt = sc[t] * inv;
-        for (int i = 0; i < hd; i++) out[head * hd + i] += wgt * vv[(usize)t * n_d + head * hd + i];
+        for (int i = 0; i < hd; i++) out[head * hd + i] += wgt * vv[(usize)t * stride + kh * hd + i];
     }
 }
 
@@ -314,9 +407,17 @@ int hst_step(int token) {
     for (int l = 0; l < n_lay; l++) {
         layer_norm(x_buf, ln1w[l], ln1b[l], xn_buf, n_d);
         matvec(&wqkv[l], xn_buf, qkv_buf);
-        for (int i = 0; i < n_d; i++) {
-            kptr[l][(usize)cur_pos * n_d + i] = qkv_buf[n_d + i];
-            vptr[l][(usize)cur_pos * n_d + i] = qkv_buf[2 * n_d + i];
+        const int kvd = n_kvd * n_hd;
+        if (n_kvd != n_heads) matvec(&wkv[l], xn_buf, qkv_buf + n_d);
+        if (rope) {
+            /* the current position only: q after the projection, k before it is stored, so the cached
+               keys are already rotated and attention stays a plain dot product */
+            for (int h = 0; h < n_heads; h++) rope_rotate(qkv_buf + h * n_hd, cur_pos);
+            for (int h = 0; h < n_kvd; h++) rope_rotate(qkv_buf + n_d + h * n_hd, cur_pos);
+        }
+        for (int i = 0; i < kvd; i++) {
+            kptr[l][(usize)cur_pos * kvd + i] = qkv_buf[n_d + i];
+            vptr[l][(usize)cur_pos * kvd + i] = qkv_buf[n_d + kvd + i];
         }
         for (int h = 0; h < n_heads; h++) attention(l, h, attn_buf);
         matvec(&wproj[l], attn_buf, xn_buf);

@@ -4236,14 +4236,35 @@ that needs the body.
   def test_tok_per_s_does_not_order_the_rungs_but_the_mac_rate_does(): # micro reads 4.4x the tok/s of the reference rung while doing less work per second: quoting tok/s # across rungs is the mistake this module exists to prevent.  #:15  
   def test_the_cli_verdict_passes()  #:23  
 
-# tests/test_wasm_export.py (161 lines)
+# tests/test_wasm_export.py (192 lines)
   def _artifact(tmp_path, emb_bits, bitcos=False)  #:23  
-  def _read_binary(blob, cfg, emb_bits)  #:31  
-  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:95  
-  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:109  
-  def test_an_alibi_artifact_exports_without_a_position_table(tmp_path)  #:122  
-  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:147  
-  def test_pack_nibbles_is_low_nibble_first()  #:158  
+  def _ternary_names(cfg)  #:31  
+  def _ternary_shape(name, cfg)  #:38  
+  def _read_matrices(blob, off, cfg, out)  #:50  
+  def _read_binary(blob, cfg, emb_bits)  #:69  
+  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:126  
+  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:140  
+  def test_an_alibi_artifact_exports_without_a_position_table(tmp_path)  #:153  
+  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:178  
+  def test_pack_nibbles_is_low_nibble_first()  #:189  
+
+# tests/test_wasm_rope_gqa.py (218 lines)
+  ZIG_CANDIDATES = ...  #:34
+  ZIG = ...  #:39
+  NODE = ...  #:40
+  EXPORTS = ...  #:43
+  TOKENS = ...  #:57
+  FLOOR_CAP = ...  #:61
+  ROPE_MARGIN = ...  #:62
+  ATTN_GAIN = ...  #:63
+  DUMP_JS = ...  #:65
+  def _build_wasm(tmp_path)  #:84  
+  def _export(tmp_path, name, cfg, gain=1.0)  #:106  
+  def _torch_logits(art, cfg, rope)  #:124  
+  def _kernel_logits(tmp_path, wasm, blob)  #:136  
+  def _measure(tmp_path, wasm, name, cfg, gain=1.0)  #:144  
+  @pytest.mark.skipif(NODE is None, reason="node is not on PATH") @pytest.mark.skipif(ZIG is None, reason="zig is not on PATH (set one in ZIG_CANDIDATES)") def test_rope_and_grouped_kv_agree_with_torch_at_every_position(tmp_path)  #:163  
+  @pytest.mark.skipif(NODE is None, reason="node is not on PATH") @pytest.mark.skipif(ZIG is None, reason="zig is not on PATH (set one in ZIG_CANDIDATES)") def test_a_v5_file_without_rope_or_groups_is_the_v4_math(tmp_path): # same widths as the rope case, but a learned position table and one KV head per query head: this # file carries the two new header ints set to zero and must still step exactly like a v4 artifact  #:199  
 
 # tests/test_wasm_vocab.py (73 lines)
   ROOT = ...  #:13

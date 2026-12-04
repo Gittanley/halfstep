@@ -26,6 +26,9 @@ from trainer.q158 import CODES_PER_BYTE, encode_value, unpack_bitcos
 
 MAGIC = b"HST2"
 TERNARY = ("qkv", "proj", "w1", "w2")
+# grouped-query attention stores `q` (d x d) and a narrower `kv` ((2*n_kv*hd) x d) instead of one fused
+# `qkv`: the kernel reads the same five names in this order when n_kv differs from n_heads
+TERNARY_GQA = ("q", "kv", "proj", "w1", "w2")
 
 
 def stored_state(path):
@@ -114,12 +117,12 @@ def build(cfg, sd, state, out, emb_bits=8):
             "a lowrank FFN has no wasm form: the kernel reads dense w1/w2, so merge "
             "w1 = ub @ ua and w2 = db @ da into a dense checkpoint before exporting"
         )
-    if cfg.pos_enc == "rope":
-        raise SystemExit("the wasm kernel has no rope path; export a table or alibi artifact")
+    if cfg.pos_enc == "rope" and (cfg.d // cfg.heads) % 2:
+        raise SystemExit("rope needs an even head width, got d=%d over %d heads" % (cfg.d, cfg.heads))
     if cfg.pos_enc == "table" and "pos.weight" not in state:
         raise SystemExit("a table model must store pos.weight; this artifact does not")
     out.write(MAGIC)
-    out.write(struct.pack("<7i", 4, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
+    out.write(struct.pack("<7i", 5, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
     out.write(
         struct.pack(
             "<5i",
@@ -130,8 +133,13 @@ def build(cfg, sd, state, out, emb_bits=8):
             int(cfg.norm == "rms"),
         )
     )
+    # v5 appends the two ints the rope path needs: a flag, and the KV head count (0 = one per query head)
+    out.write(struct.pack("<2i", int(cfg.pos_enc == "rope"), int(cfg.n_kv or 0)))
+    gqa = bool(cfg.n_kv) and cfg.n_kv != cfg.heads
+    if gqa and cfg.heads % cfg.n_kv:
+        raise SystemExit("heads=%d does not divide into n_kv=%d groups" % (cfg.heads, cfg.n_kv))
     for layer in range(cfg.layers):
-        for name in TERNARY:
+        for name in (TERNARY_GQA if gqa else TERNARY):
             key = "blocks.%d.%s.weight" % (layer, name)
             codes, gamma = state[key]
             out.write(np.ascontiguousarray(codes, dtype=np.uint8).tobytes())

@@ -11405,3 +11405,60 @@ Also recorded here rather than dropped: the fast suite reported "1 failed, 885 p
 runs and none of the failing names could be reproduced — one was this oracle case (now fixed), the other did
 not reappear in a targeted rerun, a heavy-file rerun, or a full fast-suite rerun (886/886). So one occurrence
 is this fix and one is still unexplained; it is not being called flaky and closed.
+
+## 2026-12-04 12:21 -- P12.7: rope and grouped KV heads land in the wasm kernel, gated by discrimination
+
+`wasm/hst.c` grew a v5 header (60 B: the v4 52 plus a rope int and an `n_kv` int), `rope_rotate` with the
+(2j, 2j+1) pairing torch uses, and grouped-query attention (`kh = head * n_kvd / n_heads`, stride
+`n_ctx * n_kvd * n_hd`). `wasm/export_model.py` writes the two new ints and five matrices per layer
+(`q, kv, proj, w1, w2`) when `n_kv != heads`, four otherwise. The v3/v4 path is untouched arithmetic:
+the shipped MIDI artifact still reads `init consumed 557940 of 557940 | vocab 208 | ctx 512` and
+`max |diff| 2.007e-04 rms 7.792e-05` against torch, the same two numbers as before the edit. `web/hst.wasm`
+36,550 -> 43,596 B.
+
+THE GATE HAD TO CHANGE, and this is the heading's point. The test first asserted `worst |logit diff| <= 1e-4`
+like the v4 parity check, and that gate cannot pass on a random model: every path, including the untouched
+table math, lands at 2.5e-3 to 6.3e-3 relative. Measured, 8 positions, `vocab=208 d=64 layers=2 heads=4
+ffn=128 rms tied`, random init seed 0:
+
+| case | worst abs diff vs torch |
+|---|---|
+| d64 table, v5 file with both flags 0 | 5.25e-03 |
+| d256 table | 4.50e-03 |
+| d384 table, the shipped shape | 3.97e-03 |
+| d64 rope + GQA (n_kv=2) | 7.08e-03 |
+
+The old kernel reproduces the d256/table 4.50e-03 exactly on a v4 file (backup `_tmp/hst_v4_backup.c`, the
+60-byte header cut to 52 and the version int patched to 4), so the floor predates this change: random init
+gives small, cancelling logits, and the int8 embedding plus fp32 reassociation is a large *relative* error on
+that small signal. The shipped trained artifacts are not like this -- MIDI is 2.007e-04 at scale 12.
+
+And rope moves this model by less than the floor, so no absolute gate can see it at all: rope on vs off in
+torch shifts the logits **1.06e-03**, against a 7.08e-03 kernel floor. Scaling q, kv and proj by a gain
+after init raises the effect above the floor. Measured at 8 positions, same shapes, real 2.77e-02 at T=32
+for reference:
+
+| gain | rope effect | kernel vs rope | kernel vs unrotated | ratio | kernel with k never rotated |
+|---|---|---|---|---|---|
+| 2.0 | 9.12e-03 | 3.47e-03 | -- | 2.6x | 7.39e-03 |
+| 3.0 | 2.21e-02 | 3.34e-03 | -- | 6.6x | 1.48e-02 |
+| 4.0 | 3.90e-02 | 3.39e-03 | -- | 11.4x | 2.66e-02 |
+| **5.0** | **5.91e-02** | **3.63e-03** | **5.89e-02** | **16.2x** | **4.26e-02** |
+
+So the test gates a discrimination, not a tolerance: the kernel must be at least 3x closer to the rotated
+reference than to the unrotated one, argmax equal at every position, and inside a 1e-02 cap that the fp32
+floor clears by 2.75x. At gain 5 it clears the ratio by 5.4x and the cap by 2.75x.
+
+TEETH, measured by mutating a copy of the kernel and rebuilding:
+- k is never rotated (the `for (h < n_kvd) rope_rotate(...)` loop replaced by nothing): 4.26e-02, above the
+  1e-02 cap and 11.7x the truth distance -> fails.
+- `kh = head % n_kvd` instead of `head * n_kvd / n_heads`: 8.28e-01 and argmax 0 of 8 -> fails both.
+
+TRAPS. `_export` builds its own `TinyLM`, so scaling weights for an experiment has to happen before
+`save_compressed`; my first attempt scaled the reference only and read 6.39e-01 at gain 2 because the
+artifact and the reference were different models. And ruff ARG005 fires on `lambda t, offset: t`; the
+handler needs `_offset`.
+
+Open: the v5 fields are not parsed by any page (`fetch` + `hst_init` + the three getters), so the kernel
+format change is invisible to `web/`, and `KV_FLOATS` stays at 16.8 MB -- a 30L ctx512 d576 GQA flagship
+needs 70.8 MB and must raise it at build time.

@@ -30,6 +30,7 @@ rather than dropped.
 | deterministic reruns | two 200-step `tiny` runs **byte-identical** loss lines | `python -m trainer.train --rung tiny --steps 200 --device cpu` twice, `cmp` | MEASURED `## 2026-12-02` W5 |
 | kernel rewrites are free, proven not asserted | STE 1.065x at **+0.0000 nats** (40-step loss lines byte-identical) | `python _tmp/ste_ab.py` | MEASURED `## 2026-12-02 23:2x` |
 | the attention rewrite is exact | max abs difference **1.863e-09** over 21 (ctx, head_dim) shapes | `_tmp/attn_check.c` | same section |
+| rope positions and grouped KV heads in the kernel | max abs logit difference **3.63e-03** over 8 positions (random d=64/2L/4-head/n_kv=2 model, the fp32 floor, not a bit-exact claim); **16.2x** closer to the rotated reference than to the unrotated one, argmax equal at every position | `PYTHONPATH=. python -m pytest tests/test_wasm_rope_gqa.py -q` | MEASURED `## 2026-12-04 12:2x` |
 | the ternary rule has a cheaper exact form | `(r>=t)-(r<=-t)`: 19 retired instructions vs 71, **z3-unsat** to differ for all reals | `_tmp/qformula.py` (z3 + numpy grid + unicorn) | MEASURED `## 2026-12-02` row F14 |
 | the int32 accumulate cannot overflow at our shapes | 1,024-term row, `big > 2**31-1 or big < -2**31` -> **unsat** | `_tmp/proof_probe.py` | same |
 | MIDI model, on disk | 1,890,560 params, **0.45 MiB** packed ternary, 1.3696 bits/token vs order-3 Markov 2.905 | `python -m zoo.midi_model --steps 6000 --d 256 --layers 4 --save _tmp/midi_ternary.pt`, then `zoo/midi_render.py` | MEASURED `## 2026-12-02 16:0x` |
