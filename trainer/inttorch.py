@@ -203,8 +203,26 @@ class _IntLinear8(torch.autograd.Function):
         return dx.reshape(ctx.shape), dy.t() @ x, None
 
 
+def _check_shape(x, w, dw_int=False):
+    """The kernels' contract, said out loud: K % 4 for the 2-bit packing and the K%4 guard, T % 4 for
+    the wgrad kernel. Without this the wgrad returns rc=1 with an empty error string and the packer
+    raises a bare reshape error."""
+    K = x.shape[-1]
+    if K % CODES_PER_BYTE:
+        raise ValueError("input width %d is not a multiple of %d (trainer/inttorch.py packs 4 codes "
+                         "per byte)" % (K, CODES_PER_BYTE))
+    if w is not None and w.shape[-1] != K:
+        raise ValueError("weight width %d does not match input width %d" % (w.shape[-1], K))
+    if w is not None and w.shape[0] % CODES_PER_BYTE:  # the transposed packing packs along N
+        raise ValueError("output width %d is not a multiple of %d" % (w.shape[0], CODES_PER_BYTE))
+    if dw_int and (x.numel() // K) % 4:
+        raise ValueError("the integer wgrad needs a token count that is a multiple of 4, got %d"
+                         % (x.numel() // K))
+
+
 def int_linear8(x, w, packed=None):
     """Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW."""
+    _check_shape(x, w)
     if not x.is_cuda:
         return F.linear(x, w)
     if packed is None:
@@ -224,4 +242,7 @@ def int_linear(x, w, dw_int=False, packed=None):
     Pass `packed` from pack_all() to avoid re-packing an unchanged weight: packing is 2.1 ms per
     layer, which was most of the difference between a 4.2x kernel and a 1.0x layer.
     """
+    _check_shape(x, w, dw_int)
+    if not x.is_cuda:  # sibling guard: a CPU tensor handed to the kernel poisons the CUDA context
+        return F.linear(x, w)
     return _IntLinear.apply(x, w, dw_int, packed)

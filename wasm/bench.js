@@ -35,6 +35,9 @@ if (parsed < 0) throw new Error("hst_init failed: " + parsed);
 const vocab = ex.hst_vocab();
 const ctx = ex.hst_ctx();
 const logitsAt = ex.hst_logits() >> 2;
+// HST2 header is [magic, version, vocab, ctx, d, layers, heads, ffn] as little-endian int32
+const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+const [d, nLayers, ffn] = [dv.getInt32(16, true), dv.getInt32(20, true), dv.getInt32(28, true)];
 
 function argmax(arr, n) {
   let best = 0;
@@ -102,5 +105,7 @@ for (let i = 0; i < n; i++) {
 const ms = Number(process.hrtime.bigint() - t0) / 1e6;
 console.log(`prefill ${prompt.length} tok: ${prefillMs.toFixed(1)} ms (${(1000 * prompt.length / prefillMs).toFixed(1)} tok/s)`);
 console.log(`generate ${n} tok: ${ms.toFixed(1)} ms = ${(1000 * n / ms).toFixed(1)} tok/s (${(ms / n).toFixed(2)} ms/token)`);
-const macs = 2 * 29639680 * n; // one forward pass is ~2 MACs per parameter
-console.log(`params 29,639,680 -> ${(macs / (ms / 1000) / 1e9).toFixed(2)} G-MAC/s`);
+// from the header, not a hardcoded count: this line reported 29.6M params for a 6.3M model
+const params = vocab * d + nLayers * (4 * d * d + 2 * d * ffn + 4 * d) + 2 * d;
+const macs = 2 * params * n; // one forward pass is ~2 MACs per parameter
+console.log(`params ${params.toLocaleString()} -> ${(macs / (ms / 1000) / 1e9).toFixed(2)} G-MAC/s`);

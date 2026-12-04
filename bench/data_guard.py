@@ -19,7 +19,6 @@ import os
 import pathlib
 import re
 
-TRAIN_FLAGS = ("--train", "--valid", "--val", "--valid-data", "--data")
 ALLOW_ENV = "FLOAT_OPS_ALLOW_CROSS"
 
 

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>halfstep -- compress text in this tab, offline</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0e1013; color: #d7dce3; font: 15px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+  p.lead { color: #8b95a3; margin: 0 0 26px; }
+  textarea { width: 100%; height: 190px; box-sizing: border-box; background: #14181d; color: #d7dce3;
+             border: 1px solid #242a33; border-radius: 8px; padding: 12px; font: inherit; resize: vertical; }
+  .row { display: flex; gap: 10px; align-items: center; margin: 14px 0; flex-wrap: wrap; }
+  button { background: #1c2430; color: #d7dce3; border: 1px solid #2c3542; border-radius: 8px;
+           padding: 9px 16px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: #232d3b; }
+  button:disabled { opacity: .45; cursor: default; }
+  #bar { flex: 1 1 200px; height: 6px; background: #1a1f26; border-radius: 99px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #4f9cf9; transition: width .12s linear; }
+  table { border-collapse: collapse; margin-top: 18px; }
+  td { padding: 3px 14px 3px 0; color: #b9c2ce; }
+  td.v { color: #eef2f7; }
+  .win { color: #6ee7a8; }
+  .lose { color: #f0a26b; }
+  small { color: #6f7a88; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Compress text in this tab</h1>
+  <p class="lead">No upload, no server, no install. A 1.6&nbsp;MiB ternary model runs in WebAssembly; it
+    codes your bytes one at a time with an arithmetic coder and gives them back exactly.</p>
+  <textarea id="src" spellcheck="false">The quick brown fox jumps over the lazy dog. This is a byte-level model trained on English
+text, so it does best on prose: a repeated phrase costs it almost nothing, and a random digit is
+expensive. Nothing you type here leaves the page.</textarea>
+  <div class="row">
+    <button id="run">Compress and verify</button>
+    <input id="file" type="file" aria-label="load a file">
+    <div id="bar"><i></i></div>
+  </div>
+  <table id="out" hidden>
+    <tr><td>input</td><td class="v" id="n"></td></tr>
+    <tr><td>this page</td><td class="v" id="ours"></td></tr>
+    <tr><td>gzip, same bytes</td><td class="v" id="gzip"></td></tr>
+    <tr><td>speed</td><td class="v" id="speed"></td></tr>
+    <tr><td>round trip</td><td class="v" id="rt"></td></tr>
+  </table>
+  <p><small id="spec"></small><br><small id="note"></small></p>
+</main>
+<script type="module">
+import { Encoder, Decoder, ModelRunner, quantise, pick } from "./coder.js";
+
+const $ = (id) => document.getElementById(id);
+const bar = $("bar").firstElementChild;
+let ex = null, seq = 0, runner = null;
+
+async function boot() {
+  const [wasm, model] = await Promise.all([
+    fetch("hst.wasm").then((r) => r.arrayBuffer()),
+    fetch("enwik8.bin").then((r) => r.arrayBuffer()),
+  ]);
+  const { instance } = await WebAssembly.instantiate(wasm, {});
+  ex = instance.exports;
+  const heap = new Uint8Array(ex.memory.buffer);
+  const ptr = (ex.__heap_base.value + 15) & ~15;
+  heap.set(new Uint8Array(model), ptr);
+  const rc = ex.hst_init(ptr, model.byteLength);
+  if (rc < 0) throw new Error("model load failed: " + rc);
+  seq = ex.hst_ctx();
+  runner = new ModelRunner(ex, seq);
+  $("spec").textContent = `${ex.hst_vocab()}-byte vocabulary, ${seq}-byte window, ${(model.byteLength / 2 ** 20).toFixed(2)} MiB model`;
+}
+const ready = boot().catch((e) => { $("note").textContent = "could not load the model: " + e.message; throw e; });
+
+// yield to the browser often enough that the bar moves; the work itself is one synchronous step per byte
+const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+
+async function encode(buf, onProgress) {
+  const enc = new Encoder();
+  for (let p = 1; p < buf.length; p++) {
+    const [cum, total] = quantise(runner.probsFor(p, buf[p - 1]));
+    enc.write(cum[buf[p]], cum[buf[p] + 1], total);
+    if ((p & 63) === 0) { onProgress(p / (2 * buf.length)); await yieldNow(); }
+  }
+  return enc.finish();
+}
+
+async function decode(stream, bits, n, first, onProgress) {
+  ex.hst_reset();
+  const dec = new Decoder(stream, bits);
+  const out = new Uint8Array(n);
+  out[0] = first;  // a decoder cannot invent byte 0: it is stored raw, one byte, next to the stream
+  for (let p = 1; p < n; p++) {
+    const [cum, total] = quantise(runner.probsFor(p, out[p - 1]));
+    const sym = pick(cum, dec.target(total));
+    out[p] = sym;
+    dec.update(cum[sym], cum[sym + 1], total);
+    if ((p & 63) === 0) { onProgress(0.5 + p / (2 * n)); await yieldNow(); }
+  }
+  return out;
+}
+
+async function gzipSize(buf) {
+  const stream = new Blob([buf]).stream().pipeThrough(new CompressionStream("gzip"));
+  return (await new Response(stream).arrayBuffer()).byteLength;
+}
+
+$("run").onclick = async () => {
+  await ready;
+  const text = $("src").value;
+  const src = new TextEncoder().encode(text);
+  if (src.length < 64) { $("note").textContent = "paste at least a sentence: the model pays a fixed cost per window."; return; }
+  $("run").disabled = true;
+  $("out").hidden = false;
+  $("note").textContent = "working: one model step per byte, forward then backward";
+  const t0 = performance.now();
+  try {
+    const [stream, bits] = await encode(src, (f) => { bar.style.width = (f * 100).toFixed(1) + "%"; });
+    const back = await decode(stream, bits, src.length, src[0], (f) => { bar.style.width = (f * 100).toFixed(1) + "%"; });
+    const secs = (performance.now() - t0) / 1000;
+    let same = back.length === src.length;
+    for (let i = 0; same && i < src.length; i++) same = back[i] === src[i];
+    const gz = await gzipSize(src);
+    $("n").textContent = `${src.length.toLocaleString()} bytes`;
+    const cmp = stream.length < gz ? "win" : "lose";
+    $("ours").innerHTML = `<span class="${cmp}">${(stream.length + 1).toLocaleString()} bytes</span> &nbsp;${((bits + 8) / src.length).toFixed(3)} bits/byte (stream + one raw byte)`;
+    $("gzip").textContent = `${gz.toLocaleString()} bytes  ${(8 * gz / src.length).toFixed(3)} bits/byte`;
+    $("speed").textContent = `${(src.length / secs).toFixed(0)} B/s through both directions, ${secs.toFixed(1)} s total`;
+    $("rt").innerHTML = same ? `<span class="win">exact, all ${src.length.toLocaleString()} bytes</span>` : `<span class="lose">MISMATCH: the artifact is unusable</span>`;
+    $("note").textContent = "the archive is the model plus the coded bytes: this text alone is not useful to share, an exact 100 kB archive costs 19.2 kB";
+    bar.style.width = "100%";
+  } catch (e) {
+    $("note").textContent = "failed: " + e.message;
+  } finally {
+    $("run").disabled = false;
+  }
+};
+
+$("file").onchange = async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer());
+  $("src").value = new TextDecoder("latin1").decode(buf.subarray(0, 4000));
+  $("note").textContent = `loaded the first ${Math.min(buf.length, 4000)} bytes of ${f.name}`;
+};
+</script>
+</body>
+</html>

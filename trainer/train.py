@@ -30,7 +30,7 @@ from trainer.gctrl import GCtrl, GOpenLoop, live_mass
 from trainer.loop import StepMask, load_ckpt, make_optimizer, run, save_ckpt
 from trainer.model import TinyLM, n_params
 from trainer.qat import apply_qat
-from trainer.sources import ShardSource, WorldSource
+from trainer.sources import EpochShardSource, ShardSource, WorldSource
 
 
 def _build_eval(args, rung, train_cfg=None):
@@ -95,9 +95,10 @@ def _add_model_flags(ap):
     ap.add_argument("--swiglu", action="store_true", help="gate*up FFN at 2/3 width; parameter count stays level")
     ap.add_argument(
         "--pos-enc",
-        default="table",
-        choices=("table", "rope", "alibi"),
-        help="position encoding: learned table (default), rotary in attention, or ALiBi's distance bias",
+        default="alibi",
+        choices=("table", "rope", "alibi", "lslope"),
+        help="position encoding: ALiBi bias (default; 1.39 nats ahead of the table at equal steps), "
+        "learned table, rotary, or the LEARNED slopes (lslope)",
     )
     ap.add_argument(
         "--share-attn", action="store_true", help="one qkv+proj for all depths; measured null at -24.8%% block params"
@@ -202,16 +203,29 @@ def _build_model(args, rung, dev):
     cfg = rung.model
     if args.experts:
         cfg = dataclasses.replace(cfg, n_experts=args.experts, top_k=args.top_k)
-    if args.layers:
-        cfg = dataclasses.replace(cfg, layers=args.layers, depth=args.depth or args.layers)
+    if args.layers or args.depth:
+        # --depth alone changes the repeat of the block stack, so it may not be silently ignored.
+        cfg = dataclasses.replace(cfg, layers=args.layers or cfg.layers, depth=args.depth or args.layers or cfg.layers)
     if args.int:
         cfg = dataclasses.replace(cfg, int_gemm=True, int_dw=not args.no_int_dw, int_head=True)
     if args.act_ckpt:
         cfg = dataclasses.replace(cfg, checkpoint=True)
-    if args.swiglu:
-        cfg = dataclasses.replace(cfg, swiglu=True)
-    if args.pos_enc != "table":
-        cfg = dataclasses.replace(cfg, pos_enc=args.pos_enc)
+    if args.swiglu or args.ffn or args.lowrank or args.lowrank_attn:
+        cfg = dataclasses.replace(
+            cfg,
+            swiglu=args.swiglu,
+            ffn=args.ffn or cfg.ffn,
+            lowrank=args.lowrank or cfg.lowrank,
+            lowrank_attn=args.lowrank_attn or cfg.lowrank_attn,
+        )
+    if args.pos_enc != "table" or args.ctx or args.vocab or args.ce_stride > 1:
+        cfg = dataclasses.replace(
+            cfg,
+            pos_enc=args.pos_enc,
+            ctx=args.ctx or cfg.ctx,
+            vocab=args.vocab or cfg.vocab,
+            ce_stride=args.ce_stride,
+        )
     if args.share_attn or args.share_mlp:
         cfg = dataclasses.replace(cfg, share_attn=args.share_attn, share_mlp=args.share_mlp)
     if args.rot:
@@ -252,7 +266,7 @@ def _train_cfg(rung, args, dev):
         over["seq_len"] = args.seq
     if args.opt:
         over["opt"] = args.opt
-    if args.ns_steps:
+    if args.ns_steps is not None:  # `--ns-steps 0` is a real arm: zero orthogonalisation steps
         over["ns_steps"] = args.ns_steps
     if args.lr is not None:
         over["lr"] = args.lr
@@ -279,6 +293,12 @@ def _parser():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", help="micro | small | reference")
     ap.add_argument("--shards", required=True, help="directory written by trainer.data.write_shards")
+    ap.add_argument(
+        "--epoch-order",
+        action="store_true",
+        help="sample every window exactly once per epoch instead of i.i.d. crops; needed to compare "
+        "epoch 1 with epoch 2 at matched tokens",
+    )
     ap.add_argument(
         "--steps", type=int, default=100, help="absolute schedule horizon; the LR curve is defined against it"
     )
@@ -388,6 +408,49 @@ def _parser():
         default=0,
         help="tokens per sample (0 = rung default); stops at the rung's context, so the pos table still covers it",
     )
+    ap.add_argument(
+        "--ctx",
+        type=int,
+        default=0,
+        help="position-table length (0 = rung default); the context sweep needs it because --seq above "
+        "the rung's ctx is refused",
+    )
+    ap.add_argument(
+        "--vocab",
+        type=int,
+        default=0,
+        help="tokenizer vocabulary size (0 = rung default); the embedding and tied head grow with it, so a "
+        "32k tokenizer needs this or the ids overflow the table",
+    )
+    ap.add_argument(
+        "--ffn",
+        type=int,
+        default=0,
+        help="FFN width (0 = rung default); the FFN is 67%% of a block's MACs at `small`, so this is the "
+        "lever that actually deletes work, and the held-out loss it costs is the number to read",
+    )
+    ap.add_argument(
+        "--lowrank",
+        type=int,
+        default=0,
+        help="FFN as two rank-r factors each way (0 = dense); r = ffn/2 matches a dense half-width FFN "
+        "in MACs and parameters while keeping the activation at full width, which is the comparison",
+    )
+    ap.add_argument(
+        "--lowrank-attn",
+        type=int,
+        default=0,
+        help="attention qkv and proj as two rank-r factors (0 = dense); r = 2d/3 matches the "
+        "dense block in MACs and parameters, the comparison the FFN lowrank arm already ran",
+    )
+    ap.add_argument(
+        "--ce-stride",
+        type=int,
+        default=1,
+        help="train on every k-th position only (1 = all); the head is 23%% of the forward MACs at `small`, "
+        "so k=2 deletes 11%% of the step's arithmetic, measured 1.081x, at a quality cost that has to be "
+        "measured on held-out loss",
+    )
     ap.add_argument("--gpus", type=int, default=1, help="processes to launch under torchrun; >1 is data parallel")
     ap.add_argument("--eval-batches", type=int, default=8)
     ap.add_argument(
@@ -464,9 +527,10 @@ def _device(args, world, local):
 
 def _refuse_silent_flags(args, start, rung=None):  # noqa: PLR0912, PLR0915
     """Flags whose effect is invisible unless another flag is set: refuse them instead of running the wrong arm."""
-    if args.seq and rung is not None and args.seq > rung.model.ctx:
+    ctx_limit = args.ctx or (rung.model.ctx if rung is not None else 0)
+    if args.seq and ctx_limit and args.seq > ctx_limit:
         raise SystemExit(
-            f"--seq {args.seq} is longer than the rung's context {rung.model.ctx}: the position table ends "
+            f"--seq {args.seq} is longer than the context {ctx_limit}: the position table ends "
             f"there and the run would train on positions it never learned"
         )
     if args.boundary and args.qat == "none":
@@ -480,11 +544,19 @@ def _refuse_silent_flags(args, start, rung=None):  # noqa: PLR0912, PLR0915
             "only exists when --boundary is given: without it the run is bit-identical to the plain arm. "
             "Pass --boundary A S."
         )
-    if args.ns_steps and not args.opt.startswith("muon"):
+    if args.ns_steps is not None and not args.opt.startswith("muon"):
         raise SystemExit(
             "--ns-steps only moves the Newton-Schulz iteration count inside Muon (trainer/loop.py::Muon): "
             "every other optimizer never calls it, so the run is bit-identical to the same arm without the "
             "flag. Pass --opt muon, muon_batch or muon_batch_noemb."
+        )
+    if args.ffn and args.ffn % 2:
+        raise SystemExit("--ffn must be even: the wasm/SIMD kernels pack two lanes per vector")
+    if args.ce_stride < 1:
+        raise SystemExit("--ce-stride must be >= 1 (1 = every position, the default)")
+    if args.ce_stride > 1 and getattr(args, "int_gemm", False):
+        raise SystemExit(
+            "--ce-stride with --int-gemm is not wired: the integer head packs a fixed [B,T] tile"
         )
     if args.step_mask_reach_cap != 9.0 and not args.step_mask_reach:
         raise SystemExit(
@@ -529,6 +601,29 @@ def _refuse_silent_flags(args, start, rung=None):  # noqa: PLR0912, PLR0915
         )
     if args.lr is not None and args.lr <= 0.0:
         raise SystemExit("--lr must be positive: a zero or negative peak LR trains nothing")
+    # Numeric flags that a negative or out-of-range value turns into a silent no-op or an unbounded
+    # write loop: refuse them at the boundary, where the message can name the flag.
+    if args.batch < 0:
+        raise SystemExit("--batch %d: use 0 for the rung default, a positive batch otherwise" % args.batch)
+    if args.seq < 0:
+        raise SystemExit("--seq %d: use 0 for the rung default, a positive length otherwise" % args.seq)
+    if args.eval_every < 0:
+        raise SystemExit(
+            "--eval-every %d: a negative interval makes `step %% N == 0` true at every log step, so the "
+            "run would evaluate on every logged step. Use 0 for never." % args.eval_every
+        )
+    if args.save_every < 0:
+        raise SystemExit(
+            "--save-every %d: a negative interval makes `step %% N == 0` true at every log step, so the "
+            "run would write a checkpoint (and fill the disk) on every logged step. Use 0 for end-only."
+            % args.save_every
+        )
+    if not 0.0 <= args.thresh <= 1.0:
+        raise SystemExit(
+            "--thresh %g is a dead zone in units of gamma and must sit in [0, 1]: below 0 nothing is ever "
+            "zeroed (the arm is silently --thresh 0) and above 1 every weight is zeroed (the model output "
+            "is constant)." % args.thresh
+        )
     if args.step_mask_suppress and args.qat == "none":
         raise SystemExit(
             "--step-mask-suppress acts on the QAT-wrapped weights; without --qat nothing is wrapped, so the "
@@ -623,7 +718,7 @@ def main(argv=None):  # noqa: PLR0915, PLR0912 -- the extra statements are the f
             extra += ", dampen %g" % args.dampen
         print("qat: %s (%d modules)%s%s" % (args.qat, n, ", embedding at 4 bits" if args.qat_emb4 else "", extra))
     shards = open_shards(args.shards)
-    source = ShardSource(shards, seed=rung.train.seed)
+    source = (EpochShardSource if args.epoch_order else ShardSource)(shards, seed=rung.train.seed)
     if world > 1:
         source = WorldSource(source, rank, world, dev)
     train_cfg = _train_cfg(rung, args, dev)
@@ -698,6 +793,11 @@ def main(argv=None):  # noqa: PLR0915, PLR0912 -- the extra statements are the f
 
     if rank == 0:
         _report(hist, dt, rung, dev, world, cfg=train_cfg)
+        if ev is not None:
+            # Only log steps evaluate, and the last step is a log step only when log_every divides the
+            # horizon -- an arm queried with --eval-every = its own length therefore finished with no
+            # held-out number at all. Always evaluate once at the end: it is the number quoted.
+            print("           final val %7.4f  (held-out, %d batches)" % (eval_loss(model, ev, dev), len(ev)))
     done = len(hist)
 
     if args.save and rank == 0:

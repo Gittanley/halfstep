@@ -77,19 +77,6 @@ def tok_per_s(tokens_per_step, depth_shared=False):
     return 9203.0 * f * (tokens_per_step**0.060)
 
 
-def fit_loss(points, alpha=0.29, beta=0.35):
-    """Least squares for E, A, B on (params, tokens, measured_nats_after_levers)."""
-    rows, ys = [], []
-    for n, toks, val in points:
-        rows.append([1.0, (n / 1e6) ** -alpha, (toks / 1e9) ** -beta])
-        ys.append(val)
-    a = rows
-    # 3x3 normal equations, solved by hand: the model itself has no numpy dependency
-    m = [[sum(r[i] * r[j] for r in a) for j in range(3)] for i in range(3)]
-    v = [sum(r[i] * y for r, y in zip(a, ys, strict=True)) for i in range(3)]
-    return _solve3(m, v)
-
-
 def _solve3(m, v):
     det = (
         m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])

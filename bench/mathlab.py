@@ -348,21 +348,6 @@ def _case_fold():
     }
 
 
-def _attn_inputs():
-    """q, k, v of block 0 on the model's own activations, in (batch, heads, T, head_dim)."""
-    p, idx, _ = _inputs(seed=7)
-    x = p["emb"][idx] + p["pos"][: idx.shape[1]][None]
-    h = _ln(x, *p["blocks"][0]["ln1"])
-    qkv, _, _ = _mm(h, p["blocks"][0]["qkv"])
-    b, t, _ = x.shape
-    hd = SHAPES["d"] // SHAPES["heads"]
-    q, k, v = (
-        qkv[..., i * SHAPES["d"] : (i + 1) * SHAPES["d"]].reshape(b, t, SHAPES["heads"], hd).transpose(0, 2, 1, 3)
-        for i in range(3)
-    )
-    return q, k, v
-
-
 def _softmax_attn(q, k, v):
     t = q.shape[-2]
     sc = q @ k.transpose(0, 1, 3, 2) / np.sqrt(q.shape[-1])

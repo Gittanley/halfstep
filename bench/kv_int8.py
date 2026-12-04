@@ -45,8 +45,8 @@ class QuantKV(torch.nn.Module):
         saved = [(b, b._qkv) for b in self.blocks]
 
         def wrap(orig):
-            def run(x):
-                q, k, v = orig(x)
+            def run(x, offset=0):  # Block calls its projection with the cache offset
+                q, k, v = orig(x, offset)
                 if self.k:
                     k = q_absmax(k, self.levels)
                 if self.v:

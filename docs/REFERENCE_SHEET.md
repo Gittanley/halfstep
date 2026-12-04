@@ -1,7 +1,7 @@
 # Reference sheets: what they claim, and where this repo stands
 
-Four reference sheets handed over as screenshots (`formulas.png`, `formulas 2.png`, `formulas 3.png`,
-`formulas 4.png`) transcribed row by row, each with the honest status in THIS codebase. Status words:
+Four reference sheets were handed over as screenshots and transcribed row by row, each with the honest
+status in THIS codebase; the screenshots themselves are kept outside the tree. Status words:
 
 - **HAVE** -- implemented, and pinned by a test or a recorded measurement (path given).
 - **PARTIAL** -- the mechanism exists but differs in one detail that is named.

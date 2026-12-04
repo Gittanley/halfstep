@@ -57,12 +57,32 @@ def fold_ln_gains(model):
     return model
 
 
+def require_exact(cfg):
+    """Refuse the configs where the in-place rewrite would crash or stop being a reparameterisation.
+
+    Exactness rests on the plain block: one fused `qkv`, `w1`/`w2`, learned gains only on `ln1`/`ln2`, and
+    no per-head position-dependent rotation. Everything else is either an AttributeError at startup (MoE
+    builds `moe`, GQA builds `q`/`kv`) or a different model (RoPE's per-head rotation does not commute with
+    the head basis, and `subln`'s `sn1`/`sn2` gains are neither folded nor rotated).
+    """
+    bad = {
+        "n_experts > 1": cfg.n_experts > 1,
+        "n_kv < heads": bool(cfg.n_kv) and cfg.n_kv < cfg.heads,
+        "pos_enc=rope": cfg.pos_enc == "rope",
+        "subln": cfg.subln,
+    }
+    why = [name for name, on in bad.items() if on]
+    if why:
+        raise ValueError("--rot is only exact on the plain block; unsupported with " + ", ".join(why))
+
+
 @torch.no_grad()
 def rotate_model(model, h=None, hh=None):
     """Rotate the model in place into the basis x' = x @ H. Returns the matrices used."""
     cfg = model.cfg
     if not cfg.rot:
         raise ValueError("rotation needs cfg.rot, else lnf reads the rotated basis and the tied head changes")
+    require_exact(cfg)
     fold_ln_gains(model)
     dev, dt = model.emb.weight.device, model.emb.weight.dtype
     h = hadamard(cfg.d).to(dev, dt) if h is None else h

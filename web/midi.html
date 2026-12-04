@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>halfstep — two ternary pieces</title>
+<style>
+  :root {
+    --bg: #0f1115; --fg: #e8e9ee; --dim: #9aa0ad; --acc: #7dd3fc;
+    --card: #171a21; --line: #262b36;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; margin: 30px 0 10px; }
+  p { margin: 0 0 10px; }
+  .sub { color: var(--dim); margin-bottom: 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 14px 0; }
+  .note { color: var(--dim); font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--dim); font-size: 13px; margin-top: 8px; }
+  .stats b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  button {
+    background: #1d2430; color: var(--fg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 14px; font: inherit; font-size: 14px; cursor: pointer;
+  }
+  button:hover { border-color: var(--acc); color: var(--acc); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  canvas { width: 100%; height: 120px; display: block; margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0b0d12; }
+  .wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); background: #141820; font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  pre { background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
+  a { color: var(--acc); }
+  footer { max-width: 880px; margin: 0 auto; padding: 0 20px 48px; }
+  footer p { color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Two pieces, and a third you ask for, from 1.9M ternary parameters</h1>
+  <p class="sub">the model wrote the notes; this page plays the .mid files it wrote, in the tab, with a small
+    synth. <a href="index.html">the text model</a>, <a href="compress.html">the compressor</a>,
+    <a href="evidence.html">the evidence</a>. The third card samples new pieces on this machine.</p>
+
+  <div class="card" id="piece-a">
+    <div class="row">
+      <strong>piece A</strong>
+      <span class="note">seed 7, temp 0.95, 869 notes, 110 bpm, 34.2 s, pitches 5-97</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button data-mid="midi_a.mid" data-bpm="110">Play</button>
+      <button data-stop disabled>Stop</button>
+      <a class="note" href="midi_a.mid" download>the .mid</a>
+    </div>
+    <canvas width="840" height="120"></canvas>
+    <div class="stats"></div>
+  </div>
+
+  <div class="card" id="piece-b">
+    <div class="row">
+      <strong>piece B</strong>
+      <span class="note">seed 21, temp 0.80, 1,123 notes, 92 bpm, 27.9 s, pitches 32-80</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button data-mid="midi_b.mid" data-bpm="92">Play</button>
+      <button data-stop disabled>Stop</button>
+      <a class="note" href="midi_b.mid" download>the .mid</a>
+    </div>
+    <canvas width="840" height="120"></canvas>
+    <div class="stats"></div>
+  </div>
+
+  <div class="card" id="make">
+    <div class="row">
+      <strong>make a new one</strong>
+      <span class="note">sampled here, in the tab, from the same 0.53 MiB ternary table the two pieces came
+        from. nothing is uploaded and no audio is fetched: the tokens are sampled in wasm and the .mid is
+        assembled in JS.</span>
+    </div>
+    <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap;align-items:center">
+      <label class="note">notes <input id="gen-notes" type="range" min="40" max="400" value="160" step="10">
+        <b id="gen-notes-v">160</b></label>
+      <label class="note">temp <input id="gen-temp" type="range" min="0.60" max="1.20" value="0.90"
+        step="0.05"> <b id="gen-temp-v">0.90</b></label>
+      <button id="gen">Generate</button>
+      <button id="playgen" disabled>Play</button>
+      <button id="stopgen" data-stop disabled>Stop</button>
+      <a id="dl" class="note" download="halfstep.mid" hidden>the .mid</a>
+    </div>
+    <canvas width="840" height="120"></canvas>
+    <div class="stats"></div>
+  </div>
+
+  <p class="note" id="status">press play once; the browser needs a gesture before it may make sound.</p>
+
+  <h2>The card</h2>
+  <div class="wrap">
+    <table>
+      <tbody>
+        <tr><th>parameters</th><td class="n">1,890,560 (1,837,312 non-embedding)</td></tr>
+        <tr><th>on disk</th><td class="n">0.45 MiB packed ternary, 4.245 bits/param; checkpoint 7.2 MiB fp32</td></tr>
+        <tr><th>training</th><td class="n">32,477 steps, 206 ms/step, 1.00 epoch of the 532M-token corpus</td></tr>
+        <tr><th>sampling</th><td class="n">60.4 tokens/s on one CPU core = 20.1 notes/s</td></tr>
+        <tr><th>held-out, bits/token</th><td class="n">ours <b>1.3696</b> / order-3 Markov 2.905 / order-2 3.158 / order-1 3.157 / order-0 4.660 / uniform 7.700</td></tr>
+        <tr><th>corpus</th><td class="n">39,898 files, 532,025,962 tokens, 1,015 MiB (51,829 exact duplicates dropped)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">One token is not one note: the stream is three tokens per note (delta, pitch, velocity), so
+    1.3696 bits/token is 4.109 bits/note. The comparison to order-3 Markov is the one that matters: 2.905
+    bits/token for a table with no neural net and no weights to ship.</p>
+
+  <h2>Reproduce</h2>
+  <pre>python -u -m zoo.midi_model --steps 6000 --d 256 --layers 4 --save _tmp/midi_ternary.pt
+python -m zoo.midi_render _tmp/midi_piece_a.mid --bpm 110</pre>
+  <p class="note">The second line needs the generated file; it is the same renderer the .wav comparisons were
+    measured with. This page does not use the .wav: it parses the .mid with <code>web/midi.js</code> (the same
+    reader as <code>bench/midi_corpus.py</code>, pinned by <code>_tmp/midi_parse_test.mjs</code>) and schedules
+    the notes through WebAudio. Nothing is uploaded, no audio file is fetched.</p>
+</main>
+<footer>
+  <p>halfstep. Ternary weights, one scale per row. The pieces are 869 and 1,123 notes; the synth here is four
+    harmonics with a percussive envelope, not a piano.</p>
+</footer>
+
+<script type="module">
+import { mount, drawRoll } from "./midi_play.js";
+import { load, idsToNotes, writeMidi, DIVISION } from "./midi_gen.js";
+import { parseMidi } from "./midi.js";
+
+const statusEl = document.getElementById("status");
+
+// the two pre-rendered pieces: fetch the .mid the model wrote, parse and play it
+for (const id of ["piece-a", "piece-b"]) mount(document.getElementById(id), { statusEl });
+
+// the generator: the same 1.9M ternary parameters, sampled in this tab
+const card = document.getElementById("make");
+const api = mount(card, { statusEl });
+const canvas = card.querySelector("canvas");
+const stats = card.querySelector(".stats");
+const nIn = document.getElementById("gen-notes");
+const tIn = document.getElementById("gen-temp");
+const nOut = document.getElementById("gen-notes-v");
+const tOut = document.getElementById("gen-temp-v");
+const genBtn = document.getElementById("gen");
+const playBtn = document.getElementById("playgen");
+const dl = document.getElementById("dl");
+
+let model = null;
+let last = null; // { notes, bytes, seed, temp }
+
+const sync = () => { nOut.textContent = nIn.value; tOut.textContent = Number(tIn.value).toFixed(2); };
+nIn.addEventListener("input", sync);
+tIn.addEventListener("input", sync);
+sync();
+
+genBtn.addEventListener("click", async () => {
+  const want = Number(nIn.value);          // notes, 3 tokens each
+  const temp = Number(tIn.value);
+  const tokens = want * 3;
+  genBtn.disabled = true;
+  statusEl.textContent = "loading the 0.53 MiB ternary table...";
+  try {
+    if (!model) model = await load();
+    const t0 = performance.now();
+    const it = model.sampler({ tokens, temp });
+    const ids = [];
+    while (ids.length < tokens) {
+      const until = Math.min(tokens, ids.length + 60);
+      while (ids.length < until) {
+        const v = it.next();
+        if (v.done) break;
+        ids.push(v.value);
+      }
+      drawRoll(canvas, idsToNotes(ids), Math.max(1, DIVISION * 8));
+      statusEl.textContent = `generating: ${ids.length} of ${tokens} tokens`;
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    // the file is the truth: idsToNotes can repeat a pitch before its note-off, and the writer drops that
+    // re-strike, so read our own bytes back and draw and play what actually sounds
+    const bytes = writeMidi(idsToNotes(ids));
+    const notes = parseMidi(bytes).notes;
+    const secs = (performance.now() - t0) / 1000;
+    const endTick = Math.max(DIVISION, ...notes.map((n) => n.tick + Math.max(1, Math.floor(DIVISION / 24))));
+    drawRoll(canvas, notes, endTick);
+    if (dl.href.startsWith("blob:")) URL.revokeObjectURL(dl.href);
+    dl.href = URL.createObjectURL(new Blob([bytes], { type: "audio/midi" }));
+    dl.download = `halfstep_${want}n_t${temp.toFixed(2)}.mid`;
+    dl.hidden = notes.length === 0;
+    playBtn.disabled = notes.length === 0;
+    last = { notes, bytes, temp };
+    stats.innerHTML = `<span>tokens <b>${ids.length}</b></span>` +
+      `<span>notes <b>${notes.length}</b></span>` +
+      `<span>bytes <b>${bytes.length}</b></span>` +
+      `<span>generated in <b>${secs.toFixed(1)} s</b> (${(ids.length / secs).toFixed(1)} tok/s)</span>` +
+      `<span>model <b>${(model.bytes / 1048576).toFixed(2)} MiB</b>, ${model.vocab} token vocab, ctx ${model.ctx}</span>`;
+    statusEl.textContent = notes.length
+      ? `made ${notes.length} notes at temp ${temp.toFixed(2)}. press play, or take the .mid.`
+      : "no well-formed notes came out of that seed; generate again.";
+  } catch (e) {
+    statusEl.textContent = `failed: ${e.message}`;
+  } finally {
+    genBtn.disabled = false;
+  }
+});
+
+playBtn.addEventListener("click", () => {
+  if (!last) return;
+  // 120 bpm is the MIDI default and this file carries no tempo event, so a DAW hears what we hear
+  api.play(last.notes, DIVISION, 120, "generated").catch((e) => {
+    statusEl.textContent = `failed: ${e.message}`;
+  });
+});
+</script>
+</body>
+</html>

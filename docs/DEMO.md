@@ -10,9 +10,19 @@ python -m http.server 8799 -d web     # http://localhost:8799/
 | file | bytes | what it is |
 |---|---:|---|
 | `web/model.bin` | 8,902,700 | the model: 2-bit ternary codes for every body matrix, fp32 scale per row, 4-bit embeddings (decoded once at init) |
-| `web/hst.wasm` | 31,865 | the kernel (`wasm/hst.c`, `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory`) |
+| `web/hst.wasm` | 36,550 | the kernel (`wasm/hst.c`): `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory -nostdlib -Wl,--no-entry -Wl,--initial-memory=134217728 -Wl,--max-memory=268435456 -Wl,--export=__heap_base -Wl,--export=hst_init ...`; header version 4 adds an `rms` flag, version 3 files still load |
 | `web/vocab.json` | 164,530 | the model's own 8192-piece SentencePiece table with its scores |
 | `web/vocab.js` | 2,630 | the BPE encoder/decoder, reimplemented in JavaScript |
+
+## The second page: compress text in the tab (`web/compress.html`)
+
+`web/enwik8.bin` (1.67 MiB, 6,296,448 params, d384/6 rms+ALiBi, 256-byte vocabulary) is the byte-level
+artifact; `web/coder.js` is `zoo/ac.py` ported (32-bit coder, 16-bit probability resolution) plus one
+cached model step per byte, and the page codes, decodes and compares against `CompressionStream('gzip')`
+in the same click. Measured in headless Chrome: 519 bytes -> 115 bytes = 1.7649 bits/byte, exact round
+trip, 159 B/s through both directions (gzip: 317 bytes on the same input). Longer inputs reach
+1.7147 bits/byte at 394 B/s in the node harness. Full numbers and protocol: `docs/MEASURED.md`
+(2026-12-02 18:2x).
 
 ## Measured behaviour (headless Chrome, one thread)
 

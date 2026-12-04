@@ -19,8 +19,6 @@ import zlib
 import numpy as np
 import torch
 
-BITS_PER_TRIT = math.log2(3.0)
-
 
 def ternarise(w):
     """Exactly the exporter's rule: row gamma = mean|w|, code = round(w/gamma) clipped to {-1,0,1}."""

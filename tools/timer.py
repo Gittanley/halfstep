@@ -134,6 +134,9 @@ def report(limit: int) -> int:
                 % ("(all of this kind)", kind, len(rs), statistics.median(rs), statistics.fmean(rs), max(rs))
             )
     overall = ratios(rows)
+    if not overall:  # every closed task was started with --est 0, so there is no ratio to report
+        print("no task with a non-zero estimate yet -- nothing to calibrate")
+        return 0
     print(
         "overall median %.2fx over %d tasks -> multiply the next estimate by it"
         % (statistics.median(overall), len(overall))

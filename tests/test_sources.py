@@ -6,7 +6,7 @@ from trainer.configs import MICRO
 from trainer.data import Shards, write_shards
 from trainer.loop import TrainCfg, load_ckpt, make_optimizer, run, save_ckpt, train_step
 from trainer.model import ModelCfg, TinyLM, head_nll
-from trainer.sources import ShardSource, TensorSource, as_source
+from trainer.sources import EpochShardSource, ShardSource, TensorSource, as_source
 
 CFG = ModelCfg(vocab=64, ctx=16, d=32, layers=1, heads=4, ffn=64)
 # byte-tokenized shards produce ids up to 255, so shard tests need a matching vocabulary
@@ -145,3 +145,38 @@ def test_micro_rung_builds_and_steps():
     tcfg = TrainCfg(**{**MICRO.train.__dict__, "total_steps": 2, "warmup": 1})
     hist, _, _ = run(m, torch.randint(0, 8192, (4000,)), tcfg)
     assert len(hist) == 2 and np.isfinite(hist[-1]["loss"])
+
+
+def test_epoch_source_sees_every_window_exactly_once_per_epoch(shard_set):
+    src = EpochShardSource(shard_set, seed=5)
+    src.next_batch(4, 16)                                  # builds epoch 0's plan
+    ids, offs = src.plan
+    want = {(i, off) for i, s in enumerate(shard_set.shards)
+            for off in range(0, (len(s) - 1) // 16 * 16, 16)}
+    assert {(int(i), int(o)) for i, o in zip(ids, offs, strict=True)} == want   # full cover, no repeat
+    assert len(ids) == len(want)
+
+
+def test_epoch_source_order_depends_on_epoch_and_seed(shard_set):
+    a = EpochShardSource(shard_set, seed=1)
+    b = EpochShardSource(shard_set, seed=2)
+    xa, _ = a.next_batch(2, 16)
+    xb, _ = b.next_batch(2, 16)
+    assert not torch.equal(xa, xb)
+    st = a.state()
+    a.epoch = 0                                   # replay epoch 0 from the start
+    a.cursor, a.plan = 0, None
+    xa2, _ = a.next_batch(2, 16)
+    assert torch.equal(xa, xa2)                   # same seed and epoch, same order
+    assert st["epoch"] == 0
+
+
+def test_epoch_source_state_roundtrip_continues_the_same_epoch(shard_set):
+    a = EpochShardSource(shard_set, seed=3)
+    for _ in range(5):
+        a.next_batch(4, 16)
+    b = EpochShardSource(shard_set, seed=99)
+    b.set_state(a.state())
+    xa, ya = a.next_batch(4, 16)
+    xb, yb = b.next_batch(4, 16)
+    assert torch.equal(xa, xb) and torch.equal(ya, yb)

@@ -39,13 +39,6 @@ def feats(runs, blocks=("mean", "early")):
     return np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
 
 
-def _ridge(X, y, lam=1.0):
-    mu, sd = X.mean(0), X.std(0) + 1e-12
-    Z = (X - mu) / sd
-    A = Z.T @ Z + lam * np.eye(Z.shape[1])
-    return Z @ np.linalg.solve(A, Z.T @ y)
-
-
 def _ridge_loo(X, y, lam=1.0):
     """Closed-form LOO for ridge (hat-matrix diagonal), so n=18 needs no refit loop."""
     mu, sd = X.mean(0), X.std(0) + 1e-12

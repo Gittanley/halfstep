@@ -276,6 +276,46 @@ def test_concurrent_writers_never_lose_an_entry(root):
     assert not list((root).glob("*.tmp"))
 
 
+def test_a_cli_add_survives_a_tick_that_read_the_queue_first(root):
+    """A tick that saves the document it loaded earlier used to erase a `add` that landed in between."""
+    sched.save({"mode": "auto", "next_id": 2, "entries": [_entry("a", eid=1)]})
+    stale = sched.load()  # the supervisor's snapshot at the top of its tick
+    assert stale["entries"][0]["status"] == "queued"
+    assert sched.main(["add", "--raw", 'python -c "print(2)"', "--cost", "1", "--force"]) == 0
+    sched._update(1, status="parked")  # what the tick does now, instead of `save(stale)`
+    doc = sched.load()
+    assert [e["id"] for e in doc["entries"]] == [1, 2], doc["entries"]
+    assert doc["entries"][0]["status"] == "parked"
+
+
+def test_concurrent_adds_never_share_an_id(root):
+    """Two plain `add`s both read `next_id`, so the second one used to overwrite the first row entirely."""
+    import subprocess
+
+    target = str(root / "queue.json")
+    code = (
+        "import sys, pathlib; sys.path.insert(0, %r);"
+        "from tools import sched;"
+        "sched.STATE_DIR = pathlib.Path(sys.argv[2]); sched.QUEUE = pathlib.Path(sys.argv[1]);"
+        "sched.JOB_LOGS = sched.STATE_DIR / 'logs';"
+        "sched.main(['add', '--raw', 'python -c \"print(' + sys.argv[3] + ')\"', '--cost', '1', '--force'])"
+    ) % str(pathlib.Path.cwd())
+    ps = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, target, str(root), str(n)],
+            cwd=str(pathlib.Path.cwd()),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for n in range(6)
+    ]
+    for p in ps:
+        p.wait()
+    doc = json.loads(pathlib.Path(target).read_text(encoding="utf-8"))
+    assert sorted(e["id"] for e in doc["entries"]) == [1, 2, 3, 4, 5, 6], doc["entries"]
+    assert doc["next_id"] == 7
+
+
 def test_qat_quote_matches_the_measured_step_wall():
     """The quote must match the rung the repo trains. The old micro 16 ms row over-quoted QAT 5.6x."""
     from tools.sched import estimate_minutes

@@ -15,7 +15,7 @@ Measured, 2026-11-23 (95 commits, median 11.1 min):
 | `a0b45e8` | `--qat-emb4`: new STE + embedding QAT path, test, plan tier | 6.0 |
 | `2a79ab3` | Adam8 sqrt-domain fix, sparse-gradient test, fidelity table | 9.7 |
 | `3eff499` | ternary packing price: new bench over 32 tensors, BITCOS pack/unpack, export flag, 2 tests | 51.0 (includes two measurement runs) |
-| `a7ce545` | Adam8 from scratch (encoders, decode, state, tests) + export idempotence fix + `docs/REPORT.md` | 19.6 |
+| `a7ce545` | Adam8 from scratch (encoders, decode, state, tests) + export idempotence fix + the report | 19.6 |
 | `91f00d2` | F2b 3-pass arm (46 min of GPU) + plan + docs | 64.5 |
 
 Rules that follow:

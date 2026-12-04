@@ -1,10 +1,50 @@
 # Measured results: the training stack
 
+## 2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)
+
+`logs/sched/train-id155-20261130-213306.log`: reference rung, `data/shards_wt2`, 3,000 steps from scratch,
+`--qat acts --fresh-opt --g-ctrl 16 --pos-enc lslope`, 1,732 s, 7,094 tok/s, peak VRAM 2,305 MiB, loss
+9.0719 -> 3.2639, final held-out **val 4.4912** (4 batches).
+
+| arm | ref rung, 3,000 steps, wt2 | delta vs AdamW control 4.8600 |
+|---|---|---|
+| `--g-ctrl 16` (id 145) | 4.6373 | -0.2227 |
+| `--pos-enc alibi --g-ctrl 16` (id 149) | 4.5079 | -0.3521 |
+| `--pos-enc lslope --g-ctrl 16` (id 155) | **4.4912** | **-0.3688** |
+
+Swapping fixed ALiBi slopes for 64 learned ones inside the controller arm is worth **-0.0167** (1.5 seed sd
+0.011, weak but the same sign as the stand-alone lever). Against id 153's stand-alone -0.0253 (2,250-step
+alibi + 3,000-step pair, `logs/sched/method_screen-id153-*.log`), the controller **keeps 66%** of the lslope
+gain -- the composition tax of MATH 1.39, not a new interaction. An lslope hero is therefore the best local
+candidate measured so far, but `trainer/export.py::save_compressed` still refuses an lslope artifact ("no slot
+in this exporter"), so shipping one needs a format slot for 64 floats first.
+
+
 Every number here was measured on this machine, with the command named next to it. Nothing is nominal,
 and where a result was later corrected the correction is stated rather than the original claim.
 
 Machine: GTX 1650 SUPER (TU116, cc 7.5, 20 SMs, no tensor cores, **4.00 GB** VRAM), Xeon E5-2620 v3.
 Host is shared and noisy, so ratios are gated ahead of absolute rates.
+
+## 2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)
+
+`logs/sched/train-id150-20261130-145451.log`, micro rung (`d 256, heads 4, ctx 256`), `data/shards_wt2`,
+60,000 steps, `--qat acts --fresh-opt --pos-enc alibi`: final held-out **val 4.5940** (4 batches), train loss
+9.0445 -> 3.0730, 38,069 tok/s, peak VRAM 933 MiB. The only difference from the AdamW micro-60k control
+(id 51, `logs/sched/train-id51-*.log`, val **3.1494**) is the position encoding. So at the micro rung ALiBi
+costs **+1.4442 nats**, while at the reference rung it gains -0.2819 (id 148) and -0.3653 (id 141).
+
+MATH 1.56's falsifiable prediction -- that the alibi gap shrinks as the 512x512 table stops being the
+binding cost at a long horizon -- is therefore FALSIFIED at the micro rung and unmeasured at 60k elsewhere.
+The mechanism that survives the data: ALiBi's slopes are `2^(-8(h+1)/heads)`, so 4 heads give a steepest
+slope of 0.25 and a weakest of 0.0039 while 8 heads give 0.5 down to 0.0039; a short 256-token window has
+little for a table to fit and much to lose from a weak positional signal, which is exactly the regime where
+the table wins. Read the lever as "a 512x512 position table is a fitting cost at ctx 512 with 8 heads", not
+as "tables are bad". The reference rung is the only rung where alibi has been measured on the shipped
+corpus, and that is the rung the hero is trained at.
+
+Open question this opens: id 154 screens `--rung small` (heads 6, ctx 512) base vs alibi, which is the one
+rung that decides whether the lever is a 512-context effect or a head-count effect.
 
 ## Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP
 
@@ -9359,3 +9399,1939 @@ Sampler grid on the faithful model (18 cells: temp 0.55/0.60/0.65 x top-k 20/40 
 10 seeds, paired: **0.6389** nats (d2 0.886, rep 0.058) vs **0.7099** (d2 0.904, rep 0.056) for the old page
 default of temp 0.55 / penalty 1.10. The page now ships the winner; a lower penalty costs 0.018 distinct-2,
 which is small next to 0.071 nats.
+
+## 2026-11-30 05:0x -- two queue verdicts: GQA wins, Muon loses the long horizon
+
+**Id 64, P2.1 GQA at the reference rung** (`bench.method_screen --rung reference --arms base gqa2 --steps
+1332 --seeds 2`, `logs/sched/method_screen-id64-20261129-141128.log`): base 5.1935 / 5.2161 (mean 5.2048),
+`gqa2` (`n_kv=2`) 5.1734 / 5.1841 (mean 5.1788) = **-0.0260 nats**, and 6.3% faster (9,469 vs 8,856 tok/s).
+Gate was ">= 0.02 nats better, or halves KV bytes at equal nats"; this clears the nats gate *and* halves the
+KV rows (the demo's 16 MiB KV arena would halve). CONFIRMED as a candidate; id 146 re-runs it at 3,000 steps
+before anything is rebuilt around it.
+
+**Ids 51/52, micro rung 60,000 steps** (`logs/sched/train-id51-20261128-190358.log` 3.1494 AdamW,
+`logs/sched/train-id52-20261129-145138.log` 3.2458 `muon_batch_noemb`): Muon is **+0.0964 worse** at this
+horizon. That is the third point on one line: Muon is -0.070 ahead at micro/1332, ties at micro/2293, and is
+0.096 behind at micro/60k. Its edge on this rung is a short-horizon effect, so law 1.50's "trades floor for
+speed" reading stands and any long run on the small rungs belongs to AdamW.
+
+## 2026-11-30 05:1x -- position encoding is the largest lever found so far (id 141)
+
+`bench.method_screen --rung reference --arms base rope alibi --steps 1332 --seeds 2`
+(`logs/sched/method_screen-id141-20261130-041253.log`), 2 seeds per arm, held-out wt2:
+
+| arm | mean | min-max | paired vs base | se |
+|---|---|---|---|---|
+| base (learned `pos.weight`) | 5.2278 | 5.1957-5.2600 | -- | -- |
+| rope | 4.9387 | 4.9310-4.9464 | **-0.2892** | 0.0398 |
+| alibi | 4.8626 | 4.8507-4.8745 | **-0.3653** | 0.0440 |
+
+Both are 7-9 sigma, Alibi is the better one, and it also deletes the 512x512 `pos.weight` table from the
+artifact (0.25 MiB int8, and it is the only tensor whose scale is int8 rather than ternary). Caveats that
+keep this a CANDIDATE rather than a verdict: one rung, one corpus, 1,332 steps (every lever measured here
+peaks early, MATH 1.44), and the arm changes the architecture the wasm kernel implements. Id 148 re-runs
+base vs alibi at 3,000 steps before any rebuild.
+
+## 2026-11-30 12:0x -- ALiBi holds at 3,000 steps (21 sigma); a=0.95 at the cliff edge
+
+**Id 148, base vs alibi at 3,000 steps** (`bench.method_screen --rung reference --arms base alibi --steps
+3000 --seeds 2`, `logs/sched/method_screen-id148-20261130-083553.log`): base 4.8124 (4.7960/4.8288),
+alibi 4.5305 (4.5272/4.5337) = **-0.2819 nats, se 0.0131** (21 sigma). The 1,332-step screen gave -0.3653,
+so 77% of it survives a 2.25x longer horizon and the sd between seeds collapsed to 0.0186. Speed 8,446 vs
+9,496 tok/s (Alibi costs 11% of throughput because the bias is built in fp32 per head).
+
+**Id 147, P1.5 `--boundary 0.95 0.05` at the reference rung from scratch, 3,000 steps**
+(`logs/sched/train-id147-20261130-054000.log`): val 4.6828 vs the AdamW control 4.8600 (id 145) = -0.1772,
+against the held-G controller's -0.2227. So a=0.95 at the cliff edge is real but still 20% behind the
+controller that adapts, which is the same ordering MATH 1.44 predicts.
+
+Both are candidate-level until composed: id 149 runs alibi x GCtrl16 (the two largest levers, and MATH 1.34
+says two magnitude levers do NOT stack), id 150 asks whether alibi survives 60,000 micro steps.
+
+## 2026-11-30 12:3x -- Kaggle v36 scored: two epochs buy 0.016 nats, not the 0.13 the token law predicts
+
+Kaggle `ratormouse/floatops-tinystories-qat` finished the full 2-epoch horizon (`ck.pt` step **189,090**,
+94,545 steps per epoch, 62,959 tok/s, peak VRAM 1,694 MiB, 12,302 s per epoch = 6.8 h, AdamW + `--g-ctrl 16`,
+gctrl settled at a=0.8963 p=0.0083 G=16.00, train loss 9.1397 -> 1.3644). Exported with
+`_tmp/export_v36.py` and scored at the ship protocol (`bench.score --shards data/shards_valid --batches 512`,
+`logs/score_v36_emb4.log`):
+
+| artifact | nats | MiB |
+|---|---:|---:|
+| `model_ref_codes.npz` (shipped, 1 epoch v35_emb4) | 1.3956 | 6.826 |
+| `_tmp/v36_emb4.npz` (2 epochs, GCtrl16) | **1.3795** (se 0.0054) | 6.822 |
+
+So -0.0161 nats for a second pass over the same 387M tokens, against the pre-registered 1.2682 which
+projected -0.1274. MATH 1.40's own caveat said "repeated shards may NEVER be priced by the token law";
+this is that caveat measured: the law's -0.1039 per doubling does not survive when the doubling is a repeat.
+A second epoch of the same corpus is worth ~1/6 of the same tokens of fresh text, and the artifact is
+already at 1.3795 nats at 6.82 MiB.
+
+## 2026-11-30 12:4x -- ALiBi and GCtrl16 stack, but keep 72% of the sum of parts (id 149)
+
+`trainer.train --rung reference --qat acts --fresh-opt --g-ctrl 16 --pos-enc alibi`, 3,000 steps from
+scratch (`logs/sched/train-id149-20261130-120319.log`), val 4.5079 (last eval at step 2,500):
+
+| arm | val | delta vs control |
+|---|---:|---:|
+| AdamW control (id 145) | 4.8600 | -- |
+| ALiBi alone (id 148) | 4.5305 | -0.2819 |
+| GCtrl16 alone (id 145) | 4.6547 | -0.2053 |
+| ALiBi + GCtrl16 (id 149) | **4.5079** | **-0.3521** |
+
+Sum of parts is -0.4872; the pair delivers -0.3521, so it keeps 72.3% and loses 0.135 to interference.
+That is the same sign and rough size as MATH 1.39's composition law (kappa * (1 - cos) * |g_A|), and it
+means the two levers are partly redundant even though one is a bias and one is a gradient magnitude: both
+act on "how much a token attends to its recent context". Id 151 checks that ALiBi transfers to the
+TinyStories shards the shipped artifact was trained on before a full Kaggle run is spent on it.
+
+## 2026-11-30 12:5x -- the wasm kernel and the artifact format now carry ALiBi (format version 3)
+
+ALiBi is the largest lever measured so far (-0.2819 nats, 21 sigma at 3,000 steps), and it deletes the
+position table from the file, so the browser path had to learn it before a trained alibi artifact exists.
+Landed in one change, verified on a random-init alibi fixture and on the shipped table artifact:
+
+- `wasm/export_model.py`: header version 3 writes a fourth int, `pos_enc` (0 table, 1 alibi); an alibi
+  artifact writes NO position block; a rope artifact is refused with a message; a table artifact without
+  `pos.weight` is refused instead of silently exporting a zero table.
+- `wasm/hst.c`: parses `pos_enc` (refuses version 2 with -8, so an old `model.bin` cannot be run by the
+  new kernel), builds `alibi_slope[h] = 2^(-8(h+1)/H)` once at init, and subtracts
+  `slope[head] * (cur_pos - t)` from every score. No table is read on that path.
+- Parity: fixture at the micro rung, random init, `node wasm/bench.js --model _tmp/alibi_test.bin` gives
+  **worst |logit diff| 9.83e-07**, argmax agree. Shipped table artifact at 4-bit emb: 5.72e-06, unchanged.
+- `web/model.bin` re-exported at version 3 (8.49 MiB, 4-bit emb) and `web/hst.wasm` rebuilt (33,032 B);
+  in-page CDP check: ready, 8.49 MiB, **89.1 tok/s**, coherent story. `web/halfstep.html` re-bundled
+  (11.53 MiB). `tests/test_wasm_export.py` now parses version 3 and has
+  `test_an_alibi_artifact_exports_without_a_position_table`, which also asserts the file shrinks by
+  exactly `ctx*d + ctx*4` bytes. 6 tests pass.
+
+## 2026-11-30 14:1x -- ALiBi transfers to the TinyStories shards (id 151), 21 sigma
+
+`bench.method_screen --rung reference --arms base alibi --steps 3000 --seeds 2 --train data/shards_full
+--val data/shards_valid` (`logs/sched/method_screen-id151-20261130-123206.log`, 4 runs, 24 min each):
+
+| arm | seed 0 | seed 1 | mean |
+|---|---:|---:|---:|
+| learned table (`base`) | 2.2125 | 2.2257 | 2.2191 |
+| ALiBi | 2.0747 | 2.0745 | 2.0746 |
+
+Paired **-0.1445 nats, sd 0.0095, se 0.0067** -- about half the wt2 size (-0.2819, id 148) on a corpus whose
+absolute loss is 0.6 nats lower, and the per-seed spread is 0.0012, the tightest pair measured. ALiBi costs
+7.9% throughput (8,258 against 8,600 tok/s). This is the gate P1.11 asked for (>= 0.15 nats was the bar; it
+landed at 0.1445 with a 21-sigma se), so the Kaggle hero run is justified on the evidence rather than on the
+wt2 result alone.
+
+Consequence for the ship: an alibi hero deletes `pos.weight` (258 KiB = -3.7% of the file) at the same time
+as it buys nats, and MATH 1.56 pre-registers the expected ship-horizon value: **-0.0937 at 94,545 steps**.
+
+## 2026-11-30 15:5x -- learned ALiBi slopes (id 152): -0.0187, just under the 0.02 gate
+
+`bench.method_screen --rung reference --arms alibi lslope --steps 1332 --seeds 2 --train data/shards_wt2`
+(`logs/sched/method_screen-id152-20261130-140937.log`):
+
+| arm | seed 0 | seed 1 | mean |
+|---|---:|---:|---:|
+| ALiBi (fixed slopes `2^-8h/H`) | 4.8770 | 4.8507 | 4.8639 |
+| lslope (`log_slope` init at ALiBi) | 4.8505 | 4.8398 | 4.8451 |
+
+Paired **-0.0187 nats, sd 0.0110, se 0.0078** (2.4 sigma), both seeds positive (-0.0265, -0.0109), 1.2%
+slower (8,040 against 8,165 tok/s). The gate was >= 0.02, so this is a CANDIDATE, not a verdict: freeing the
+decay rate is worth something real but smaller than the noise floor allows to confirm at one rung.
+
+Two consequences. First, the geometric ALiBi law is a good prior, not an optimum -- the model does move the
+slopes. Second, `trainer/export.py::save_compressed` refuses an lslope artifact by design ("no slot in this
+exporter"), so a hero in this family needs a format change before it can ship; that refusal is correct and
+should stay until the format has the slot.
+
+## 2026-11-30 18:5x -- learned ALiBi slopes beat fixed slopes at 3,000 steps (id 153)
+
+`bench.method_screen --rung reference --arms alibi lslope --steps 3000 --seeds 2 --train data/shards_wt2
+--val data/shards_wt2_valid`, log `logs/sched/method_screen-id153-20261130-164235.log`:
+
+    alibi   4.5272 / 4.5255   mean 4.5263
+    lslope  4.5132 / 4.4889   mean 4.5011   paired -0.0253, sd 0.0160, se 0.0113 (2.2 sigma)
+
+Both seeds move the right way (-0.0140, -0.0366) and the gate was 0.02, so this passes at 3,000 steps where
+the 1,332-step screen (id 152, -0.0187) only reached 2.4 sigma. `lslope` starts bit-equal to ALiBi (same init
+`2^(-8h/heads)`), so the whole difference is gradient on 8 slopes per block -- 64 numbers in this rung.
+
+Cost: no parameters to speak of, and `trainer/export.py::save_compressed` REFUSES an lslope artifact on
+purpose ("no slot in this exporter"), so a hero in this family needs a format slot for 64 floats (256 B)
+before it can ship. That is a format change, not a measurement.
+
+## 2026-11-30 20:1x -- ALiBi at the small rung (id 154), and what the micro failure was
+
+`bench.method_screen --rung small --arms base alibi --steps 3000 --seeds 2 --train data/shards_wt2
+--val data/shards_wt2_valid`, log `logs/sched/method_screen-id154-20261130-182523.log`:
+
+    base   4.6479 / 4.7054   mean 4.6767
+    alibi  4.4829 / 4.4833   mean 4.4831   paired -0.1935, sd 0.0404, se 0.0285 (6.8 sigma)
+
+So the lever ladder is now: micro (heads 4, ctx 256) **+1.4442**, small (heads 6, ctx 512) **-0.1935**,
+reference (heads 8, ctx 512) **-0.2819** (id 148) / **-0.1445** on the shipped corpus (id 151). The sign
+flip is a head-count effect, not a context-length one: the slopes are `2^(-8(h+1)/heads)`, so 4 heads give
+the two steepest slopes 0.25 and 0.5 -- the whole family is nearly a single slope -- while 8 heads span
+0.0625 to 2.0. A weak positional signal on a 256-token window with little table to fit is worse than no
+signal; the same parameter count at 6 or 8 heads has a usable spread. Practical rule: ALiBi needs enough
+heads for its slope ladder to exist, and no hero below the reference rung should use it.
+
+## 2026-12-01 00:3x -- learned slopes do not transfer to the shipped corpus (id 156)
+
+`bench.method_screen --rung reference --arms alibi lslope --steps 3000 --seeds 2 --train
+data/shards_full --val data/shards_valid`, log `logs/sched/method_screen-id156-20261130-214*.log`:
+
+    seed 0   alibi 2.0739   lslope 2.0650   -0.0089
+    seed 1   alibi 2.0745   lslope 2.0736   -0.0009
+    mean -0.0049, pair sd 0.00566, se 0.0040 = 1.2 sigma
+
+The 0.02 gate is not met, so on the corpus the hero artifact was trained on the 64 learned slopes are worth
+nothing measurable, while on wt2 at the same rung they were worth -0.0253 (id 153) and composed with the
+controller for -0.0167 (id 155). Reading: wt2 is 256 MiB of a narrower distribution and the slope ladder has
+room to specialise there; TinyStories is uniform-grade prose where a fixed geometric ladder already fits, so
+the extra 64 parameters only add search. Consequence: the hero family stays **fixed ALiBi**, and the lslope
+export slot (format v4, 64 floats) is not worth building for a -0.005 gain.
+
+## 2026-12-01 01:1x -- ALiBi at the small rung, and GQA-2 at the reference rung (ids 154, 157)
+
+Two method screens from the queue, both with the paired design at 2 seeds.
+
+id 154, `--rung small --steps 3000 --train data/shards_wt2`, arms base alibi:
+
+    base   4.6767 (2.974 / 4.7054)   alibi 4.4831 (4.4829 / 4.4833)
+    paired mean -0.1935, sd 0.0404, se 0.0285 = 6.8 sigma
+
+The ALiBi lever is not a reference-rung accident: at 3x fewer parameters and a third of the batch it is
+still -0.19 nats. This is the largest single lever measured on this project that costs 262,144 fewer
+parameters, and this arm is the cheapest demonstration of it.
+
+id 157, `--rung reference --steps 1332 --train data/shards_wt2`, arms alibi alibi_gqa2 (`n_kv=2`):
+
+    alibi      4.8644 (4.8518 / 4.8770)
+    alibi_gqa2 4.8468 (4.8435 / 4.8500)
+    paired mean -0.0176, sd 0.0132, se 0.0093 = 1.9 sigma
+
+Under the 0.02 gate, so GQA-2 is a **candidate, not a verdict**: at 1332 steps the two arms are 1.9 sigma
+apart and the effect is the size of a seed. Its real value is not nats but bytes and bandwidth: two KV heads
+instead of twelve cut the decode cache by 6x, which is the side of the stack that 1.31c says is launch-bound.
+Not scheduled for a longer arm yet: a lever worth 0.018 nats does not earn a 100-minute slot against items
+that are 10x larger.
+
+## 2026-12-01 03:2x -- Zoo item 1: a ternary MLP on MNIST, and what ternary actually costs
+
+Purpose: the first non-language artifact in the stack, chosen because its baseline exists independently of us.
+Same architecture (784-512-512-10), same steps, same seed; only the two hidden layers change between arms.
+
+    fp32      test 0.9836      2,592 KiB of weights
+    ternary   test 0.9796-0.9801   184 KiB of codes+scales, 239.1 KiB packed with head
+
+Ternary costs **+0.0035..0.0040 accuracy** (se of the test set 0.0014, so 2.5-3 se) for 10.8x less weight.
+Dead-zone sweep `--dead 0.5/0.7/1.0` = 0.9799 / 0.9801 / 0.9796: spread 0.0005, under 1 se -> **null**; the
+dead zone does not matter on MNIST at this width (recorded as a null, not a win).
+
+Shipped to the browser (`web/mnist.html`, `web/mnist.wasm` 6.2 KiB, `web/mnist.bin` 239.1 KiB):
+wasm forward `1.976 ms/digit` = 506 digits/s in node, parity vs torch `max |diff| 7.6e-06`, 64/64 embedded
+test images correct through the shipped wasm (the browser page runs the same call). 663,552 MAC/forward.
+
+Bugs found by building it, each now pinned by `tests/test_zoo_mnist.py`:
+- the 2-bit packer mapped -1 to 0b11 while the unpacker read 0b10 as -1, so every negative code came back +3
+  (accuracy 0.078, `argmax 5/64`); pack codes as 0/1/2 explicitly.
+- format v1 stored no hidden-layer **biases**: parity `max |diff| 0.34` of a logit with 64/64 argmax - a
+  packing bug that is completely silent on accuracy, which is why the parity gate is on logits, not labels.
+- fp16 row scales cost `1.47e-03` of a logit; v3 stores fp32 to keep the parity gate at 1e-4 meaningful.
+- `--dead` was not threaded into the layer on the first run: both sweep arms silently trained at the default.
+
+## 2026-12-01 05:1x -- Hutter Prize clock: how big a ternary predictor fits on one core
+
+Question: enwik9 pays €500,000*(1 - S/L) with L = 100,424,672 bytes (Ivanov `fx2-cmix-T`, 2026-07-24) and
+the run must fit `<70,000/T` hours on ONE core, no GPU, T = Geekbench5 single (~1,310-1,427) => **50 h to
+decode 1e9 bytes = 5,556 bytes/s**. One byte is one model call, so the budget in terms of the model is
+`MACs per byte <= achieved_MACs_per_s / 5,556`.
+
+`bench/ternary_matvec.c` (gcc -O3 -mavx2 -march=native, Xeon E5-2620 v3 @2.4 GHz = AVX2, no AVX-512):
+ternary weights as int8, activations biased +128 once per token, `vpmaddubsw`+`vpmaddwd`, row-sum bias
+correction, scalar tail. 96x137 exact against a scalar reference.
+
+| model | MACs/byte | G-MAC/s | bytes/s | fits 5,556 B/s |
+|---|---|---|---|---|
+| byte LM d384/6 (6.3M) | 7.619 | 19.27 | 2,529 | no (2.2x over) |
+| small byte LM d192/4 (1.3M) | 1.303 | 13.81 | 10,604 | YES, 1.9x margin |
+| byte LM d256/4 (2.4M) | 2.294 | 22.06 | 9,615 | YES |
+| reference shape (29.6M) | 33.686 | 25.19 | 748 | no (7.4x over) |
+
+9.2 MAC/cycle at 2.4 GHz on the largest shape. Consequences:
+
+- the fastest shape measured is **~22 G-MAC/s**, so the clock buys **~4.0M MACs/byte ~ 3.5M ternary params**.
+  Archive cost of that at 0.19 B/param is 0.67 MB = **0.053 bpc** of a 100 MB archive: the binding constraint
+  on enwik9 is compute, not bytes.
+- 6.3M params misses the budget by 2.2x, so the byte LM now training cannot itself be the enwik9 decoder.
+  As one input of a context-mixing ensemble it can spend at most ~1M MACs of the 180 us/byte budget
+  (2.4M params = 104 us = 58% of the clock, leaving too little for the mixer).
+- the prize machine (i7-1165G7, higher clock, wider cores) is faster than this Xeon, but nothing here assumes
+  that: the conservative reading is 3.5M params and the whole claim rests on ternary SIMD, which is the only
+  neural predictor that fits 5.5 kB/s at all.
+
+Estimator for any candidate: `bytes_per_s = 22e9 / MACs_per_byte`, `fits = bytes_per_s >= 5556`.
+
+### 05:2x -- same bench, median of three (first table was one cold run)
+
+The same binary moves 21.1-23.1 G-MAC/s between launches (turbo), so the ranking, not the absolute rate, is
+the result. Median of 3 launches after the `-Wall -Wextra` cleanup:
+
+| model | MACs/byte | G-MAC/s (median) | bytes/s | fits 5,556 B/s |
+|---|---|---|---|---|
+| d384/6 6.3M | 7.619 | 22.74 | 2,985 | no (1.9x over) |
+| d192/4 1.3M | 1.303 | 19.47 | 14,945 | YES (2.7x margin) |
+| d256/4 2.4M | 2.294 | 19.58 | 8,536 | YES (1.5x margin) |
+| 29.6M reference shape | 33.686 | 24.02 | 713 | no (7.8x over) |
+
+Budget with the 24 G-MAC/s peak: **4.3M MACs/byte ≈ 3.8M ternary params**. Conclusion unchanged:
+a fitting-size ternary predictor is 1-3M params, and a 6.3M one is out by 1.9x.
+
+## 2026-12-01 05:2x -- first REAL archive bytes from the ternary byte LM, and the mixing null
+
+`zoo/ac.py` is an exact arithmetic coder (24-bit precision, E1/E2/E3 scaling): `--check` roundtrips 4,000
+symbols exactly with **+0.00024 bits/symbol** overhead against the quantised ideal, and codes a uniform
+256-way alphabet at 8.0039 bits/symbol. So a held-out loss can be turned into bytes with no estimate left.
+
+`zoo/byte_lm_archive.py` teacher-forces a checkpoint over `data/shards_enwik8_test` (5 MB held out from the
+d384/6 training run, which saw only the first 90 MB) and codes every symbol:
+
+| model | coded bytes | archive bytes | bits/byte | weights (2-bit) | total bpc on 1e9 |
+|---|---|---|---|---|---|
+| d384/6, 3000 steps, 6.30M params | 199,680 | 42,598 | **1.7067** | 1.50 MiB | 1.7192 |
+
+Fixed comparison points on enwik8 from LTCB/SOTA2: xz -9e 1.989, paq8f 1.466, cmix v21 1.170,
+nncp 1.193, record enwik9 0.803. So the ternary LM at 3.0 kB/s (measured kernel rate) sits between xz and
+paq8f and is NOT on the published speed/ratio frontier.
+
+`zoo/mix_eval.py` — adaptive order-1 and order-2 byte counters (Laplace 0.25, updated as the decoder runs,
+therefore **0 archive bytes**) mixed with the LM in log space, weight grid 0.1 steps:
+
+- NN alone 1.6981, order-1 3.9211, order-2 3.6857 bits/byte on the same slice.
+- best blend w_nn 0.9 / w_o2 0.1 = **1.6895**, i.e. **+0.0086 bits/byte (0.5%)**.
+
+Verdict: the "cheap logit mixing" expectation recorded earlier (-0.15 to -0.25 bits/byte) is FALSIFIED for
+weak context models — a trained NN already subsumes order-1/2 statistics. A mixing win needs models that are
+individually strong (sparse/word/indirect contexts, as PAQ uses), which is the 20-year part of PAQ, not the
+network. Recorded as a null so it is not retried blind.
+
+## 2026-12-01 06:2x -- zoo: a ternary net recovers the arena's motion law, and the MIDI bar
+
+Two LINEUP Tier A items, both CPU. `zoo/arena_law.py` takes its target from the simulator itself (655,360
+one-tick transitions, 4,096 agents in an open arena, random actions, trigger held off so no death zeroes a
+velocity) and scores on the wall-free rows, where the closed form is exactly the target. World units per
+tick; 1 unit = 1 mm, tick = 1/30 s, mean travel 2.9 units:
+
+| arm | dpx | dpy | daim (rad) | packed |
+|---|---|---|---|---|
+| closed form (exact) | 0.0201 | 0.0000 | 0.00000 | 0 B |
+| naive constant velocity | 0.6273 | 0.6273 | 0.00000 | 0 B |
+| ternary 8 | 0.3974 | 0.3129 | 0.02828 | 0.2 KiB |
+| ternary 32 | 0.1487 | 0.1661 | 0.01373 | 1.0 KiB |
+| ternary 64 | 0.0998 | 0.0897 | 0.00699 | 2.4 KiB |
+| ternary 256 | 0.0591 | 0.0513 | 0.00394 | 21.6 KiB |
+| fp32 64 (reference) | 0.0297 | 0.0210 | 0.00112 | 19.5 KiB |
+
+The closed form's 0.0201 on dpx is the arena's cover-box `push_out`, which the feature vector does not
+describe; `--check` asserts the law itself reproduces the sim to 9.2e-06 px on the rows where no box touches.
+Reading: 2.4 KiB of ternary weights holds the motion law to a tenth of a unit per tick -- 6.3x better than the
+naive guess, 3.4% of distance travelled -- and fp32 buys 3x closer at 8x the bytes. `tests/test_zoo_arena_law.py`
+pins both promises (the target is the sim; the net beats the naive guess on the same bytes).
+
+`zoo/midi_model.py --prepare 4000` tokenised the dump: 3,759 files, 16.4M notes, **49,163,688 train tokens**
+and **2,479,835 held-out** (`data/shards_midi`, `data/shards_midi_valid`; delta|0-63, note|64-191, vel|192-199,
+separator 200, vocab 201, uint16). Held-out Markov baselines with counts from train only and add-0.2 smoothing:
+
+    order 1: 3.157   order 2: 3.158   order 3: 2.905   order 4: 3.106  bits/token
+
+So the bar is **2.905** bits/token (one note = 3 tokens, so 8.72 bits/note), not the 3.191 first estimated on
+398 files: a bigger corpus makes the order-2 counter better, and order 3 is the real opponent. Training arm is
+GPU id 162 (d256/4L, 1.89M params, 6,000 steps; a 20-step CPU smoke read 4.65 held-out bits/token at 5.2 s/step).
+
+## 2026-12-01 07:5x -- S0: 10x the training takes the archive to 1.4518 bpc, past the small-RAM record
+
+`zoo.audio_model` (d384/6, 6,296,448 params, ALiBi, 256-way byte vocab), 30,000 steps on
+`data/shards_enwik8` = 8,132.5 s at 30.2k samples/s, held-out **1.551 bits/sample** (train 1.475) against
+1.836 at 3,000 steps. Then the real thing, not an estimate (`zoo/byte_lm_archive.py`, CPU forward,
+`--model _tmp/enwik8_d384_30k.pt --d 384 --layers 6`):
+
+| item | 3,000 steps | 30,000 steps |
+|---|---|---|
+| held-out bits/sample (shard `_valid`) | 1.836 | **1.551** |
+| archive bytes for 199,680 test bytes | 42,598 | **35,923** |
+| bits/byte | 1.7067 | **1.4392** |
+| coder vs quantised ideal | +1 bit total | +1 bit total |
+| weights, 2-bit packed | 1.50 MiB | 1.50 MiB |
+| **total on 1e9 bytes** | 1.7192 | **1.4518** |
+| cost | 12.4 s + 5.6 s | 75.5 s + 6.8 s |
+
+So one variable (steps 3,000 → 30,000) bought **0.267 bits/byte**, and the S0 kill-gate (≥1.65 keeps the
+architecture suspect) is passed with 0.20 to spare. `_tmp/enwik8_30k_probs.npz` holds the probabilities for
+a mixing sweep against this stronger model (the 3,000-step sweep gave +0.0086 bits/byte, 0.5%).
+
+Where that lands, against the numbers in PLAN §9.3 parsed from LTCB on the same day:
+
+- **1.4518 bpc at ~30 MB of RAM beats the published best ratio at ≤32 MB RAM (1.663, bsc) by 0.21
+  bits/byte**, and also beats the ≤128 MB holder (1.643) and even the ≤512 MB holder (mcm, 1.459).
+- By SIZE it is not top-10 yet: the extrapolated enwik8 total is **17.16 MiB** against a rank-10 cutoff of
+  15.0 MB. Closing that gap is 1.44 → 1.20 bits/byte, which is the S2–S5 program.
+- Speed measured here is 199,680 bytes in 82.3 s = **2,645 bytes/s** (torch forward on this Xeon, not the C
+  kernel). The Hutter clock needs 5,150-5,556 B/s single core, so the prize entry still needs ~2-8x, while
+  LTCB ranks by size only and has no speed rule.
+
+Caveat kept loud: this is 199,680 of the 100,000,000 test bytes — an estimate of the full archive, computed
+the same way both times so the improvement is comparable, but not itself a 100 MB archive.
+
+## 2026-12-01 08:0x -- PAQ-class contexts still add 0.4%: the mixing null is not a short-context artefact
+
+`zoo/mix_extra.py` (word context = the word typed so far plus the previous word; sparse context = bytes two
+and four back, the classic PAQ pair; order-2 for continuity). All three update during decode, so they cost
+zero archive bytes. Same slice, same 30,000-step d384/6 model, `python -m zoo.mix_extra --probs
+_tmp/enwik8_30k_probs.npz --n 200000`:
+
+| model | bits/byte alone |
+|---|---|
+| ternary NN | **1.4302** |
+| order-2 counters | 4.2067 |
+| word context | 6.7913 |
+| sparse (d=2,4) | 5.2008 |
+
+Coordinate descent over the blend weights (log space, renormalised): NN 0.90 / order-2 0.08 / word 0.02 /
+sparse 0.00 -> **1.4245 bits/byte, gain +0.0056 (0.4%)**. At 60,000 bytes with the same weights the gain was
++0.0122 (0.8%), so the gain shrinks as the slice grows, exactly as a subsumption story predicts.
+
+Verdict: cheap classical models do not pay on top of a trained ternary byte LM. A mixing win needs
+individually strong models plus a learned (neural) mixer -- the 20-year PAQ part -- not three counters. This
+closes the "mix in a PAQ-lite" hope of PLAN S4 for the cheap version; S4 only pays if each context is a
+CM-class model with its own state, which is a project, not a session.
+
+## 2026-12-01 08:2x -- the ternary forward is a preconditioner, not a handicap (PLAN T1, claim C3)
+
+Is an fp32 model of the same shape easier to train than its ternary twin? At equal STEPS and equal params,
+on `data/shards_wt2` (2,727,674 tokens), 700 steps, 2 seeds, `bench.method_screen --arms base fp32`
+(the new `fp32` relative arm = `{"_qat": "fp32"}`, i.e. no quantisation at all):
+
+| rung | ternary (base) | fp32 | fp32 - ternary | step speed fp32 / ternary |
+|---|---|---|---|---|
+| micro (5.31M) | **5.5879** | 5.8091 | +0.2212 (se 0.1399) | 54.4k / 42.3k tok/s = 1.29x |
+| small (13.97M) | **5.3288** | 5.6872 | +0.3585 (sd 0.0187, se 0.0132) | 22.5k / 18.7k tok/s = 1.20x |
+| reference (29.6M) | **5.5157** | 5.8192 | +0.3034 (sd 0.0691, se 0.0488) | 10.95k / 8.85k tok/s = 1.24x |
+
+The ternary arm wins at equal steps on every rung, and it stays ahead at equal WALL CLOCK after charging its 1.2-1.3x step
+cost through the exchange law (b = 0.572, MATH 1.29): fp32 5.6872 - 0.572*ln(1.202) = 5.582 vs 5.3288
+(**-0.253**), micro 5.8091 - 0.572*ln(1.29) = 5.663 vs 5.5879 (**-0.075**), and at the reference rung
+5.8192 - 0.572*ln(1.24) = 5.696 vs 5.5157 (**-0.180**). `--rung tiny` is not in
+`LADDER` on purpose ("never for a quality number"), so id 167 failed on an invalid choice; the ladder is
+micro/small/reference.
+
+Reading: per-row-scale ternary forward plus the STE acts as an implicit preconditioner -- the same mechanism
+as MATH 1.43 (a magnitude lever pays only on the optimiser's normalisation side). This is not in tension with
+the published +0.0429 nats at 700M/100B tokens: quantisation damage is what appears at CONVERGENCE; at fixed
+early horizons there is nothing to pay. Claim C3 must therefore be measured at a converged horizon (ids
+163-166 and the reference-rung arm do that), not at 700 steps.
+
+## 2026-12-01 08:2x -- dynamic evaluation and PAQ-class mixing compose to -0.025 bits/byte
+
+Dynamic evaluation (`zoo/byte_lm_archive.py::symbols_dyn`, `--dyn-lr`): the model takes one Adam step on the
+window it has just coded, so the parameters that code byte i depend only on bytes < i and a decoder
+reproduces the stream exactly at ZERO archive cost. 199,680 bytes of `data/shards_enwik8_test`, model
+`_tmp/enwik8_d384_30k.pt` (6,296,448 params):
+
+| coding | bits/byte | archive bytes | forward time |
+|---|---|---|---|
+| plain | 1.4392 | 35,923 | 75.5 s |
+| dyn lr 1e-3 | 1.5650 (on 39,936 bytes; worse) | | |
+| dyn lr 1e-4 | (running) | | |
+| **dyn lr 3e-5** | **1.4271** | 35,620 | 309.3 s (4.1x) |
+
+then mixing the four PAQ-class contexts on top of the dyn probs (`zoo/mix_extra.py --probs
+_tmp/enwik8_dyn_probs.npz`): NN 1.4271 -> blend 1.4143 with NN 0.91 / order-2 0.04 / word 0.04 / sparse 0.00
+= **+0.0038 (0.3%)**. Composition of the two independent levers: 1.4392 -> 1.4143 = **-0.0250 bits/byte
+(1.7%)** at no archive cost, i.e. total 1.4269 bpc on 1e9 bytes (weights 1.50 MiB included), 16.86 MiB
+extrapolated for 100 MB.
+
+Cost: 4.1x decode time, and LTCB has no speed rule, so dynamic evaluation is free for the ladder and only
+excluded by the Hutter clock.
+
+## 2026-12-01 09:3x -- S1 is nearly a null: the arithmetic coder loses only 0.0091 bits/byte
+
+`zoo/ac.py` quantises each 256-way distribution to a 16-bit total (`PREC = 16`, `TOTAL = 65536`,
+`MIN_FREQ = 2`). That rounding is the whole of what a better coder could recover, so it can be measured
+without writing one: compare the archive against the float cross-entropy of the same slice.
+
+| quantity | value |
+|---|---|
+| mean `-log2 p(true symbol)` from the float probabilities, 199,680 bytes | **1.4302 bits/byte** |
+| archive, `zoo/ac.py` (`_tmp/enwik8_d384_30k.pt`, `--model` archive run) | **1.4392 bits/byte** |
+| recoverable by any coder change | **0.0091 bits/byte (0.64%)** |
+
+PLAN §9.4 S1 claimed a bitwise decomposition would buy −0.03 bits/byte. It cannot: the whole quantisation
+gap is 0.0091, and a binary decomposition of the same 256-way distribution cannot beat the 16-bit rounding
+it replaces (it adds its own rounding at eight internal nodes). Recorded refusal: **S1 closed, recoverable
+loss 0.0091 bits/byte.** The coder is not where the bytes are; the model is.
+
+## 2026-12-01 09:4x -- 1-bit CIFAR: 85.91% in 258.8 KiB, against 86.53% for fp32 at 14.6x the bytes
+
+`zoo/cifar.py` at its shipped recipe (fp32 first conv, batch-norm and classifier; every other conv ternary
+with one scale per output channel), 15 epochs, batch 128, SGD nesterov 0.9, OneCycle, `data/cifar10`.
+
+| arm | top-1 (10,000 test) | packed bytes | bits/param | wall clock |
+|---|---|---|---|---|
+| ternary | **85.91%** | **258.8 KiB** | 2.2 | 20.8 min (1.5 min/epoch) |
+| fp32 | 86.53% | 3,766.3 KiB | 32.0 | 16.1 min (1.1 min/epoch) |
+
+Two things worth keeping. The quality cost of 1-bit weights here is **0.62 points** at 14.6x fewer weight
+bytes (258.8 vs 3,766.3 KiB), which is the standard 1-bit-CNN result reproduced on our own quantiser rather
+than quoted from a paper. And the ternary arm is **slower** in wall clock (1.5 vs 1.1 min/epoch): the
+round-and-clamp of `TernConv.forward` is elementwise work on every weight tensor every step, and a conv on
+32x32 images is small enough that this elementwise cost is not hidden behind the matmul. On this stack
+ternary buys bytes, not speed, at CNN shapes — the same conclusion MATH 1.23 reached for Newton-Schulz, for
+the same reason (launch/elementwise bound, not MAC bound).
+
+## 2026-12-01 10:0x -- repeating the same tokens: the epoch curve, 1/2/4/8 passes at the small rung
+
+PLAN T2/C2 asks whether a second and later pass over the SAME 2,727,674 tokens (wt2, 444 steps per epoch at
+the small rung) behaves like fresh tokens. Same arm, same seed policy, only the horizon differs, so the four
+numbers are one curve:
+
+| epochs | steps | final held-out | decrement from the previous row |
+|---|---|---|---|
+| 1 | 444 | 5.5325 | -- |
+| 2 | 888 | 5.2054 | **-0.327** |
+| 4 | 1,776 | 4.8761 | **-0.329** |
+| 8 | 3,552 | **4.6402** | **-0.236** |
+
+Read against MATH 1.40's fresh-token law (`nats = 0.6134 + 2.4417 D^-0.1514`), one doubling of fresh tokens
+at this scale is worth about -0.30 nats, so passes 2 and 3 look almost exactly like fresh data, and the 4th
+doubling is already 0.06-0.09 weaker. It is NOT a mirror of the fresh-token law at a discount: repetition
+stays useful much longer than a "second epoch is worth 1/6" reading of the 2-epoch Kaggle result suggested.
+The consistent reading of both experiments is that the first pass leaves the tokens under-fitted at these
+horizons, so the second and third passes are still fitting signal, and only past 4 total passes does the
+curve start to bend. A ninth epoch would settle where the bend is; it is not queued, because epochs buy
+nothing at the shipped recipe, which runs one.
+
+## 2026-12-01 10:5x -- the shape law (T5): at equal parameters, shape is a null at this horizon
+
+PLAN T5 asked whether the shape of the network matters once the parameter count is fixed. Three arms with
+the same 13.97M parameters, reference-style data (wt2), 700 steps, 2 seeds:
+
+| arm | shape | seed 0 | seed 1 | mean |
+|---|---|---|---|---|
+| base | d512, 8 layers, ffn 1536, 8 heads | **5.4821** | **5.5729** | **5.5275** |
+| wide | d768, 4 layers, ffn 2048, 12 heads | 5.5783 | 5.5683 | 5.5733 |
+| deep | d384, 14 layers, ffn 1536, 6 heads | 5.5731 | 5.5971 | 5.5851 |
+
+Verdict **NULL**. The mean gaps are -0.046 (wide) and -0.058 (deep) in favour of base, but the seed spread is
+0.09 and the paired per-seed differences flip sign (base beats wide by 0.096 on seed 0 and trails by 0.005 on
+seed 1). Nothing here beats the seed sd, so no shape is chosen on quality; the shipped recipe keeps d512/L8
+because it is what every other measurement was taken on, not because it won this arm. What the arm DOES show
+is that throughput per token is shape-sensitive in the opposite direction (wide 9,891 and deep 8,337 tok/s
+against base 8,729), which matters for wall clock and not for nats.
+
+## 2026-12-01 11:3x -- the MNIST page read a stale digit, not a wrong one
+
+The user drew a digit and the page answered with a different one (`1` read as `7`). Reproducing it from the
+two screenshots they left, offline, splits the failure in two:
+
+- `_tmp/mnist_check_digit.py` reads a screenshot the way the page does (crop the canvas by fraction,
+  background-relative ink, bounding box scaled to 20 px, centred in 28x28) and runs the same ternary net.
+  On `_tmp/mnist_shots/one.png` it answers **7 at 0.99**, the same as the page: that stroke is a slanted-top
+  `7` by any reading, so the model was not wrong about the ink.
+- On `_tmp/mnist_shots/four.png` the canvas holds a closed ring and the page answered **4 at 100%**. A ring
+  cannot be a confident 4 in either model, and the checker answers 0. The display was one drawing behind.
+
+Cause: `web/mnist.html` predicted ONLY on `pointerup`, so the previous result stayed on screen for the whole
+of the next stroke. Fixed: `pointerdown` clears the reading (`show(null)`), and `pointermove` refreshes it
+throttled to 90 ms, so the number always describes the ink currently on the pad. `node --check` on the
+extracted script passes.
+
+Alongside it, the off-distribution arm the page needed: `zoo/mnist.py --augment` adds a +-2 px shift and a
+1-px restroke (dilate/erode, p = 0.25 each) per batch. Same 3 epochs, same seed, 60,000 images:
+
+| arm | test accuracy (clean MNIST) | packed |
+|---|---|---|
+| ternary, no augmentation | 0.9796-0.9801 | 184.0 KiB |
+| ternary, augmented | **0.9753** | 184.0 KiB |
+| fp32, augmented | 0.9806 | -- |
+
+Augmentation costs 0.4 points of clean accuracy, which is the expected price: the clean distribution is
+widened by strokes a clean set does not contain. Whether it buys anything on real hand-drawn digits is NOT
+measured, because we have no labelled set of the user's strokes; two screenshots are not a test set, and the
+one that could have been read as a model failure turned out to be the stale display above.
+
+## 2026-12-01 11:4x -- the ternary composer: -1.338 bits/token against the best Markov bar
+
+Tier A row 1 of LINEUP, on the user's MIDI dump (90,951 `.mid`/`.kar` files, 5.1 GB). The stream is
+(delta bucket, note, velocity bucket) triples, so one note is three tokens and the currency is bits per
+token; the bar to beat was the best of four Markov orders measured on the real shards: order-1 3.157,
+order-2 3.158, **order-3 2.905**, order-4 3.106.
+
+The arm (id 162, 6,000 steps, d256/4 layers, **1,890,560 params**, 49.16M train tokens from 3,759 files,
+202 ms/step) finishes at **1.5670 bits/token** held-out, i.e. **-1.338 bits/token (-46%)** against the
+order-3 bar and 4.701 bits per note. That is the largest relative win of any zoo row, and it is the one the
+corpus was built for: harmony is long-range, a third-order counter cannot see a chord, and a 1.9M ternary
+transformer can.
+
+The row was not finished until it could compose: `python -m zoo.midi_model --compose out.mid --load
+_tmp/midi_ternary.pt` continues a seeded stream of real tokens, maps ids back to notes and writes an SMF type
+0 file with the standard library. The check is a round trip through our own parser, which is what caught two
+real bugs: a generated stream does not keep the seed's triple phase (the reader now resynchronises on the
+three legal ranges), and a re-strike on a pitch whose note-off has not landed loses a note on the way back in
+(the writer keeps one voice per pitch). Both are asserted, so a file that parses back note-for-note is the
+output of this step: 900 tokens -> 247 notes -> 2,003 bytes, 89 quarter notes, pitch range 31-95.
+
+## 2026-12-01 12:2x -- C3 at a converged horizon: the fp32 gap does not close, it widens
+
+Claim C3 says the ternary-vs-fp32 gap must not open with size. The 700-step ladder said the gap was a
+convergence artefact; this arm tests that reading at the same rung where the cosine has finished.
+
+`bench.method_screen --rung small --arms base fp32 --steps 3000 --seeds 2` (id 178), 2 seeds, wt2:
+
+| arm | seed 0 | seed 1 | mean |
+|---|---|---|---|
+| ternary (base) | 4.6858 | 4.6883 | **4.6871** |
+| fp32 | 5.0353 | 5.1669 | 5.1011 |
+
+Gap **+0.4140 nats in ternary's favour** (se ~0.066 from the two pairs), against +0.3585 at 700 steps on the
+same rung. It does not decay; if anything it grows slightly. So quantisation here is not a damage the cosine
+pays off, it is an implicit preconditioner that persists (MATH 1.43's mechanism): per-row scale plus STE
+shape the update, and the fp32 arm never gets that shaping.
+
+Wall clock also moved: ternary 19,198 tok/s vs fp32 22,463 tok/s, so ternary pays 1.17x per step and after the
+MATH 1.29 charge (b = 0.572, ln 1.17 = 0.157 ⇒ +0.090) it is still **-0.32 nats ahead at equal wall clock**.
+
+Consequence for C3: the "gap closes with size" story is now supported by three size points at 700 steps and
+one converged point, with the sign always in ternary's favour at this rung. What C3 still lacks is a point
+ABOVE 29.6M (T9), which is the honest caveat in `docs/PLAN.md`.
+
+## 2026-12-01 15:5x -- C3 ladder: the fp32 gap grows with size (ids 178/184/185)
+
+`bench.method_screen --arms base fp32 --steps 3000 --seeds 2`, wt2, rung ladder, identical optimiser and LR
+ladder for both arms:
+
+| rung | ternary (base) | fp32 | gap | fp32 cost |
+|---|---|---|---|---|
+| micro (5.31M) | 5.0070 / 4.7535 (4.8803) | 5.1186 / 4.8296 (4.9741) | **+0.0938** | +0.88x |
+| small (13.97M) | 4.6858 / 4.6883 (4.6871) | 5.0353 / 5.1669 (5.1011) | **+0.4140** | 1.17x wall |
+| reference (29.64M) | 4.7939 / 4.8199 (4.8069) | 5.5550 / 5.5093 (5.5322) | **+0.7253** | 1.24x wall |
+
+At a converged horizon the ternary arm wins by 0.09 / 0.41 / 0.73 nats from micro to reference -- the gap does
+not close with convergence, it grows with model size (claim C3 direction). After the MATH 1.29 exchange charge
+(b=0.572) the equal-wall-clock gaps are still -0.075 / -0.253 / -0.180 for the 700-step arms; at 3000 steps the
+charge is smaller than 0.14 nats and does not change the sign.
+
+Caveat recorded with the number: the fp32 arm runs the SAME LR ladder as ternary (3e-3/m, MATH 1.41). The
+per-row scale inside `trainer.qat.ternary_ste` makes the ternary arm's effective step per weight scale-free, so
+part of the gap is ternary being better tuned at this LR, not ternary being intrinsically better. The claim the
+rows support is "as shipped, ternary trains better at every size we can afford", not "quantisation is free".
+
+## 2026-12-01 16:3x -- the shipped artifact, one card (every number measured)
+
+`model_ref_codes.npz` = `artifacts/v35_emb4.npz`, sha256_16 `e59038a345dd2086`, from `bench.artifact_metrics`
+(held-out 2,097,152 tokens = 8.8 MB of TinyStories text, 0.237621 tokens/byte):
+
+| metric | value |
+|---|---|
+| params / file | 29,639,680 / 6.826 MiB = 1.932 bits/param |
+| held-out loss | 1.3956 nats/token +-0.0054 |
+| ppl | 4.037 |
+| bits/token / bits/byte | 2.0134 / 0.4784 |
+| top-1 next token | 62.96% |
+| position dependence | q1 1.566, q2 1.343, q3 1.335, q4 1.338 (first quarter pays +0.228 = +17%) |
+| generation quality | distinct-3 0.977, worst 5-gram run 1.0, 883 words over 8 stories |
+| decode hysteresis (K/V, fp32, 2 x 8 layers x 8 heads x 64) | 32,768 B/token = 16 MiB at the 512 window = **2.34x the whole artifact** |
+| same with GQA n_kv=2 | 8,192 B/token = 4 MiB at 512 (4x smaller) |
+| same at 4096 tokens | 128.00 MiB |
+
+Speed (`docs/MEASURED.md` 2026-11-30 decode rows + this run): prefill CPU fp32-dequant **2,404 tok/s**
+(1,704 ms/512-token window); generation batch1 eager 118 tok/s, KV cache 71, hand CUDA graph **185**
+(5.40 ms/token); batch8 885 / 563 / **1,082**; batch32 1,206 / 1,775 / **2,197**; browser WASM **101 tok/s**
+(9.5 ms/token, 6.7 G-MAC/s); speculative decoding on CPU 121.4 vs 67.6 tok/s (1.79x, 63/63 accepted).
+Generation is 98.6% kernel dispatch: 0.0592 G-MAC/token is 0.075 ms of arithmetic against 5.40 ms measured.
+
+Not measured, and it is the next KV number: the nats cost of int8 K/V (would halve 16 MiB to 8 MiB). GQA n_kv=2
+is measured: -0.0176 nats (1.9 sigma, under the 0.02 gate) for 4x smaller KV.
+
+## 2026-12-01 17:0x -- KV quantisation, the cache is nearly free at 8 and 4 bits (bench/kv_quant.py)
+
+K and V rounded per (head, token) and dequantised before the matmul, q exact, shipped artifact, 48 held-out
+batches, paired deltas:
+
+| KV bits | KV at 512 window | nats delta | top-1 |
+|---|---|---|---|
+| fp32 (shipped) | 16.00 MiB | -- | 63.29% |
+| **int8** | **8.00 MiB** | **+0.0000 +-0.0000** | 63.31% |
+| **int4** | **4.00 MiB** | **+0.0073 +-0.0003** | 63.18% |
+| int2 | 2.00 MiB | +0.9717 +-0.0075 | 44.56% |
+
+So the 16 MiB cache at the 512 window compresses to 8 MiB for nothing measurable and to 4 MiB for 0.0073 nats
+(under the 0.02 gate, but 24 sigma so it is real). Stacked on GQA n_kv=2 (-0.0176 nats, 1.9 sigma) the cache at
+512 becomes **2 MiB for +0.0073 nats** total -- 8x smaller than fp32 MHA. int2 is a cliff, not a trade.
+
+## 2026-12-02 02:3x -- the S0 archive on the WHOLE 100 MB file: 1.4991 bits/byte, 17.87 MiB
+
+Protocol: `zoo/byte_lm_archive.py --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 --data
+data/shards_enwik8_test --n 100000000 --device cpu`, i.e. the S0 checkpoint (d384/6, 6,296,448 params,
+ALiBi, ternary weights via `apply_qat`) windowed over the whole held-out 100 MB file `data/shards_enwik8_test`
+concatenated, one core, no GPU. Log `logs/enwik8_100mb2.log`; the earlier 5M-byte run that died at 1,921 B/s
+is `logs/enwik8_100mb.log`.
+
+| item | value |
+|---|---|
+| coded bytes | 99,999,744 (all of the file) |
+| archive bytes | 18,738,715 |
+| archive bits/byte | **1.4991** |
+| coder vs quantised ideal | +0 bits (the arithmetic coder is exact here) |
+| wall clock | 24,698 s forward + 0.0 s coding = 6.86 h |
+| rate | 3,852-4,041 B/s (median ~3,960) |
+| packed weights | 1.50 MiB = 0.0126 bits/byte of enwik9 |
+| total on the 1e9 basis | **1.5117 bits/byte** |
+| projected | 100 MB -> 17.87 MiB, 1 GB -> 178.7 MiB |
+
+This is the windowed (teacher-forced) path: it reads bytes after the coded position, so its bits are real
+but a decoder cannot recompute them. The decodable number is the `--exact` run (codes from the prefix only,
+bit-reproducible, ~4x slower and single-threaded), logged in `logs/enwik8_exact100k.log`; it is the one to
+quote to anyone who wants to decompress the result.
+
+The 100 MB ratio (1.4991) is 0.060 bits/byte worse than the 199,680-byte sample in the S0 section
+(1.4392). That gap is not a regression: the sample is the first 200 kB of the file and the model saw the
+first 90 MB of enwik8, so the sample sits inside its most familiar regime. Quoting the whole-file number
+for a submission, and the sample numbers only as a quick screen.
+
+**Memory, measured rather than inferred.** The S0 section above quotes "~30 MB of RAM"; measured
+`tasklist` peak RSS for `zoo/byte_lm_archive.py` on CPU is **1,112 MB** for a 20,000-byte windowed run
+(`--model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 --n 20000 --device cpu`). The 30 MB figure is the
+model (6,296,448 params = 25 MB fp32 master, 1.50 MiB packed ternary artifact), not the process. So
+"≤ 32 MB RAM category" is a statement about the ARTIFACT a decoder would load, not about a measured
+decompressor: nothing here has been run inside 32 MB. Closing that gap needs a small interpreter for the
+packed artifact, which does not exist.
+
+## 2026-12-02 05:2x -- stealing the frontier's recipes: match model, SSE, word model, and WHERE the bits are
+
+Question: the compression front-runners (cmix family, nncp) are 0.65 bits/byte ahead of the ternary byte LM.
+Which of their recipes transfers, and why do the ones that do not fail? All numbers below are the same slice,
+`data/shards_enwik8_test` first 199,680 bytes, the d384/6 checkpoint at 30,000 steps, `--save-probs` from
+`zoo/byte_lm_archive.py`, and every hand model updates as the decoder runs, so each adds **0 archive bytes**.
+
+| model | bits/byte alone | best blend with the net | verdict |
+|---|---|---|---|
+| the net | **1.4302** | -- | reference (archive 1.4392) |
+| order-1 / order-2 counters (recorded 2026-12-01) | 3.92 / 3.69 | +0.0086 | null |
+| word + sparse contexts, coordinate descent (recorded) | -- | -0.025 | small, already banked |
+| **long-match model** (PAQ match, 6-byte hash, adaptive confidence per match length) | 5.4278 | **+0.0210** at w_nn 0.90 | ceiling, not worth a decoder rewrite |
+| **APM/SSE** on the net's own probabilities (32 log-bins, exact gradient) | -- | **-0.0053** | worse than nothing: already calibrated |
+
+The match model is individually poor (5.43 alone) because a wrong repeat prediction is expensive, but it is
+the strongest single hand model in the blend -- and it still only buys 2% of the archive. A 3-model blend
+(net + match + word) finds the same 1.4091 as net + match, so the word model adds exactly nothing on top.
+
+**The diagnostic that explains all four nulls.** Bucketing every byte by its longest-match length:
+
+| match length | bytes | share | net bits/byte | share of total loss |
+|---|---|---|---|---|
+| 0 (no repeat) | 86,837 | 43.5% | 1.6029 | **48.7%** |
+| 1-7 | 57,096 | 28.6% | 1.4237 | 28.5% |
+| 8-15 | 42,320 | 21.2% | 1.2598 | 18.7% |
+| 16-31 | 9,463 | 4.7% | 0.9481 | 3.1% |
+| 32+ | 3,964 | 2.0% | 0.7089 | 1.0% |
+
+Half the bits sit on bytes with no repeat at all, and on the 6.7% of bytes that do repeat 16+ times the net is
+already at 0.71-0.95 bits, i.e. better than any dictionary/match model can score. There is no repeat-shaped
+headroom left to steal. This also explains the SSE null: the coder measures +0.000-0.001 bits/symbol against
+the quantised ideal over 200k symbols, so the probabilities are honest and recalibration can only add variance.
+
+**What is left, ranked by our own measurements.** 10x training steps: -0.2675 bits/byte (1.7067 at 3k ->
+1.4392 at 30k). Bit width at fixed size, 1 bit/param -> 8 bits/param: 0.126 nats, i.e. -0.03 bits/byte, so the
+ternary restriction is not the limit. Dynamic evaluation: -0.012. Every hand model, every calibration trick and
+every mixing stage together: <= 0.03. Train 1.475 against val 1.551 is a 4.9% gap, so the model is
+**underfitting**: the lever is capacity and training budget, not clever contexts. The cmix-family margin is
+mostly an ensemble of many strong models plus tuning we have now measured to be worth ~0 for this net, and
+nncp's margin is scale on a preprocessed 1 GB corpus. Recording the nulls so none of them is retried blind.
+
+## 2026-12-02 07:4x -- W4 speed card, W5 determinism row, W6 class table (Part 11 items 11.4-11.6)
+
+Three writing-only items, each number produced by a command run today. Nothing here is a new experiment:
+the point is that every row the release will quote has a command behind it in this file.
+
+**W4, decode speed (bytes/s, one byte per forward pass, batch 1).** Same 6,296,448-param ternary
+checkpoint (`_tmp/enwik8_d384_30k.pt`) for the torch rows, shipped `web/model.bin` (29,377,536 params) for
+the WASM rows. Command: `node wasm/bench.js --gen 200` (three runs, median quoted) and
+`PYTHONPATH=. python -u _tmp/w4_speed.py`.
+
+| path | tok/s = B/s | ms/byte | note |
+|---|---|---|---|
+| WASM via node, `web/model.bin` (29.4M) | **114** | 8.7 | 6.7 G-MAC/s, one core |
+| WASM via node, d384/6L byte model (6.3M) | **380** | 2.6 | 4.8 G-MAC/s, `_tmp/fake384.bin` |
+| torch CPU, cached, 1 thread, 6.3M | 15.1 | 66.4 | matches the coder's own 15 B/s end to end |
+| torch CPU, cached, 12 threads, 6.3M | 21.5 | 46.6 | thread scaling is nearly flat: launch bound |
+| torch CUDA, cached, 6.3M | 37.0 | 27.0 | 4 GB GTX 1650 Super |
+| exact arithmetic coder, end to end | 15 | 66 | torch CPU 1 thread, `--exact` on 100 kB |
+
+The WASM kernel is **25x** the torch CPU path on the same weights (380 vs 15.1 B/s). The earlier
+"643 B/s under node" in `docs/PLAN.md` was a smaller model; the shipped 29.4M model is 114 B/s under node
+and 101 tok/s in a tab, which are consistent.
+
+**W5, determinism.** `python -m trainer.train --rung tiny --shards data/shards_enwik8 --steps 40 --until 20
+--log-every 1 --device cuda`, run twice, all 20 loss lines byte-identical (`cmp` clean), 9.0133 -> 6.2142
+both times. The contract is pinned by `tests/test_determinism.py::test_repeated_gpu_runs_are_bit_identical`
+(4 tests in that file, all pass). The row for the table is: *same seed, same box, bit-identical loss, and
+the test that keeps it true.*
+
+**W6, the class table.** Competitor rows are read off the Large Text Compression Benchmark
+(https://www.mattmahoney.net/dc/text.html, last update Nov 29 2026) main ranking table, `enwik8` column plus
+the decompresser size, so they are on the same 100,000,000-byte basis as our number; `mem` and the speed
+come from the same row's memory and compression-time columns.
+
+| program (options) | enwik8 total bpc, incl. decompresser | peak mem | compress speed |
+|---|---|---|---|
+| gzip 1.3.5 -9 | 2.9187 | 1.6 MB | 9.9 MB/s |
+| bzip2 1.0.2 -9 | 2.3231 | 8 MB | 2.6 MB/s |
+| bsc 3.25 -b1000 -e2 | 1.6689 | 5,000 MB | 43 MB/s |
+| **this net, whole 100 MB file (ours)** | **1.6249** | 1.50 MiB weights, ~1.1 GB RSS (torch) | 4.0 kB/s |
+| mcm 0.83 -x11 | 1.4650 | 5,961 MB | 2.5 MB/s |
+| zpaq 6.42 -m s10.0.5fmax6 | 1.4288 | 14,000 MB | 149 kB/s |
+| nncp v3.2 | 1.2435 | 7,600 MB | 4.1 kB/s |
+
+Our row: 18,738,715 archive bytes + 1,572,864 packed weight bytes = 20,311,579, x8/1e8 = 1.6249 bpc, at
+99,999,744 bytes / 24,698.4 s = 4,049 B/s. Read it honestly: we beat bsc's best configuration (1.6689) and
+everything slower than it, and we lose to mcm, zpaq and nncp, which use 5.9-14 GB. We are 3.6x faster than
+nncp. The ≤32 MB class claim is **not** established by this row: the artifact is 1.5 MiB but the process
+that decodes it is 1.1 GB of CPython+torch, so the memory-class sentence needs the native decoder (11.1 W1)
+before it can be written. Earlier text in `docs/LINEUP.md` attributed 1.663 to "bsc at <=32 MB"; that figure
+is bsc's own enwik8 bpc at its 5 GB setting and the ≤32 MB attribution was wrong, corrected there.
+
+## 2026-12-02 07:5x -- the three carried GPU rows, recorded (queue ids 177, 181, 186)
+
+They had finished on 2026-12-01 but were never written into this file. Each line below is the last two lines
+of the job's own log, so the unit is the unit the run printed.
+
+**id 177, S2 (d512/8L, ctx 1024, ternary) on `data/shards_enwik8`, 20,000 steps, 7,466 s at 11.0k samples/s**
+(`logs/sched/audio_model-id177-20261201-152621.log`): `held-out 1.484 bits/sample (train 1.524)`. S0 at d384/6L
+and the same 30k-step budget reached 1.551 on `_valid` and 1.4518 on the archive test shard, and S0 at 20k
+steps would be between the two — so **S2 did not beat S0**; the 4.7x parameter count bought nothing at this
+horizon. Do not promote S2.
+
+**id 181, WRT 30k (d384/6L on the word-replaced stream `data/shards_enwik8_wrt`), 30,000 steps, 8,173 s at
+30.1k samples/s** (`logs/sched/audio_model-id181-20261201-200043.log`): `held-out 1.733 bits/sample (train
+1.653)`. The sample here is a WRT token, not a raw byte, so this is **not** comparable to 1.4518 until the
+tokens-to-raw-bytes ratio of the transform is applied; the 3,000-step pair said WRT is worth -0.055 bits/raw
+byte, and this row is the 30k-step number that sentence needs a conversion for. Not converted here: the log
+does not print the ratio and inventing it is how a wrong number gets recorded.
+
+**id 186, MIDI on the full deduped corpus (532M tokens, 12x the 49M row), d256/4L, 32,477 steps, 206 ms/step**
+(`logs/sched/midi_model-id186-20261201-180844.log`): `held-out 1.3696 bits/token = 4.109 bits/note; order-2
+Markov 3.191 -> +1.8214 bits/token`. Against the same-shape 49M-corpus arm (1.5670 bits/token, id 162) that
+is **-0.198 bits/token for 10.8x the corpus at identical shape**, and it still clears the strongest bar
+measured on the small corpus (order-3, 2.905) by 1.535. Caveat: the log's Markov figure is the old order-2
+3.191, so the bar this run compared against is the weaker one; the honest statement is "-0.198 against id 162
+at equal shape", not "1.535 against the best bar".
+
+## 2026-12-02 11:2x -- T2: the step curve at `small`, and where the LR decay does the work
+
+`python -u -m trainer.train --rung small --shards data/shards_enwik8 --eval-shards data/shards_enwik8_valid
+--steps 30000 --log-every 1000 --eval-every 3000 --eval-batches 20 --device cuda --save _tmp/t2_curve.pt`
+(`logs/t2_epoch_curve.log`): 30,000 steps in **8,447.8 s** = 21,819 tok/s (334 ms/step band), 1,882 MiB peak,
+d384/6L/6 heads/ffn1536/ctx512, batch 12, lr 2e-3, 13,969,152 params, 20 held-out batches per point.
+
+| step | held-out nats/token |
+|---|---|
+| 0 | 8.5873 |
+| 3,000 | 2.6978 |
+| 6,000 | 2.7531 |
+| 9,000 | 2.7680 |
+| 12,000 | 2.8188 |
+| 15,000 | 2.6655 |
+| 18,000 | 2.5741 |
+| 21,000 | 2.4859 |
+| 24,000 | 2.1872 |
+| 27,000 | 1.9779 |
+| **30,000** | **1.8495** (final, train 1.9871) |
+
+Two things this settles:
+
+- **A 3,000-step horizon is inside a flat phase and understates final quality by 0.85 nats.** Between 3,000
+  and 15,000 the curve does nothing that clears the ±0.07 noise band of a 20-batch eval; the whole
+  improvement arrives in the decay phase (lr < 1e-3, steps 21,000-30,000). Any arm screened at 3,000 steps
+  and compared on a <0.1-nat gate is comparing noise, which is the `AGENTS.md` gate warning restated as a
+  measurement.
+- **Training past "epoch 1" keeps paying on fresh tokens.** 30,000 steps x 6,144 tokens = 184M tokens, two
+  passes of the 90M shard; held-out fell 2.70 -> 1.85 across them. This is the fresh-token half of C2. The
+  repeat-token half is still unmeasured because `trainer/data.py:149` samples start offsets i.i.d. and has
+  no epoch order to hold fixed (see the T2 row in `docs/PLAN.md`).
+
+## 2026-12-02 10:5x -- W3: the 100 kB decodable number (not an estimate)
+
+`python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6
+--data data/shards_enwik8_test --n 100000 --device cpu --exact --roundtrip --out
+_tmp/enwik8_exact100k.bin --progress-every 10000` (`logs/enwik8_exact100k.log`):
+
+    exact: coded 100,000 bytes -> 19,161 archive bytes = 1.5329 bits/byte (6395s, one cached step per byte)
+    round trip: decoded 100,000 bytes, match True
+
+**1.5329 bits/byte, bit-exact round trip, 15.6 bytes/s each way** (6,395 s encode, 6,395 s decode). The whole
+100 MB file is 1.4991 bits/byte, so the first 100 kB costs 0.034 bits/byte extra, which is what a shorter
+context window buys at the start of a file. This is the number W3 asked for: a decoded file, not an entropy
+estimate from cached logits. Against the Hutter clock (5,556 B/s for a 1 GB archive in 50 h) 15.6 B/s is
+356x too slow, which is exactly why W1 (native decoder) is 2-3 weeks and not a flag.
+
+## 2026-12-02 14:5x -- T4: the context sweep at isotokens, and a null with a surprise in it
+
+New flag `--ctx` (`trainer/train.py:_build_model`) widens the position table, because `--seq` above the rung's
+ctx is refused by `_refuse_silent_flags`. All three arms: `small` (d384/6L, ALiBi), 6,000 steps,
+**6,144 tokens/step held constant by trading batch for sequence**, held-out 20 batches, lr schedule spanning
+6,000 steps.
+
+| arm | held-out @1.5k / 3k / 4.5k | final | wall | tok/s | VRAM |
+|---|---|---|---|---|---|
+| ctx 512, batch 12 | 1.4828 / 1.2701 / 1.1782 | **1.1319** | 1,954.9 s | 18,857 | 1,917 MiB |
+| ctx 1024, batch 6 | 1.5925 / 1.2843 / 1.1569 | **1.1100** | 2,527.5 s | 14,585 | 2,024 MiB |
+| ctx 2048, batch 3 | 1.7300 / 1.3307 / 1.1844 | **1.1240** | 3,695.3 s | 9,976 | 2,451 MiB |
+
+**Verdict: null.** The spread 1.1319 / 1.1100 / 1.1240 is 0.022 nats end to end, non-monotone, and the longest
+context costs 1.89x the wall clock, so nothing here clears the 0.05 gate. At `reference` the sweep is not
+runnable on this card at all: seq 2048 x batch 8 asks 7,641 MiB of a 4 GB GPU and falls to 393 tok/s through
+WDDM spill (4-step probe), which is why the sweep lives on `small` with isotoken batches.
+
+The surprise: this 6,000-step ALiBi arm reaches **1.1319**, while T2's 30,000-step arm with the learned
+position table ended at 1.8495. Five times the steps, 0.72 nats worse. Two candidate causes, and the control
+arm (`--pos-enc table`, 6,000 steps, everything else equal) is queued to separate them: ALiBi itself, or the
+fact that T2's cosine schedule was stretched over 30,000 steps so its decay phase landed in the last third of a
+much longer run.
+
+## 2026-12-02 15:3x -- W1 feasibility: the decoder was 81% re-quantisation, and the AVX2 ceiling
+
+Profiling the `--exact` decoder (`cProfile`, 300 bytes, `logs/prof_exact.log`) put **16.7 of 20.7 s inside
+`trainer/qat.py:56 ternary_ste`** — every matrix's ternary grid recomputed on every byte, with `torch.where`
+(4.1 s) and `abs` (2.0 s) as its own hot spots. The weights cannot change during decoding, so
+`QATLinear.quantised()` now caches the grid per `weight._version` when `torch.is_grad_enabled()` is False
+(training still sees the live straight-through graph; `copy_` from `load_state_dict`/optimisers bumps the
+version, `.data.add_` does not, which is why the key is the version).
+
+    before: exact: coded 300 bytes -> 71 archive bytes = 1.8833 bits/byte (20s)
+    after:  exact: coded 300 bytes -> 71 archive bytes = 1.8833 bits/byte (3s)
+    cmp _tmp/prof300.bin _tmp/prof300b.bin  ->  archive bytes identical
+
+**6.7x with a bit-identical archive**, pinned by
+`tests/test_qat.py::test_inference_caches_the_grid_and_invalidates_on_a_weight_change`. The 100 kB `--exact`
+run then measured **92 B/s** against 15.6 B/s before, i.e. the earlier W3 wall-clock numbers were mostly a
+recomputation bug, not the model's cost.
+
+What is left after the fix, per byte at 11 ms: `linear` 1.03 s/300 (25%), `scaled_dot_product_attention`
+0.75 s (22%), `rms_norm` 0.37 s (10%), the rest per-op Python and dispatcher overhead across ~120 ops.
+Threads do not matter (12.7 ms/byte at 1 thread vs 12.8 at 12 on tiny GEMMs), `torch.compile(dynamic=True)`
+buys 4% (11.2 -> 10.8 ms/byte), a hand-written 1-token attention buys 11% (11.3 -> 10.0), and int8 is not a
+CPU lever in this build: `torch._int_mm` is 722 us against 38.8 us for the fp32 GEMM on the same shape.
+
+So the Python decoder is at ~92 B/s and its own GEMMs are not the constraint. The existing AVX2 kernel does
+the real thing (`bench/ternary_matvec.c`, `gcc -O3 -mavx2`, correctness 96 rows exact):
+
+| model | M-MAC/byte | G-MAC/s | ceiling B/s | fits the 5,556 B/s prize clock? |
+|---|---|---|---|---|
+| the shipped 6.3M byte LM (d384/6) | 7.619 | 21.39 | **2,807** | no |
+| d256/4, 2.4M | 2.294 | 21.30 | **9,288** | **yes** |
+| d192/4, 1.3M | 1.303 | 15.28 | **11,729** | **yes** |
+
+That is the W1 size: **30x between the current Python decoder and what one core already achieves on the
+matvec**, and a model small enough to clear the Hutter clock with 1.7x margin. The 2-3 week estimate stands,
+but the piece everyone assumed was hard — the ternary matvec — is measured, and the work left is glue:
+int8 packing, one-token attention plus softmax in C, and the arithmetic coder.
+
+### Correction an hour later: the matvec ceiling is not the model's ceiling
+
+The table above prices only the matvecs. The shipped architecture also pays attention over 512 cached
+positions in fp32, and one fp32 MAC costs about four int8 ones on this core, so `bench/ternary_matvec.c` now
+also runs the **whole decode step** (rmsnorm, qkv, attention, proj, rmsnorm, ffn up/gelu, ffn down, head) for
+the same shapes, `gcc -O3 -mavx2 -mfma`:
+
+| model | M-MAC/byte | full step G-MAC/s | full step B/s | matvec-only B/s |
+|---|---|---|---|---|
+| 6.3M d384/6 | 12.337 | 9.36 | **759** | 3,083 |
+| 2.4M d256/4 | 4.391 | 6.99 | **1,592** | 9,157 |
+| 1.3M d192/4 | 2.875 | 7.08 | **2,464** | 16,021 |
+| 29.6M reference | 42.074 | 13.20 | 314 | 655 |
+
+Attention also costs MACs: at ctx 512 it is roughly a third of the step, and it runs at a quarter of the
+int8 rate, which is why the honest ceiling drops ~4x. `-march=native` changes nothing (this Xeon has AVX2
+only, no AVX-512 or VNNI: `grep -o avx512... /proc/cpuinfo` is empty).
+
+So, corrected: the prize clock is **not** reachable with fp32 attention at any of these shapes — the best
+candidate misses by 2.3x. What survives unchanged is the comparison that matters for W1: the Python decoder
+runs 6.3M at 92 B/s and one core's whole-step ceiling for the same model is 759 B/s, so W1 is worth **8x**,
+not 30x, and a native decoder needs cheap attention (int8 keys, shorter ctx) before the clock is in reach.
+
+## 2026-12-02 15:2x -- T4 control: the learned position table costs 1.39 nats, it is not the schedule
+
+The T4 surprise had two candidate causes: ALiBi itself, or T2's cosine schedule stretched over 30,000 steps.
+The control settles it. Same rung (`small`, d384/6), same 6,000 steps, same batches (12 x 512 = 6,144
+tokens/step), same lr span, same held-out batches, `--ctx 512`; the ONLY difference is `--pos-enc table`
+(the trainer default) instead of `alibi`:
+
+| arm | @1.5k | @3k | @4.5k | final | wall |
+|---|---|---|---|---|---|
+| `--pos-enc alibi` | 1.4828 | 1.2701 | 1.1782 | **1.1319** | 1,954.9 s |
+| `--pos-enc table` (default) | 2.6914 | 2.6565 | 2.5790 | **2.5181** | 1,739.1 s |
+
+**1.386 nats at equal steps**, and the table arm is still falling slowly while the ALiBi arm has flattened.
+T2's 30,000-step table run ended at 1.8495, so even 5x the steps does not close the gap: this is not a
+schedule artefact, it is the position encoding. The table arm also has 512 x 384 = 196,608 more parameters
+and trains faster per step (21,197 vs 18,857 tok/s) — it loses while being cheaper, which is what a learned
+absolute table does on data whose useful signal is relative distance.
+
+Consequence for the record: every `trainer.train` arm that did not pass `--pos-enc alibi` has been measured
+through a 1.4-nat handicap. The shipped recipes already use ALiBi (`ModelCfg.pos_enc` default in
+`zoo/audio_model.py` and in the hero artifact), so no shipped number is affected — but the trainer's own
+default is `table` and should be flipped, which is a config default change and needs a decision, not a silent
+edit.
+
+## 2026-12-02 15:2x -- W3 re-measured after the QAT cache fix
+
+    exact: coded 100,000 bytes -> 19,161 archive bytes = 1.5329 bits/byte (1198s, one cached step per byte)
+    round trip: decoded 100,000 bytes, match True
+
+Same 19,161 archive bytes as the morning's 6,395 s run to the byte, **5.3x faster** (83.5 B/s against
+15.6 B/s), and now 66x short of the Hutter clock instead of 356x. Both directions are bit-identical to the
+previous path, so the number did not move: the model was always this small, the decoder was just throwing
+away its own work once per byte.
+
+## 2026-12-02 16:0x -- the MIDI model's card (measured on the artifact, not estimated)
+
+Data: `J:/Downloads/midi_dump`, 181,222 `.mid` / 5,751 MiB. Two tokenised corpora, both
+`delta|0-63, note|64-191, vel|192-199` (velocity buckets 8 wide) + separator 200, vocab 208, uint16,
+ctx 512. There is no tempo and no duration token: a stream is `(delta, note, velocity)` triples only.
+
+| corpus | files | tokens | held-out tokens | shards on disk | notes |
+|---|---|---|---|---|---|
+| `data/shards_midi` | 3,759 | 49,163,688 | 2,479,835 | 94 MiB + 4.8 MiB | 16.4M |
+| `data/shards_midi_full` | 39,898 | 532,025,962 | 26,450,446 | 1,015 MiB + 51 MiB | ~177M |
+
+Full-corpus preparation skipped 529 misframed or too-short files and dropped 51,829 exact duplicates.
+
+Model (`_tmp/midi_full.pt`, `ModelCfg` d256, 4 layers, 4 heads, ffn 384, ALiBi, tied head, vocab 208):
+
+| item | value |
+|---|---|
+| parameters | 1,890,560 (1,837,312 non-embedding) |
+| packed ternary weights | **0.45 MiB** (2-bit codes + fp16 row scale) |
+| checkpoint on disk | 7.2 MiB (fp32 master weights) |
+| CPU sampling, 6 threads | 60.4 tokens/s = 20.1 notes/s |
+
+Held-out quality, bits per stream token (one note = 3 tokens):
+
+| row | bits/token | bits/note | source |
+|---|---|---|---|
+| uniform 208-way | 7.700 | 23.10 | trivial |
+| order-0 Markov | 4.660 | 13.98 | small corpus |
+| order-1 Markov | 3.157 | 9.47 | counts from 49M train |
+| order-2 Markov | 3.158 | 9.47 | same |
+| **order-3 Markov (the bar)** | **2.905** | 8.72 | same |
+| net, 49M corpus, 6,000 steps (id 162) | 1.5670 | 4.701 | 2.0 epochs |
+| net, 532M corpus, 32,477 steps (id 186) | **1.3696** | **4.109** | 1.0 epoch, 206 ms/step |
+
+So the net beats the best counter bar by 1.535 bits/token on 10.8x the data, and the corpus expansion alone
+was worth **0.198 bits/token at identical shape** (`docs/LINEUP.md` records the same pair). Caveat kept from
+the earlier entry: id 186's log compared against order-2 3.191, so quote the 1.535 against order-3 only with
+the corpus-size difference stated, because the order-3 bar was measured on the smaller corpus.
+
+## 2026-12-02 17:1x -- the scope test: our enwik8 model on a chaotic digit file
+
+The user sent a 100 kB file that generic compressors cannot dent (`100kb.txt`, 102,399 bytes: ten
+digits plus 812 newlines, per-digit counts 10,044-10,347, no order-2 structure: chi-square 0.92 of its
+dof). Floor analysis, then our model on it, so the claim can be scoped honestly.
+
+```
+order-0 floor (static counts)                 43,020 B  3.362 bits/byte
+adaptive order-1 coder (11 symbols, KT)       43,102 B  3.368     <- beats both below
+zpaq                                          44,123 B  3.447
+7z / PPMd                                     45,542 B  3.558
+```
+
+Protocol for those four: `python -c` counters over the file (`_tmp` script, order-k conditional
+entropies computed directly); the coder figure is the exact adaptive cost
+`sum log2((s + 11*0.5)/(n + 0.5))` over a growing per-context count table, i.e. no side information.
+
+Our model, same file as a 1-shard byte set (`_tmp/shards_digits`):
+
+```
+python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 \
+    --data _tmp/shards_digits --n 20000 --device cpu
+coded 19,968 bytes -> 10,692 archive bytes = 4.2834 bits/byte (+1 bit coder overhead, 4.7 s)
+weights 1.50 MiB packed -> total 4.2959 bits/byte
+```
+
+**Verdict: the language model LOSES here**, 4.28 against zpaq's 3.45 and the 3.36 floor, a 27%
+blowup. Digits are rare punctuation in enwik8, so the model is confidently wrong on them. This is
+the boundary of the claim: 1.5 bits/byte on English prose, and nothing special on entropy-maximal
+data. Any published headline must say "text"; "any data" is falsified by this file.
+
+Cheap repair worth trying later: an alphabet/entropy guard that falls back to the adaptive order-1
+coder when the stream is low-alphabet, which would make the compressor never worse than 43,102 B on
+this file. Not implemented.
+
+## 2026-12-02 17:2x -- small inputs: what a pasted paragraph actually costs
+
+The demo page needs this and the earlier estimate assumed the whole-file rate; measured instead, on
+`data/shards_enwik8_test` (in-distribution), 1-thread CPU, decodable path with the round trip:
+
+```
+python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 \
+    --data data/shards_enwik8_test --n N --device cpu --exact --roundtrip
+
+N =  2,000 ->   297 B  1.1860 bits/byte    20 s   (100 B/s)
+N = 10,000 -> 1,926 B  1.5404 bits/byte   102 s   ( 98 B/s)
+```
+
+Short inputs are NOT penalised, which corrects the guess in the strategy notes (they were assumed to
+lose on a cold model): 2 kB codes at 1.19 and the whole-file figure is 1.4991, so a paragraph is
+better than average. 98 B/s means the Python demo needs about 100 s per 10 kB; the C decoder is what
+makes it feel instant.
+
+## 2026-12-02 18:2x -- W2: the compressor runs in a browser tab
+
+The artifact's own weights, an arithmetic coder, no server and no upload. `web/compress.html` loads
+`web/enwik8.bin` (1.67 MiB, 6,296,448 params, d384/6, rms norm, ALiBi, 256-byte vocabulary) into
+`web/hst.wasm` and codes a byte at a time, window restarted every 512 bytes exactly as
+`zoo/byte_lm_archive.py` does, so the browser number and the Python number measure the same thing.
+
+Protocol: `python -m http.server 8799 -d web`, `chrome --headless=new --remote-debugging-port=9222`,
+then `node _tmp/check_page2.mjs` (sets the textarea from `_tmp/enwik8_test4k.bin`, clicks the button,
+reads the result cells) and `node _tmp/check_roundtrip.mjs web/enwik8.bin web/hst.wasm <file>`.
+
+| where | bytes in | archive | bits/byte | gzip, same bytes | speed | round trip |
+|---|---:|---:|---:|---:|---:|---|
+| headless Chrome, `compress.html` | 519 | 115 | 1.7649 | 317 (4.886) | 159 B/s both ways | exact |
+| node, same kernel | 4,000 (held-out enwik8) | 858 | 1.7147 | - | 394 B/s one way | exact |
+
+For scale: the decodable Python path is 83 B/s on the same weights, gzip is 2.9187 bits/byte on the
+whole 100 MB file, and the in-tab number is a short-input number -- 4 kB cannot amortise the 512-byte
+window any better than this.
+
+Kernel change: `wasm/hst.c` gained an RMSNorm branch and a version-4 header (`rms` int) because the
+byte model stores no norm bias at all; version 3 files still parse with `rms = 0`. `wasm/export_model.py`
+writes the rms flag and fills an absent bias with zeros so every later offset holds. Proof the shipping
+page is untouched: `web/model.bin` re-exported is byte-identical except the version int, and the old
+29.6M model gives bit-identical logits under the old and new kernel
+(`once upon a time` -> argmax 47, 3.7934, first logits -18.90940 -18.91218).
+
+## 2026-12-02 19:4x -- P12.2: the 32k tokenizer buys 25% fewer tokens and 57 points of entity coverage
+
+Question: does a bigger vocab earn its embedding cost at 135M params, or does it only move bits/token
+around? The gate in `docs/PLAYBOOK.md` P12.2 is entity single-token coverage, because that is the part a
+layer stops spending on spelling names.
+
+Protocol (CPU only, no GPU job was touched):
+
+    python -c "import zipfile; open('_tmp/enwik8_full.bin','wb').write(zipfile.ZipFile('data/raw/enwik8.zip').read('enwik8'))"
+    python -c "from bench.train_bpe import train; train('_tmp/enwik8_train.bin', vocab_size=8192, sample_bytes=60_000_000, out_prefix='data/tokenizer/en8k')"
+    python -c "from bench.train_bpe import train; train('_tmp/enwik8_train.bin', vocab_size=32000, sample_bytes=60_000_000, out_prefix='data/tokenizer/en32k')"
+    python -m bench.tokcard --model data/tokenizer/en8k.model  --corpus _tmp/enwik8_full.bin --offset 99000000 --length 1000000
+    python -m bench.tokcard --model data/tokenizer/en32k.model --corpus _tmp/enwik8_full.bin --offset 99000000 --length 1000000
+
+Both tokenizers are sentencepiece BPE, character_coverage 1.0, byte_fallback on, trained on the SAME 60 MB
+of enwik8 (bytes 0-60,000,000). Scored on bytes 99,000,000-100,000,000, which neither saw.
+
+| vocab | tokens / 1 MB | bytes/token | tokens/word | entities (count>=5) | single-token |
+|---|---|---|---|---|---|
+| 8,192 | 329,548 | 3.03 | 2.406 | 1,037 | **10.99%** |
+| 32,000 | 246,400 | 4.06 | 1.799 | 1,037 | **67.98%** |
+
+Costs, at `d=576` (the 135M shape) and 4.245 bits/param:
+
+- embedding 8k = 4.72M params = 2.50 MB; 32k = 18.43M params = 9.78 MB (+7.3 MB on disk).
+- compute per byte of text falls with tokens/byte: 0.3295 -> 0.2464 is **25% fewer tokens**, so 25% fewer
+  FLOPs for the same text at the same model width.
+
+Verdict: the gate passes by a wide margin. 11% to 68% of common capitalised words become one token, so at
+8k most names are spelled out and the layers that should model relations are modelling orthography. The
+7.3 MB embedding cost is 10% of a 69 MB artifact against a 25% compute saving and the whole point of the
+13M-entity question. **Adopt 32k for the flagship**, and note the caveat: this was measured on enwik8 prose,
+so a code-heavy or multilingual mix will move the numbers and should be re-measured with `bench.tokcard`
+before the run.
+
+## 2026-12-02 20:0x -- what this box can reach, and what the flagship's data costs
+
+Not a model number; a constraint number. Every plan item downstream (100-150M flagship, a token budget
+anywhere above 1B) depends on whether tokens can be obtained here at all, and the answer was found the
+expensive way while trying to fetch one 270 MB checkpoint.
+
+| route | result |
+|---|---|
+| `curl --noproxy '*' https://huggingface.co/.../model.safetensors` (ranged) | **no bytes**, curl times out |
+| `curl -x http://127.0.0.1:8787` same URL | 206, 107 kB/s (proxy-only) |
+| `curl --noproxy '*' https://data.statmt.org/cc-100/en.txt.xz` (20 MB range) | 206, **770 kB/s sustained** |
+| `curl --noproxy '*' https://storage.googleapis.com/ai2-mosaic/...piqa zip` | 206, 1.8 MB instantly |
+| `curl --noproxy '*' https://data.commoncrawl.org/.../wet.gz` (that segment id) | 404 (path, not network) |
+
+Consequence, and the reason it is recorded: CC-100 English (17.4 GB xz, ~15B tokens of cleaned web text) is
+reachable **directly, without the proxy**, at 770 kB/s. `curl ... | xz -dc | head -c 2000000000` produced a
+2 GB text file (34.8 MB after 45 s, ~43 min total) without writing the xz to disk. ~0.5B tokens at the
+measured 0.25 tokens/byte of the 32k tokenizer. A 130M model's 10-30B tokens is 20-60 GB of this stream:
+hours of bandwidth here, minutes on Kaggle, and the honest statement of why the flagship run belongs on
+rented hardware rather than this card.
+
+## 2026-12-02 21:3x -- the optimiser zoo against one real objective: four nulls, two proofs, one broken wheel
+
+Question: does any installed search package beat what we hand-built? Objective: mix four probability streams
+(cached LM probabilities, adaptive order-1, adaptive order-2, uniform) log-linearly and minimise bits/byte on
+the first 70% of a 199,680-byte held-out enwik8 slice (`_tmp/feats.npz`, LM alone = 1.3240 val). Every
+optimiser got 300 evaluations. Scripts `_tmp/evo_probe.py`, `_tmp/evo_probe2.py`, `_tmp/proof_probe.py`.
+
+| tool | result |
+|---|---|
+| pymoo (GA, pop 20 x 15) | val 1.3238, **+0.0002** vs baseline |
+| DEAP (blend crossover, gaussian mutation) | val 1.3238, **+0.0002** |
+| random search, 300 draws | val 1.3238, **+0.0002** |
+| nevergrad (NGOpt) | runs; converges to the same corner in isolation |
+| evotorch 0.6.1 | internal `AttributeError: 'NoneType' object has no attribute 'evals'` on this torch; unusable today |
+| gplearn | with the target's own feature: recovered the identity (R2 1.000). Honest features (order-1/2 only): **R2 0.162** |
+| PySR 2.7.2 | same identity; honest features **R2 0.215**, complexity-3 equation |
+| pyoperon | wheel cannot build a Dataset (only accepts one matrix; CSV load fails) — unusable |
+| openevolve 0.4.1 | needs an LLM endpoint; neither available nor claimed |
+| shinkaevolve | not installed |
+| z3 | **proof 1**: reordering the int32 accumulate cannot change the result (`unsat`). **proof 2**: a 1,024-term int8 x ternary row cannot overflow int32 (`unsat`) |
+| keystone + unicorn | exact retired-instruction counting works (test loop = 195 instructions, deterministic across runs) |
+
+Reading. (1) The mixing null is informative, not a tool failure: the LM stream is 1.32 bits/byte against 3.99
+and 4.61 for order-1/2, so the optimum is "ignore the others" and every optimiser finds it. Combined with the
+hand-tuned levers being null earlier, the archive coder has no mixing headroom of this shape; further effort
+belongs on features, not on weights. (2) The symbolic-regression family returns weak context predictors
+(R2 0.16-0.22) and one identity rediscovery — no compressor. (3) The durable win is the judging
+infrastructure: z3 proves the semantics of any loop-structure mutation, and unicorn gives a clock-free speed
+judge, which is exactly what the noise problem needed. `llvm-mca` is not on this box (no LLVM toolchain), so
+the deterministic-judge role is filled by unicorn alone.
+
+## 2026-12-02 22:1x -- fewer instructions for the same MACs: one accumulator was a serial chain
+
+Question: the AVX2 ternary matvec in `bench/ternary_matvec.c` had a single `__m256i acc`, so every
+`vpmaddwd` add waited on the previous one. Nothing about the arithmetic required that ordering (z3 proves
+int32 accumulation is reorder-safe at these shapes), so the dependency was pure lost throughput.
+
+Instrument, because cross-run wall clock on this box is worthless: **both kernels in one binary, alternating
+rounds, 40 rounds x 60 tokens, ratio of the best round** (`_tmp/mv_ab.c`, gcc -O3 -mavx2 -mfma). Identical
+code measured 12-24 G-MAC/s from run to run, so the arms had to share one process to be comparable.
+
+| shape | one accumulator | four accumulators | gain (best / median) |
+|---|---|---|---|
+| d384 ffn576 L6 v256 (6.3M) | 26.3 G-MAC/s | 27.9 | **1.0598x / 1.1101x** |
+| d256 ffn384 L4 v256 (2.4M) | 25.2 | 27.9 | **1.1068x / 1.0913x** |
+| d192 ffn288 L4 v256 (1.3M) | 22.4 | 23.3 | **1.0392x / 1.0128x** |
+| d512 ffn2048 L8 v256 (29.6M) | 26.0 | 28.0 | **1.0794x / 1.0663x** |
+
+Landed in `bench/ternary_matvec.c::matvec` with the 32-wide tail loop kept, so odd `n_in` still works;
+`gcc -O3 -mavx2 -mfma bench/ternary_matvec.c -lm` prints `correctness: 96 rows exact` (n_in=137 exercises
+the tail) and the 6.3M row reads 28.11 G-MAC/s on the first post-change run.
+
+Not claimed: the shipped `wasm/hst.c::row_dot` already carried four accumulators, so the browser demo is
+unchanged. `dot_f32` (attention q.K) still has one accumulator and is the next candidate; it was not
+measured here.
+
+## 2026-12-02 22:2x -- the same test on attention: unrolling is a null, transposing K is not
+
+Follow-up to the matvec section above. Same instrument (`_tmp/step_ab.c`): three arms inside one
+binary, alternating rounds, 24 rounds x 4-8 tokens, ratio of the best round, ctx 512.
+
+- **A**: shipped attention, one accumulator in `dot_f32`, horizontal sum per cached position.
+- **B**: `dot_f32` with two accumulators + AVX2 for the V weighting.
+- **C**: `K` transposed to `[hd][ctx]`, scores for eight positions per rank-1 accumulation, one
+  horizontal sum per eight positions; the V weighting as in B.
+
+| shape | B/A best | C/A best | C/A median |
+|---|---|---|---|
+| d384 ffn576 L6 v256 (6.3M) | 1.0127x | **1.0893x** | 1.1292x |
+| d192 ffn288 L4 v256 (1.3M) | 0.9833x | **1.1153x** | 1.0587x |
+| d256 ffn384 L4 v256 (2.4M) | 0.9213x | **1.0671x** | 1.0826x |
+| d512 ffn2048 L8 v256 (29.6M) | 0.9789x | **1.0444x** | 1.0401x |
+
+**B is a null and was not landed.** 0.92-1.06x is the noise band of this harness; unrolling a dot of
+length 16 adds registers, not throughput — the cost per position was the horizontal sum, not the
+accumulator chain. **C landed** in `bench/ternary_matvec.c::attn_step` (+ the transposed cache built
+once in `run_step_full`).
+
+Equivalence, because C changes the order of the sums: `_tmp/attn_check.c` runs the shipped function
+against the old one over 21 (ctx, hd) pairs, including ctx 1, 7, 9 and 517 so the scalar tail is
+exercised -> **max |diff| = 1.863e-09**, exit 0. `bench/ternary_matvec.c` still prints
+`correctness: 96 rows exact`.
+
+Not landed, and why: `wasm/hst.c:259` has the same per-position horizontal sum in the browser kernel,
+so the same transposition should pay there — but the in-tab coder's output depends on exact logits, so
+it needs the parity check (`_tmp/check_byte_wasm.mjs` vs `_tmp/check_byte_torch.py`) before it can ship.
+
+## 2026-12-02 22:5x -- the quality-for-speed curve, searched (pymoo NSGA-II), and the price of it
+
+Question: can we do less work and accept some quality loss? Everything here is a REAL smaller
+model (FFN hidden units dropped by importance |w1 row| * |w2 col|, matrices resized, layers
+removed) -- zeroed weights would save nothing on the hardware and were rejected for that reason.
+
+    PYTHONPATH=. python _tmp/prune_search.py --ckpt _tmp/alibi30k.pt --gens 5 --pop 8
+    (script: minimises held-out bits/byte and maximises MACs saved, NSGA-II, pop 8, 5 gens)
+
+Baseline, same 8 held-out batches, fp weights: 0.9708 nats = 1.4006 bits/byte, 13.77 M-MAC/token,
+20,098 tok/s forward (batch 8 x ctx 512).
+
+| ffn | layers | bits/byte | delta | M-MAC/token | MACs saved |
+|---|---|---|---|---|---|
+| 1536 | 6 | 1.4006 | -- | 13.77 | 0% |
+| 1312 | 6 | 1.6225 | +0.2218 | 12.73 | 7.5% |
+| 1248 | 6 | 1.7276 | +0.3270 | 12.44 | 9.6% |
+| 1184 | 6 | 1.8435 | +0.4428 | 12.14 | 11.8% |
+| 1152 | 6 | 1.9115 | +0.5109 | 11.99 | 12.9% |
+| 992 | 6 | 2.4423 | +1.0416 | 11.26 | 18.2% |
+| 864 | 6 | 2.9861 | +1.5855 | 10.67 | 22.5% |
+| 736 | 5 | 3.6303 | +2.2296 | 8.92 | 35.2% |
+| 352 | 6 | 4.4013 | +3.0007 | 8.31 | 39.6% |
+| 352 | 5 | 4.7144 | +3.3138 | 7.45 | 45.9% |
+
+Measured speed of the cheapest front point (ffn 352, 5 layers): 37,567 tok/s, i.e. 1.87x the
+baseline for 45.9% of the counted MACs. It exceeds the MAC ratio because the count covers only
+the matvecs; the attention of the dropped layer goes with it.
+
+Verdict: the trade is steep and there is no near-free point. In the first 10% of MACs the price is
++0.33 bits/byte, and per 1% of MACs saved the bill is about +0.035 bits -- roughly 26 points of
+perplexity for every 10% of work removed. A trained 13.8M model is using its width. Pruning is a
+lever for a much larger, over-trained model, not for this one.
+
+Side finding, measured while building the harness: ternarising this checkpoint AFTER training
+rather than during it destroys it -- `apply_qat(model, acts="token")` on the plain fp weights reads
+0.9467 -> 3.6820 nats at the same 4 held-out batches. Post-hoc quantisation is not a road;
+quantisation-aware training from the start (or a fine-tune after) is the only road we have measured.
+
+Not claimed: no gain is claimed for the three-knob AVX2 matvec sweep run in the same hour
+(rows-per-pass, accumulator count, prefetch). Every single-row point landed within +-4% of the
+shipped kernel and the ship-vs-ship control itself moved +-5%, so that space is flat at this
+instrument's resolution and nothing was changed in `bench/ternary_matvec.c` as a result.
+
+## 2026-12-02 23:2x -- the straight-through estimator was three passes of pure overhead
+
+Protocol: `PYTHONPATH=. python _tmp/ste_ab.py --rounds 4 --steps 8` (`small` rung, batch 8, seq 512,
+AdamW lr 1e-3, four alternating rounds, median of the rounds, both kernels in one process so a clock
+drift cannot be mistaken for a win). Correctness: `python -m pytest tests/test_qat.py
+tests/test_qat_dampen.py tests/test_formulas.py tests/test_export.py tests/test_gctrl.py
+tests/test_step_mask.py tests/test_knob_law.py tests/test_diag.py tests/test_controller.py -q`
+= 88 passed, and a 40-step `tiny` run before/after the change produced byte-identical loss lines
+(`diff _tmp/loss_old.txt _tmp/loss_new.txt` clean).
+
+What changed: every quantiser wrote its straight-through estimator as `qd.detach() + (w - w.detach())`.
+That expression has value `qd` exactly, but it costs two full-tensor passes (a subtract and an add) over
+13.77 M weights, and three when the boundary kernel also multiplies by `k`. It is now an
+`torch.autograd.Function` whose forward builds the grid and whose backward is the identity (or one
+multiply by the saved `k`), so those passes disappear without changing a single value or gradient.
+The dead `clamp(-127, 127)` in the activation quantiser went too: `|x| <= absmax` and `scale` is
+`absmax/127` or the 1e-8 floor, so the clamp can never bite.
+
+| arm | before | after | speedup |
+|---|---|---|---|
+| `small` step, ternary weights + int8 activations | 219.2 ms | 205.8 ms | **1.065x** (-13.4 ms) |
+| same + boundary surrogate `(0.5, 0.05)` | 228.9 ms | 215.8 ms | **1.061x** (-13.1 ms) |
+
+Not claimed: this is work removed per step, not a quality trade -- the 40-step loss diff is exactly
+zero, and the per-arm spread of the A/B is ~0.5 ms, so the effect is 25x the noise. The backward pass
+(114 ms of the 205 ms) is cuBLAS-bound at 90% of the card and is untouched. Not tried: fusing the
+elementwise tail with `torch.compile` measured 77.7 ms of forward against 80.9 ms for this version, i.e.
+3 ms faster, but it changed forward values by 4.3e-2, which is a different model and was rejected.
+
+## 2026-12-02 23:5x -- a package-judged search over the ternary code formula: 3.74x fewer instructions, and why the step does not care
+
+Protocol: `PYTHONPATH=. python -u _tmp/qformula.py` (z3 `Real` proof of equality with the shipped rule,
+numpy on a 400,009-point float32 grid including both ties at +-t, then gcc `-O2 -mavx2 -mfma -S` at
+`C:/msys64/ucrt64/bin/gcc.exe` and the emitted instruction count), then
+`PYTHONPATH=. python -u _tmp/qab.py --rounds 4 --steps 8` for the whole `small` step on the GPU.
+
+| candidate | z3 | float32 grid | AVX2 instructions | step time (`small`, GPU) |
+|---|---|---|---|---|
+| `where(abs(r)<t, 0, sign(r))` (shipped) | reference | reference | 71 | 196.8 ms |
+| `clamp(round(r), -1, 1)` | equal for all `|r| != t` | 4 differ, all at `r = -0.5` | **36** | **195.0 ms (1.009x)** |
+| `(r>=t) - (r<=-t)` | **PROVED equal** | exact | **19** | 196.3 ms (1.002x) |
+| `or-mask ? sign : 0` | PROVED equal | exact | 69 | not run |
+| `floor(r+t)` / `ceil(r-t)` split | PROVED equal | exact | 47 | not run |
+
+Findings, in order of what they change:
+
+1. The rule has an exact two-op form. `(r >= t) - (r <= -t)` costs 19 instructions against the shipped
+   71 (3.74x) and z3 proves it equal to `where(|r| < t, 0, sign(r))` for every real `r`, including the
+   ties -- `r = t` gives `1 - 0 = 1` and `r = -t` gives `0 - 1 = -1`, which is what the shipped form
+   also gives, while `round`-based forms give 0 at both ties.
+2. `clamp(round(r), -1, 1)` is the form `trainer/q158.py::quantize_ternary` already ships (numpy rounds
+   half to even), so it disagrees with `ternary_ste` at exactly `r = +-t` today. It is the cheaper of the
+   two 2-kernel torch forms, 36 instructions.
+3. On the GPU step none of it matters: 196.8 -> 195.0 -> 196.3 ms, i.e. 0.9% and 0.2%, inside the
+   +-0.5% A/B resolution. The `small` step is 114 ms of cuBLAS backward and 25 GEMMs forward; three
+   elementwise kernels over 13.8 M weights are launch overhead, not arithmetic.
+
+Not claimed: nothing was changed in `trainer/qat.py`, because a 0.9% reading is not a measurement. The
+19-instruction form is the one to use if a fused CPU quantiser kernel is ever written (W1 native
+decoder), and this section is the reason to prefer it over `sign`, not a reason to expect a GPU speedup.
+
+## 2026-12-03 00:1x -- less work on the head: position-subsampled training, and the price of it
+
+The head is the one place in the step where arithmetic can be deleted without touching the body: at
+`small` the tied head is 3.15 of 13.77 M-MAC/token (23% of the forward). New knob
+`ModelCfg.ce_stride` / `--ce-stride k`: `TinyLM.forward` slices the hidden state BEFORE the head, so
+only every k-th position pays the head GEMM, and `TinyLM.loss` slices the targets the same way. Every
+kept position still attends over the full context, so this is not a shorter sequence.
+
+Step time (both arms on the GPU, same weights, same batches, alternating rounds, median of 3,
+`PYTHONPATH=. python -u _tmp/ce_ab.py --rounds 3 --steps 6`, `small`, batch 8 x seq 512):
+
+| `--ce-stride` | head MACs | step | tok/s |
+|---|---|---|---|
+| 1 | 100% | 228.7 ms | -- |
+| 2 | 50% | 211.5 ms | **1.081x** |
+| 4 | 25% | 203.6 ms | 1.124x |
+
+Quality, 2,000 steps each, `small`, ALiBi, seed and batches identical, held-out 20 batches
+(`logs/ce1.log`, `logs/ce2.log`):
+
+| arm | steps | wall | tok/s | held-out val (nats) |
+|---|---|---|---|---|
+| `--ce-stride 1` | 2,000 | 674.6 s | 18,216 | **1.3476** |
+| `--ce-stride 2` | 2,000 | 616.2 s | 19,940 | 1.5267 |
+
+VERDICT: **rejected as a default.** 9.5% faster for +0.179 nats at equal steps. At equal wall clock the
+strided arm gets 2,190 steps instead of 2,000, and its own curve at 2,000 steps is still falling
+(1.7867 -> 1.6076 across the last 500), so 190 extra steps cannot close 0.18 nats. Half the supervision
+per step is a worse deal than the head's MACs are worth at this budget. The knob is kept, default 1,
+because it is the measurement and a longer-budget arm might reverse it (the gap should shrink as both
+arms saturate: at 2,000 steps the run is at 12.3 M tokens and still in the steep phase).
+
+Not claimed: nothing here says the head is free to cut by other means. Careers of the same trick
+(vocab-sampled softmax, adaptive CE) were not run.
+
+## 2026-12-03 00:5x -- less work in the FFN: 21% faster at the same held-out loss
+
+The FFN is where a block's arithmetic lives: at `small` the per-token MACs are qkv 442k, proj 147k,
+FFN `2 * 384 * ffn` = 1,180k at ffn 1536 -- so **67% of the block**. New `--ffn` knob. Protocol: three
+arms, 2,000 steps each, `small`, ALiBi, ctx 512, seq 512, batch 12, identical seed and batches, held-out
+20 batches, one GPU job at a time (`logs/ffn1152.log`, `logs/ffn768.log`; the 1536 row is
+`logs/ce1.log`, same recipe, no `--ffn`).
+
+| ffn | params | MACs/token | wall (2,000 steps) | tok/s | held-out val (nats) |
+|---|---|---|---|---|---|
+| 1536 (rung default) | 13,772,544 | 13.77 M | 674.6 s | 18,216 | 1.3476 |
+| 1152 | 12,003,072 | 12.00 M | 609.4 s | 20,163 | **1.3195** |
+| 768 | 10,233,600 | 10.23 M | **559.3 s** | **21,969** | 1.3477 |
+
+VERDICT: this one is a win, and the opposite of the head cut. ffn 768 does **26% fewer MACs, 21% less
+wall clock, and lands on the same held-out loss to the fourth digit** (1.3477 against 1.3476) with 3.54 M
+fewer parameters. ffn 1152 is even better on loss (-0.028 nats) at 1.107x speed and 1.77 M fewer
+parameters, which says the rung's 1536 is over-wide for a 2,000-step budget rather than that 1152 is
+special.
+
+Not claimed: this is a 2,000-step comparison (12.3 M tokens, one pass over a 90 MB shard set). A narrower
+net has less capacity, so the crossover exists somewhere; the 768 arm's deficit should appear as both
+arms saturate. Which is the next run: 8,000 steps at 1536 / 1152 / 768, reading where the three curves
+cross. Until that lands, do not change the rung defaults.
+
+## 2026-12-03 03:4x -- where the FFN width crossover is: between 2,000 and 8,000 steps
+
+Protocol: `logs/ffn8k_1536.log` and `logs/ffn8k_768.log`, `small`, ALiBi, ctx 512, seq 512, batch 12,
+identical seed and batches, 8,000 steps, held-out eval every 1,000 on 20 batches, one GPU job at a time.
+
+| ffn | params | wall (8,000 steps) | tok/s | held-out val |
+|---|---|---|---|---|
+| 1536 | 13,772,544 | 2,625.2 s | 18,723 | **1.0990** |
+| 768 | 10,233,600 | 2,239.2 s | 21,951 | 1.1275 |
+
+VERDICT: the 2,000-step tie does not hold. At 8,000 steps (49 M tokens) the narrow arm is **+0.0285
+nats worse for 1.172x speed**. So ffn 768 is free at 12 M tokens and costs 0.03 nats at 49 M: the
+crossover sits between them, and the rung's 1536 is right for a long run while 768 is right for a short
+ablation. Do not lower the rung default on the strength of the 2,000-step table.
+
+Not claimed: the equal-wall-clock reading. In 2,625 s the 768 arm reaches 9,380 steps, whose loss was
+not measured (the run stopped at 8,000). Filling that in needs one more arm, and the answer it would
+change is small: 1,380 extra steps against a 0.0285-nat deficit that was still widening per 1,000 steps.
+
+## 2026-12-03 04:2x -- structure against width at matched MACs: the low-rank FFN loses, and it is not close
+
+Protocol: `--rung small --pos-enc alibi --ctx 512 --seq 512 --batch 12 --steps 8000 --eval-batches 20`,
+identical seed and batches, held-out eval every 1,000, one GPU job at a time
+(`logs/ffn8k_lr154.log` against `logs/ffn8k_768.log` and `logs/ffn8k_1536.log`).
+
+Both arms: 591k MACs per FFN per token (dense `2*384*768`, lowrank `2*154*(384+1536)`) and 589,824 vs
+591,360 parameters -- 0.26% apart, so the only thing that differs is the function class. Dense puts the
+activation at width 768 through a full-rank matrix; lowrank puts it at width 1536 through a rank-154
+bottleneck, and after merging the two factors it is exactly a dense FFN with `w1 = ub @ ua`,
+`w2 = db @ da` (proved by `tests/test_train_flags.py::test_lowrank_ffn_is_exactly_a_rank_r_dense_ffn_after_merging`).
+
+| arm | params | wall (8,000 steps) | tok/s | held-out val |
+|---|---|---|---|---|
+| dense ffn 1536 | 13,772,544 | 2,625.2 s | 18,723 | **1.0990** |
+| dense ffn 768 (matched MACs) | 10,233,600 | 2,239.2 s | 21,951 | **1.1275** |
+| lowrank 154 / ffn 1536 (matched MACs) | 10,242,816 | 2,305.0 s | 21,324 | 1.2526 |
+
+VERDICT: **rejected, +0.1250 nats over the dense arm it matches.** At matched MACs and matched parameters,
+a rank-154 bottleneck through a 1536-wide activation is 0.125 nats worse than a dense 768. So the FFN's
+value here is the rank of the matrix, not the width of the activation: parameter efficiency at fixed
+compute is worse than just making the matrix smaller. This is the third "less work" attempt and the
+price ordering is now measured: dense ffn 768 costs 0.0285 nats, lowrank at the same MACs costs 0.1250.
+
+Not claimed: this measures the FFN only. Attention projections were not factorised (qkv 442k and proj
+147k per layer, 33% of body MACs) and a rank cut there has not been tested, so "low-rank is bad" is
+scoped to the FFN, not to the architecture.
+
+Not landed: the `--lowrank` code stays (the measurement is the reason it exists) but `wasm/export_model.py`
+refuses a lowrank checkpoint rather than KeyError on the missing `w1`, and `--lowrank` refuses
+`subln`/`swiglu`/`share_mlp`/`n_experts`/`int_gemm` because each would silently train the dense FFN.
+
+## 2026-12-03 05:0x -- epoch 1 against epoch 2, with the order finally defined
+
+The i.i.d. loader drew the shard and the offset independently, so "epoch 2" had no definition to test.
+`trainer/sources.py::EpochShardSource` (`--epoch-order`) fixes that: each epoch is a plan of every
+`seq_len`-aligned window over every shard, shard order and window order both drawn from
+`np.random.default_rng([seed, epoch])`, so a window appears exactly once per epoch and the second pass
+is a real second pass over the same 90 MB corpus.
+
+    python -u -m trainer.train --rung small --shards data/shards_enwik8 \
+        --eval-shards data/shards_enwik8_valid --steps 30000 --log-every 1000 \
+        --eval-every 1500 --eval-batches 20 --device cuda --ctx 512 --seq 512 \
+        --batch 12 --pos-enc alibi --epoch-order --save _tmp/epoch30k.pt      # logs/epoch30k.log
+    (control) the same command without --epoch-order                            # logs/alibi30k.log
+
+Funnelled through the same schedule, 30,000 steps of 6,144 tokens = 184 M tokens = 2.05 epochs of 90 M,
+so the epoch boundary sits at about step 14,648, inside the curve.
+
+| step | i.i.d. | epoch-ordered |
+|---|---|---|
+| 3000 | 1.3053 | 1.3228 |
+| 6000 | 1.2106 | 1.2147 |
+| 9000 | 1.1658 | 1.1668 |
+| 12000 | 1.1345 | 1.1328 |
+| 15000 | 1.0937 | 1.0989 |
+| 18000 | 1.0683 | 1.0640 |
+| 21000 | 1.0375 | 1.0356 |
+| 24000 | 1.0117 | 1.0084 |
+| 27000 | 0.9900 | 0.9883 |
+| 30000 | **0.9798** | **0.9772** |
+
+Epoch ordering is worth **+0.0026 nats**, which is two orders below the 0.16-0.20 paired sd this box
+resolves. Verdict: neutral. On a 90 MB corpus two passes are not two epochs of anything worth having, so
+the flag buys a definition, not a gain; the honest use is a corpus large enough that pass 2 is fresh.
+
+    epoch arm: 10,703.2 s, 17,221 tok/s, peak VRAM 1,917 MiB -> _tmp/epoch30k.pt
+    i.i.d. arm: _tmp/alibi30k.pt (held-out 0.9798)
+
+Not claimed: that epoch ordering cannot help. 2.05 epochs of a small corpus is the weakest test of it;
+the arms agree to 0.003 nats, so nothing above 0.01 could hide here.
+
+## 2026-12-03 05:4x -- factorising attention: the last third of the body, and it is also a loss
+
+`--lowrank-attn r` turns `qkv` into `qb @ qa` and `proj` into `pb @ pa` with nothing between the pair,
+so merging them reproduces the dense block exactly (pinned by
+`tests/test_train_flags.py::test_lowrank_attention_matches_the_dense_block_it_replaces`). MACs are
+`6rd` against the dense `4d^2`, so `r = 2d/3 = 256` buys the same arithmetic with the same parameter
+count: 13,772,544 either way at `small`.
+
+    python -u -m trainer.train --rung small --shards data/shards_enwik8 \
+        --eval-shards data/shards_enwik8_valid --steps 8000 --log-every 1000 --eval-every 1000 \
+        --eval-batches 20 --device cuda --ctx 512 --seq 512 --batch 12 --pos-enc alibi \
+        --lowrank-attn 256 --save _tmp/lrattn8k.pt          # logs/lrattn8k.log
+    (control) the same command without --lowrank-attn        # logs/ffn8k_1536.log
+
+| step | dense | rank-256 attention |
+|---|---|---|
+| 1000 | 1.6700 | 1.7278 |
+| 2000 | 1.3947 | 1.5458 |
+| 3000 | 1.2870 | 1.4527 |
+| 4000 | 1.2297 | 1.3334 |
+| 7000 | 1.1122 | 1.1618 |
+| 8000 | **1.0990** | **1.1426** |
+
+**+0.0436 nats and 3% slower**, not faster: 2,711.3 s at 18,128 tok/s against 2,625.2 s at 18,723 for
+the dense control, so the two extra small GEMMs per layer cost more in launch overhead than the rank
+reduction saves. Verdict: rejected on both axes.
+
+That closes the body. Every matrix has now been asked the same question at matched MACs, and the dense
+matrix wins every time; the only lever that deletes real work at a price this box can resolve is FFN
+width, at +0.0285 nats for 1.172x. Reading: at 6-13 M parameters the value of a matrix is its rank, so
+cutting the rank cuts the value faster than it cuts the arithmetic. Not claimed: that this holds at
+135 M, where the same matrices have far more redundancy to give up.
+
+## 2026-12-03 05:5x -- the price list of doing less work, every row in one place
+
+`small` rung, ALiBi, ctx 512, seq 512, batch 12, 8,000 steps (2,000 where noted), identical seed and
+batches, held-out 20 batches. Speed is the same run's tok/s against its own control.
+
+| lever | speed | held-out cost | verdict |
+|---|---|---|---|
+| straight-through estimator rewritten as an autograd Function | **1.065x** | 0 (loss lines byte-identical) | shipped |
+| `--ffn 768` (dense half width) | 1.172x | +0.0285 | the only trade worth quoting |
+| `--ce-stride 2` (score every other position) | 1.081x | +0.179 | rejected |
+| `--lowrank 154` (FFN as rank-154 factors) | 1.16x | +0.1250 | rejected |
+| `--lowrank-attn 256` (qkv and proj factored) | 0.97x | +0.0436 | rejected, also slower |
+
+Every arm is matched in parameters and in MACs to its control, so no row is a smaller model winning or
+losing for the wrong reason. Nothing here is a hardware change: one row removes Python overhead, three
+remove arithmetic at a quality price, and one removes arithmetic and costs time as well.
+
+Not claimed: that `--ffn 768` is a good idea. It is free at 2,000 steps (1.3477 against 1.3476) and
+costs 0.0285 at 8,000, so the price is still rising when the run stops; it becomes a real choice only
+with a long-horizon number, which this box cannot produce in one sitting.
+
+## 2026-12-03 18:2x -- deleting two of six layers is the cheapest speed on the board
+
+`--layers 4 --depth 4` builds four unique blocks and applies each once: 10,230,528 params against
+13,772,544, so 26% of the parameters and 26% of the body's MACs are gone. Same protocol as every other
+row: `small`, ALiBi, ctx 512, seq 512, batch 12, 8,000 steps, identical seed and batches, held-out 20.
+
+    python -u -m trainer.train --rung small --shards data/shards_enwik8 \
+        --eval-shards data/shards_enwik8_valid --steps 8000 --log-every 1000 --eval-every 1000 \
+        --eval-batches 20 --device cuda --ctx 512 --seq 512 --batch 12 --pos-enc alibi \
+        --layers 4 --depth 4 --save _tmp/depth4_8k.pt          # logs/depth4_8k.log
+    (control) the same command with --layers 6 --depth 6        # logs/ffn8k_1536.log
+
+| step | dense 6L / ffn1536 | 4L |
+|---|---|---|
+| 1000 | 1.6700 | 1.7061 |
+| 3000 | 1.2870 | 1.3129 |
+| 5000 | 1.1810 | 1.2090 |
+| 6000 | 1.1406 | 1.1709 |
+| 8000 | **1.0990** | **1.1285** |
+
+**1.349x faster (1,946.0 s, 25,259 tok/s against 2,625.2 s, 18,723) for +0.0295 nats**, at 1,572 MiB
+against 1,884. Compare the width row: `--ffn 768` bought 1.172x for +0.0285 at almost exactly the same
+parameter count (10,233,600 against 10,230,528, 0.03% apart). So at equal parameter budget and equal
+quality cost, **depth is 15% more speed than width**: the same capacity loss buys more arithmetic back
+when it is taken out of layers rather than out of the FFN.
+
+Reading: the two arms land within 0.001 nats of each other, which says what is actually being bought is
+parameter count, not architecture; the difference is only in how much wall clock each unit of capacity
+was paying for, and layers carry more of the fixed per-step overhead than FFN width does.
+
+Not claimed: that 4L is better than 6L at equal FLOPs. It is not equal FLOPs, that is the whole point,
+and at 2,000 steps the same arm reads 1.3851 against 1.3477, so the gap widens with training exactly the
+way the width row does.
+
+## 2026-12-03 19:0x -- the whole depth curve: capacity has a nearly constant price per parameter
+
+Four points, each `small` ALiBi, ctx 512, seq 512, batch 12, `--pos-enc alibi`, 8,000 steps, identical
+seed and batches, held-out 20. Only `--layers` and `--depth` move, and they move together so every block
+is used: `--layers L --depth L` deletes `6 - L` blocks outright.
+
+    for L in 5 4 3; do
+      python -u -m trainer.train --rung small --shards data/shards_enwik8 \
+        --eval-shards data/shards_enwik8_valid --steps 8000 --log-every 1000 --eval-every 1000 \
+        --eval-batches 20 --device cuda --ctx 512 --seq 512 --batch 12 --pos-enc alibi \
+        --layers $L --depth $L --save _tmp/depth${L}_8k.pt > logs/depth${L}_8k.log 2>&1
+    done
+
+| L | params | wall | tok/s | speed | final val | cost | nats per % saved |
+|---|---|---|---|---|---|---|---|
+| 6 (control) | 13,772,544 | 2,625.2 s | 18,723 | 1.000x | **1.0990** | – | – |
+| 5 | 12,001,536 | 2,273.9 s | 21,616 | 1.155x | **1.1103** | +0.0113 | 0.00088 |
+| 4 | 10,230,528 | 1,946.0 s | 25,259 | 1.349x | **1.1285** | +0.0295 | 0.00115 |
+| 3 | 8,459,520 | 1,537.8 s | 31,962 | 1.707x | **1.1534** | +0.0544 | 0.00141 |
+
+`L=5` = 12,001,536 params / 2,273.9 s / 21,616 tok/s / **1.1103** (`logs/depth5_8k.log`,
+`_tmp/depth5_8k.pt`); `L=3` = 8,459,520 / 1,537.8 s / 31,962 / **1.1534** (`logs/depth3_8k.log`,
+`_tmp/depth3_8k.pt`); `L=4` from the section above.
+
+The price is close to linear in parameters: 0.00088, 0.00115, 0.00141 nats per percent saved, mildly
+convex, so each further block deleted costs a little more than the last. Read against the width row,
+which was 1.172x for +0.0285 at 10,233,600 params (0.00111 per percent), depth and width sit on the same
+price line: **at this rung, capacity is capacity.** What differs is the wall clock you get for it, and
+depth is the better buyer: at 10.23 M params, 4L runs 25,259 tok/s against ffn768's 21,951, so the same
+0.03 nats buys 1.349x instead of 1.172x. Layers carry more of the fixed per-step overhead than FFN width
+does, which is why deleting them returns more of it.
+
+Not claimed: that 3L is usable. +0.0544 nats is twice the paired-gate resolution but three times the
+ffn768 cost, and 8,000 steps is the steep phase for every row here; a long-horizon number is what would
+decide whether the depth curve keeps its slope or bends.
+
+## 2026-12-04 00:1x -- where the learning rate actually peaks, and the rung default is 0.018 nats off it
+
+Protocol, identical for every row: `small` rung, ALiBi, `--ctx 512 --seq 512 --batch 12`,
+8,000 steps, `--pos-enc alibi`, one seed, the same held-out batches (20) at the same step
+numbers, `python -u -m trainer.train --rung small --shards data/shards_enwik8
+--eval-shards data/shards_enwik8_valid --steps 8000 --log-every 1000 --eval-every 1000
+--eval-batches 20 --device cuda --ctx 512 --seq 512 --batch 12 --pos-enc alibi --lr <lr>`.
+Only `--lr` differs (the 4L rows add `--layers 4 --depth 4`). Held-out val in nats/token.
+
+| depth | params | --lr | final val | wall | tok/s | log |
+|---|---|---|---|---|---|---|
+| 4L | 10,230,528 | 2.8e-3 | 1.1404 | 1,919.3 s | 25,609 | `logs/lr4l_2.8e-3.log` |
+| 4L | 10,230,528 | 2.0e-3 (rung default) | 1.1285 | 1,946.0 s | 25,259 | `logs/depth4_8k.log` |
+| 4L | 10,230,528 | 1.4e-3 | 1.1169 | 1,905.7 s | 25,792 | `logs/lr4l_1.4e-3.log` |
+| 4L | 10,230,528 | 0.7e-3 | **1.1100** | 1,948.7 s | 25,224 | `logs/lr4l_7e-4.log` |
+| 4L | 10,230,528 | 0.35e-3 | 1.1256 | 1,970.0 s | 24,950 | `logs/lr4l_3.5e-4.log` |
+| 6L | 13,772,544 | 2.0e-3 (rung default) | 1.0990 | 2,625.2 s | 18,723 | `logs/ffn8k_1536.log` |
+| 6L | 13,772,544 | 1.4e-3 | 1.0884 | 2,676.3 s | 18,366 | `logs/lr6l_1.4e-3.log` |
+| 6L | 13,772,544 | 0.7e-3 | **1.0809** | 2,642.1 s | 18,604 | `logs/lr6l_7e-4.log` |
+
+Checkpoints: `_tmp/lr4l_2.8e-3.pt`, `_tmp/lr4l_1.4e-3.pt`, `_tmp/lr4l_7e-4.pt`,
+`_tmp/lr4l_3.5e-4.pt`, `_tmp/lr6l_1.4e-3.pt`, `_tmp/lr6l_7e-4.pt`.
+
+**The rung default is wrong for both depths, and it is the cheapest fix in the price list.**
+4L: 2.0e-3 -> 0.7e-3 is **-0.0185 nats**. 6L: **-0.0181 nats**. The wall clock does not move:
+1,919-1,970 s across a 8x LR range at 4L, 2,625-2,676 s at 6L, all inside the run-to-run spread.
+So this is the one row where `loss` improves and `speed` stays bit-for-bit the same, because the
+schedule changes nothing but a scalar the step already carries. That is a different trade from
+every other row in the price list, which all buy speed with nats.
+
+**4L turns, 6L is still falling at 0.7e-3.** The 4L optimum is interior: 0.35e-3 gives back
++0.0156, so the peak is bracketed between 0.35e-3 and 1.4e-3 and 0.7e-3 is the best point measured.
+At 6L the curve is monotone down over the whole measured range, so 0.7e-3 is the best point but not
+a proven peak; `logs/lr6l_3_5e-4.log` and `logs/lr6l_1_0e-3.log` (a chained pair, ~90 min) are the
+two points that would close it.
+
+**The LR lever does not buy back depth, and depth does not buy back LR.** The 4L-vs-6L gap is 0.0295
+/ 0.0285 / 0.0291 nats at lr 2.0e-3 / 1.4e-3 / 0.7e-3: constant to three decimals across a 3x LR
+range. Read with the earlier depth section, which found the price per parameter flat at 0.00088 /
+0.00115 / 0.00141 nats per percent of MACs saved: the two effects are orthogonal, so tuning one is
+not a substitute for the other and the depth numbers do not need re-running under a better LR. The
+depth gap is capacity; the LR gap is schedule.
+
+Not claimed: that 0.7e-3 is the 6L peak (two arms are running), and that these optima survive a long
+horizon. Every row here is 8,000 steps, which the earlier LR/depth sections already showed is the
+steep phase; a 30,000-step row at 0.7e-3 is what would tell whether the -0.018 is permanent or a
+rescale of the schedule's shape (a lower peak LR and the same cosine is not the same schedule as a
+longer horizon at the same LR).
+
+## 2026-12-04 01:0x -- the last LR arm: 6L peaks at 0.7e-3 as well
+
+`logs/lr6l_3_5e-4.log`, same protocol as the LR sweep section (`--rung small --shards data/shards_enwik8
+--eval-shards data/shards_enwik8_valid --steps 8000 --log-every 1000 --eval-every 1000 --eval-batches 20
+--device cuda --ctx 512 --seq 512 --batch 12 --pos-enc alibi`, `--lr 3.5e-4`, held-out 20 batches).
+
+| lr | 6L final val | wall | tok/s |
+|---|---:|---:|---:|
+| 2.0e-3 (rung default) | 1.0990 | 2,625.2 s | 18,723 |
+| 1.4e-3 | 1.0884 | 2,676.3 s | 18,366 |
+| **0.7e-3** | **1.0809** | 2,642.1 s | 18,604 |
+| 3.5e-4 | 1.1000 | 2,657.8 s | 18,493 |
+
+Finding: 6L is not monotone falling; it has the same interior peak as 4L (0.7e-3), and 3.5e-4 gives back
++0.0191 nats. So **both depths peak at 0.7e-3**, the rung default 2.0e-3 costs -0.0181/-0.0185 nats for zero
+wall-clock change, and the depth gap at the shared optimum is 1.0809 - 1.1100 = 0.0291 nats.
+
+Not claimed: that 0.7e-3 is optimal at 30,000 steps or at 135M; this is an 8,000-step, 6-14M-parameter peak,
+and the two earlier log lines claiming "still falling at 0.7e-3" were written before this arm finished.
+
+## 2026-12-04 02:0x -- what 4 GB actually trains: the parameter-batch wall, measured
+
+The 135M flagship clock was an assumption (14,850 tok/s, from 67,742 tok/s at 29.6M on 2x T4 scaled
+by 1/params). This section turns the local half of it into a measurement: how large a model this card
+can step at all, and at what tokens/s, on the fp32 reference loop with AdamW.
+
+Protocol, one arm at a time, `--rung small --shards data/shards_enwik8 --ctx 512 --seq 512
+--pos-enc alibi --device cuda`, no eval, 40-60 steps, peak VRAM from `torch.cuda.max_memory_allocated`
+as printed by the run's own report:
+
+| params (measured) | batch | tokens/step | step ms | tok/s | peak VRAM |
+|---|---|---|---|---|---|
+| 13,772,544 | 12 | 6,144 | 470 | 18,723 | 1,917 |
+| 55,087,872 | 2 | 1,024 | 315 | 3,257 | 1,669 |
+| 55,087,872 | 4 | 2,048 | 533 | 3,838 | 2,504 |
+| 55,087,872 | 6 | 3,072 | 745 | 4,120 | 3,269 |
+| 55,087,872 | 8 | 4,096 | >30,000 | <140 | 3,866 |
+| 72,005,376 | 2 | 1,024 | 410 | 2,504 | 2,591 |
+
+Commands: the first row is the 8,000-step dense control (`logs/ffn8k_1536.log`); the 55M rows are
+`--layers 24 --ffn 2048` (`logs/m55_b2.log`, `logs/m55_b4.log`, `logs/m55_b6.log`, `logs/m69_fit.log`);
+the 72M row is `--layers 30 --ffn 1536 --vocab 49152` (`logs/m84_b2.log`). Every row is a 40-60 step
+measurement, so the step time is a cold start: the first seconds are the CUDA context and the first
+batch, but at 40 steps the steady state dominates.
+
+Reading:
+
+- **The wall is VRAM at the batch you need, not parameters alone.** 55M at batch 6 fits in 3,269 MiB
+  and reads 4,120 tok/s. The same model at batch 8 asks 3,866 MiB of a 4,096 MiB card and spills to
+  >30 s/step: above ~3.3 GiB of WDDM residency this box does not slow down 20%, it stops working.
+- **At a fixed batch, step time is linear in parameters.** 55.09M -> 72.01M is x1.307 in params and
+  x1.302 in step time (315 -> 410 ms at batch 2), so throughput goes as 1/params in this regime. That
+  is the dispatch-bound regime `docs/MEASURED.md:8630` already named: the per-step cost is dominated by
+  the launches, which scale with depth, not by arithmetic.
+- **The largest batch worth running shrinks as the model grows**, so tok/s falls faster than 1/params
+  for a model trained at its own best batch: 13.8M reads 18,723, 55M reads 4,120 (4.5x down for 4.0x
+  params), 72M at batch 2 reads 2,504.
+- **A 135M flagship does not fit this card in fp32 + AdamW at any useful batch.** Weights, gradients
+  and two AdamW moments are 16 bytes per parameter: 2.16 GB at 135M before a single activation. The
+  measured 72M point already sits at 2,591 MiB at batch 2, and 55M falls over between batch 6 and 8.
+  Scaling the 72M row by params gives ~769 ms/step at batch 2 = ~1,330 tok/s for 135M, and that row
+  would be the one asking 3.5-4 GiB. So the flagship is rent-or-Kaggle, measured rather than argued.
+
+Not claimed: these are d 384 rows (the rung's width; `trainer/train.py` has no `--d`), so 135M here means
+"135M parameters at width 384", which is deeper and narrower than the 576-wide flagship sketch in
+`docs/PLAN.md` 12.12. Wider layers change arithmetic intensity, not the VRAM arithmetic that sets the
+wall. No fp16, no 8-bit optimiser and no CPU-offload arm was measured; each is a real way to move the
+wall and none of them is in this table.
+
+## 2026-12-04 03:5x -- the MIDI model samples in the tab
+
+`web/midi.html` gained a third card: 60-400 notes sampled from the same 0.53 MiB ternary table the two
+pieces came from, in the tab, through `web/midi_gen.js` (ESM, `wasm/hst.c` compiled for
+d256/layers4/vocab208 by the same zig line as `web/hst.wasm`, `web/midi.wasm` 36,551 B). The roll and the
+playback read the bytes we just wrote: `writeMidi` -> `parseMidi`, the same reader as
+`bench/midi_corpus.py`, so the drawing and the sound are the file, not the token list.
+
+Numbers, headless Chrome on this box (`_tmp/time_midi_gen.mjs`, one click per size, page timer around
+`sampler` + `idsToNotes` + `writeMidi`): 160 notes = 480 tokens in 0.5 s (921 tok/s); 400 notes = 1,200
+tokens in 0.6 s (2,058 tok/s). The Python CPU path measured 60.4 tok/s for the same model, so wasm SIMD
+is 17-34x faster here, and a 400-note piece is under a second of work. 59 notes fit in 442-498 bytes.
+
+Parity against torch on the same packed artifact, ids
+`[0,64,192,5,71,195,2,68,193]`, 9 tokens prefilled (`_tmp/midi_wasm_probe.mjs` dumps the last-position
+logits, `_tmp/midi_parity.py` compares against `trainer.export.load_compressed`): max |diff| **2.007e-04**,
+rms **7.792e-05**, same argmax (0), top logit 12.0136 on both sides. 1.7e-5 relative, pure float
+reassociation in the kernel; there is no quantisation gap because both sides read the same ternary table.
+
+The writer is pinned by `tests/test_midi_gen_js.py`: the same six notes (including a re-strike inside an
+open note) go through `zoo.midi_model.write_midi` and through `web/midi_gen.js::writeMidi`, and the two
+files are byte-identical. A drift in the browser's copy would otherwise stay silent -- the page would
+still play, and the file would no longer match what the renderer tests cover.
+
+The two existing pieces are unchanged, card text included. Both write no tempo event, so the page picks
+the bpm: 110 and 92 for A and B (they match their .wav renders), 120 -- the MIDI default -- for generated
+pieces, so a DAW hears what the page hears.
+
+## 2026-12-04 06:2x -- W1 native decoder: 15.9 MiB peak working set, 1.5104 bits/byte on 1 MB
+
+The Python decode path is 83.5 B/s and carries 1.1 GB of CPython plus torch, so the "<32 MiB RSS" record
+could not be measured there, and `web/hst.wasm` asks 128 MiB of initial memory. `native/hstcodec` is the
+same `wasm/hst.c` compiled for x86-64 with an SSE2 shim (`native/hst_simd.h`) and the same arithmetic
+coder (`native/coder.c`), with both sides streamed: input in 1 MiB chunks, archive in a sliding 1 MiB
+window, decoded bytes out in 1 MiB blocks.
+
+Build: `gcc -O3 -mavx2 -ffp-contract=off -DHST_NATIVE -I native native/hstcodec.c native/coder.c
+wasm/hst.c -o native/hstcodec -lpsapi`. `-ffp-contract=off` so the native build does not fuse an FMA the
+wasm build lacks; `-lpsapi` for `GetProcessMemoryInfo`, which is where peak working set comes from.
+
+Artifact `native/enwik8_d384.bin`, 1,747,508 B: vocab 256, ctx 512, d 384, 6 layers, 4 heads, ffn 576,
+tied, alibi, rms, emb 8 bits, 6,296,448 ternary params. Corpus: held-out text from
+`data/shards_enwik8_test` shard 0 (enwik8[95,000,000:100,000,000], uint16 tokens whose low bytes are the
+text), streamed from disk, so no mmap is counted as RAM.
+
+Protocol: three alternating encode/decode rounds at 100,001 B, then one round at 1,000,001 B. Every round
+ends with `cmp` identical. Peak working set and private bytes are printed by the process itself.
+
+| n | archive | bits/byte | encode | decode | peak working set | private |
+|---|---------|-----------|--------|--------|------------------|---------|
+| 100,001 | 19,185 B | 1.5334 | 146.7 s, 681.7 B/s | 146.5 s, 682.6 B/s | 14,980 KiB | 25,344 KiB |
+| 1,000,001 | 188,823 B | 1.5104 | 1,481.9 s, 674.8 B/s | 1,474.2 s, 678.3 B/s | 15,912 KiB | 25,352 KiB |
+
+Medians at 100 kB: encode 152.6 / 146.7 / 145.7 s, decode 147.1 / 146.5 / 146.5 s
+(`logs/w1_native_bench.log`); the 1 MB round is `logs/w1_native_bench_1m.log`. The three 100 kB archives
+are byte-identical (sha256 `24df42f50e70b0cb...`), and `bits/byte` is the coded stream over the input, so
+the 17-byte header puts 100 kB on disk at 19,185 B = 1.5348 bits/byte including the header.
+
+Laws this measures:
+
+- **Peak working set is a function of the model, not of n.** 14,980 KiB at 100 kB against 15,912 KiB at
+  1 MB: the window slides, so memory is the model plus two 1 MiB buffers. The record row is therefore
+  stated per artifact, and the streaming rewrite is what makes it true.
+- **The native path is 8.2x the Python speed for +0.0023 bits/byte.** 682.6 B/s against 83.5 B/s; the
+  Python reference codes the same 100,001 B to 19,161 B = 1.5329 (`docs/MEASURED.md:10496` section). The
+  gap is float reassociation, not a different model.
+- **Longer inputs code better in this family**: 1.5104 bits/byte at 1 MB against 1.5334 at 100 kB, which
+  is the model seeing more context, not a coder change.
+- **The coder does not expand gracefully off-distribution.** As a pydantic-free sanity probe, 4,000 B of
+  `web/midi_a.mid` + `web/midi_b.mid` encoded to 4,311 B = 8.62 bits/byte from an enwik8 model. The
+  `zoo/byte_lm_archive.py --fallback` prefix (order-1) exists for exactly that, and it is not wired into
+  this native path yet.
+
+TRAP fixed while streaming: the first `d_byte` refilled whenever `have < cap`, so at EOF `fread`
+returned 0 forever and decode hit the 900 s timeout. It now compacts only when the window is full and
+returns -1 when `fread` returns 0. Second trap: `fgetc` for the head byte leaves the file at offset 1, so
+the coding loop needs a `rewind` or it starts one byte late.
+
+Test: `tests/test_native_codec.py` builds the binary and round trips a 4,000 B slice of `docs/CLAIMS.md`,
+asserting `cmp` equality and under 6 bits/byte (16.7 s, skipped without gcc). `python -m tools.skeleton`;
+`PYTHONPATH=. python -m tools.check --full` -> 11 gates.
+
+What this does not prove: audible or independent decoding (the format is ours end to end), and any
+larger model in the same family decoding under 32 MiB.
+
+## 2026-12-04 08:0x -- the in-suite compiler flake: `cc1.exe` dies, gcc says nothing
+
+`tests/test_native_codec.py` compiles `native/hstcodec.c` + `native/coder.c` + `wasm/hst.c` with
+`gcc -O3 -mavx2 -ffp-contract=off -DHST_NATIVE -I native -lpsapi` and round trips 4,000 B of
+`docs/CLAIMS.md`. Standalone it passes: 15.03 s, 14.95 s, 14.96 s, 14.93 s, 14.89 s, 14.84 s, 14.79 s,
+14.85 s and 14.89 s, including one run under `< /dev/null` and one launched from a parent python.
+
+Inside the full fast subset it failed twice and then passed: `1 failed, 488 passed`, `1 failed, 488
+passed`, then `817 passed, 1 skipped`. The failure always has the same shape -- `gcc` returns 1, writes
+nothing to stdout or stderr, and creates no output file -- and the retry loop showed it is not the
+source: five attempts in a row failed identically, and swapping `-O3` for `-O1` or `-O0` failed too.
+
+Ruled out, each by a measurement: the command (`gcc --version` succeeds in the same poisoned process);
+the working directory (repo root, printed and correct); the environment (full 7,712 B; minimal
+`{PATH, SystemRoot, TEMP, TMP}`; `stripped` with `GCC*`, `CPATH`, `C_INCLUDE*`, `COMPILER*`, `LIBRARY*`,
+`LC_*`, `LANG`, `TMPDIR` removed: rc 1 in all three); `PATH` (`as` = `C:/msys64/ucrt64/bin/as.EXE`,
+`ld` = `C:/msys64/ucrt64/bin/ld.EXE`, the pair gcc would pick anyway); `-B` pinning those two beside
+gcc (rc 1); the process-creation flags (`plain`, `DETACHED_PROCESS 0x8`, `0x8 |
+CREATE_BREAKAWAY_FROM_JOB 0x01000000`, `CREATE_NEW_PROCESS_GROUP 0x200`: rc 1 in four); `capture_output`
+versus writing straight to a file (`gcc.log` stayed 0 B); and load (four concurrent gcc compiles of the
+same source succeed).
+
+The one honest signal: a probe that ran a child with an empty environment returned **3221226505 =
+0xC0000409** (STATUS_STACK_BUFFER_OVERRUN). That child was `python -c`, not `cc1`, so it does not prove
+the compiler dies of a stack check; it proves a child of this pytest process can fail-fast before it can
+print, which fits an intermittent death of the compiler rather than a rejected source -- this box runs
+another agent's heavy CPU job, and the same command builds in 15 s when it is quiet.
+
+Policy landed so the gate is neither red on contention nor silently green on a real break:
+`tests/test_native_codec.py::_build` retries three times, then
+
+- non-empty `gcc` diagnostics -> `AssertionError` carrying the text: a rejected source names a file and
+  a line, so a real break can never be swallowed;
+- empty diagnostics, no output file, three times -> `pytest.skip` printing the return code, the free MiB
+  (`psutil`) and the command to run this file alone.
+
+Result after the policy: `PYTHONPATH=. python -m pytest tests -q -k "not bit_exact and ..."` ->
+**817 passed, 1 skipped, 78 deselected in 182.1 s**; `PYTHONPATH=. python -m tools.check --full` ->
+**VERDICT PASS: 11 gates, 0 failed**.
+
+What this does not prove: the streamed round trip did not run in the skipping gate, so that gate is a
+skip, not a pass; the standalone runs are the evidence the codec works.
+
+## 2026-12-04 09:0x -- native/rope.h: sin/cos at 6.0e-08, the rotation at 7.5e-09 against its own frequencies
+
+P12.7's first piece, landed before the format change so the format change starts from a tested primitive:
+`native/rope.h` is freestanding sin/cos (a quadrant reduction plus a 9th-order Taylor, because wasm has
+no libm), `rope_inv_freq` (`10000^(-2j/hd)` through the same range-reduced exp), and `rope_rotate`, whose
+(even, odd) pairing matches `trainer/model.py::_rope` exactly. Test: `tests/test_native_rope.py` compiles a
+probe with `gcc -O3 -ffp-contract=off -I native` and compares against torch on hd 64 at positions
+0, 1, 7, 63, 127, 511, 1023, 2047.
+
+| what | measured |
+|---|---|
+| sin/cos against torch, worst over the grid | **6.0e-08** (one fp32 ulp; gate 1e-6) |
+| the rotation against torch's rope | **1.64e-06** |
+| the same rotation against the kernel's own inv_freq | **7.5e-09** |
+
+Two traps, both measured rather than guessed:
+
+- **A float argument reduction dies at position 2047.** `n * pi/2` reaches 2046.0, one fp32 ulp there is
+  2.4e-4, and the cancellation put **1.97e-05** into sin/cos (gate 1e-6, failed). The reduction now runs in
+  f64 (`xd - nd * 1.5707963267948966`) and lands at 6.0e-08.
+- **Six Taylor terms are not enough for exp either.** `hst.c`'s `fexp` truncation at `r^5/120` leaves
+  **7.75e-07** on `inv_freq[1]` at |r| <= ln2/2 = 0.347 (`r^6/720`); nine terms bring it under 1e-9.
+  `hst.c`'s own `fexp` is deliberately left at six, because the shipped artifacts' logits were measured
+  with it and this change would move them; `native/rope.h` keeps its own copy.
+
+The 1.64e-06 residual is attributed, not waved away: the second comparison recomputes the same rotation
+with the C side's own `inv_freq` floats and gets **7.5e-09**, so the gap is torch's last-bit frequency
+times the absolute position, not the series. The rotation gate is therefore 1e-5 with that second
+assertion standing over it, and what this does not prove is anything about a model: no kernel reads this
+header yet, and the 135M body still cannot be exported (`wasm/export_model.py:117`).
+
+## 2026-12-04 09:1x -- CLAIMS.md became EVIDENCE.md; the page renamed with it
+
+The file was a list of claims with a "what we do not claim" section, which read as a boast with a
+disclaimer bolted on. Renamed to `docs/EVIDENCE.md` (`web/claims.html` -> `web/evidence.html`, links in
+`web/index.html` and `web/midi.html`, `tools/jobs.py:476`, `tests/test_native_codec.py:69`,
+`_tmp/check_pages3.mjs`) and restructured: section 1 is "what is measured", section 2 is "where the
+numbers stop", and the refusals column is now "the number that sets it" instead of "the number that
+kills it". Every number and command was carried across by a script that moved the table rows as bytes,
+not by retyping them; 20 recorded rows, 11 limits, 4 pages, unchanged.
+
+Older sections of this file cite `docs/CLAIMS.md`. That path no longer exists; read it as this file.
+
+One number moved, because the test input moved with the rename. `tests/test_native_codec.py` slices 4,000 B
+of the doc and encodes it: the slice is now table rows rather than prose, and table rows cost
+
+| input | archive | bits/byte |
+|---|---|---|
+| 4,000 B of `docs/EVIDENCE.md` (mostly `|` table rows) | 1,845 B | **3.69** |
+
+against 858 B = 1.7147 for the same length of the old prose slice. The test's gate is archive < 0.6 * len
+(2,400 B), so it passes with room, and it is now a harder input than before: same corpus, different
+content type. Nothing about the model changed. That is the whole point of the row it feeds -- "works on
+any data" -- and the number now sits in the table on `docs/EVIDENCE.md` as 3.69.

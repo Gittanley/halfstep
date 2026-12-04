@@ -1,4 +1,4 @@
-"""Fidelity tests for docs/FORMULAS.md: every expression reproduced against its own code.
+"""Fidelity tests for docs/OPERATORS.md: every expression reproduced against its own code.
 
 Each test names the ledger row it pins (`F3`, `F16`, ...). A row without a test here is labelled FIT or
 N/A in the ledger, so this file is the boundary between "formula" and "fit".
@@ -203,10 +203,10 @@ def test_newton_schulz_matches_its_polynomial():
 
 
 def test_ledger_row_count_is_stable():
-    """A row added to docs/FORMULAS.md must arrive with a test or an explicit FIT label."""
+    """A row added to docs/OPERATORS.md must arrive with a test or an explicit FIT label."""
     from pathlib import Path
 
-    text = Path("docs/FORMULAS.md").read_text(encoding="utf-8")
+    text = Path("docs/OPERATORS.md").read_text(encoding="utf-8")
     rows = [line for line in text.splitlines() if line.startswith("| F")]
     assert len(rows) >= 30
     for line in rows:

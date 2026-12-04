@@ -1,6 +1,6 @@
 {
- "src": "artifacts/v35_emb4.npz",
- "bytes": 8902700,
+ "src": "model_ref_codes.npz",
+ "bytes": 8902704,
  "emb_bits": 4,
  "params": 29639680,
  "cfg": {

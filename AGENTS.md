@@ -330,10 +330,13 @@ Rules that follow from the table:
   (1.155x, measured on the long run).
 - nvcc test builds are cached by source bytes and flags in `trainer/csrc/build/` (`tests/_nvcc.py`):
   the three bit-exact GEMM modules take 83 s cold and 34 s warm, the full suite 117 s warm.
-- Fast subset while iterating (**26.5 s**, 13 deselected, all bit-exactness or long tokeniser runs):
+- Fast subset while iterating (**160 s measured 2026-12-02**, 78 deselected):
   `python -m pytest tests -q -k "not bit_exact and not no_register_spill and not
-  chunked_tokenisation and not reproduces_the_recorded"`. Full suite 74 s. `tests/conftest.py` runs
-  the three CPU-bound GEMM verifiers concurrently at session start: that was 31 of the 59 s.
+  chunked_tokenisation and not reproduces_the_recorded and not mre_law and not controller and not
+  arena_env and not oracle_geom"`. The four excluded files are the loop itself, not fixed cost:
+  `test_mre_law` 76 s and `test_controller` 103 s train real runs, `test_arena_env` and
+  `test_oracle_geom` add 30 s of geometry. Adding them back costs ~400 s, which is a round-end gate,
+  not an iteration loop. The earlier 26.5 s / 74 s figures here were stale by 2026-12.
 - Time any one step config with one command, in its own process under a hard timeout:
   `python -u -m bench.batch_sweep --batch 32 --int --ckpt` (also `--batch 8` for the baseline).
   Do not rewrite the timing heredoc.

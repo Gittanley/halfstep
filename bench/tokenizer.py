@@ -29,9 +29,6 @@ class ByteTokenizer:
         a tokenizer that pretends otherwise corrupts its own roundtrip."""
         return np.asarray(ids, dtype=np.uint8).tobytes()
 
-    def encode_file(self, path):
-        return self.encode(pathlib.Path(path).read_bytes())
-
 
 class WhitespaceTokenizer:
     """A deliberately naive word tokenizer, present only to demonstrate the unit trap.

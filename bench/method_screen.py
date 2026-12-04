@@ -73,11 +73,21 @@ ARMS = {
     # (rope and alibi each drop the ctx*d table: -262,144 parameters at the reference rung)
     "rope": {"pos_enc": "rope"},
     "alibi": {"pos_enc": "alibi"},
+    "lslope": {"pos_enc": "lslope"},
     # one shared key/value head for every query head: the far end of the GQA axis
     "mqa": {"n_kv": 1},
+    # PLAN Part 10 T4: ALiBi is the only position scheme that can grow with context (no table),
+    # so the same 4,096 tokens per step at 4x and 8x the sequence length is the arm that proves it.
+    # PLAN T5: the same ~29.6M parameters in a different shape. A recipe that only works at
+    # d512/L8 is not a recipe, it is a coincidence, and the 1B extrapolation in claim C4 leans on it.
+    "wide": {"d": 768, "layers": 4, "ffn": 2048, "heads": 12},
+    "deep": {"d": 384, "layers": 14, "ffn": 1536, "heads": 6},
+    "alibi_ctx1024": {"pos_enc": "alibi", "ctx": 1024, "batch_size": 4, "seq_len": 1024},
+    "alibi_ctx2048": {"pos_enc": "alibi", "ctx": 2048, "batch_size": 2, "seq_len": 2048},
     # the same levers composed: a modern-recipe stack against the classic one
     "rope_swiglu": {"pos_enc": "rope", "swiglu": True},
     "rope_gqa2": {"pos_enc": "rope", "n_kv": 2},
+    "alibi_gqa2": {"pos_enc": "alibi", "n_kv": 2},
     "rope_swiglu_gqa2": {"pos_enc": "rope", "swiglu": True, "n_kv": 2},
     # exact reparameterisation of the residual stream (needs rms norm), and an untied head
     "rot_rms": {"norm": "rms", "rot": True},
@@ -149,6 +159,8 @@ ARMS = {
 
 
 RELATIVE = {
+    # fp32 control for the ternary/fp32 ladder (PLAN Part 10, claim C3): no quantisation at all
+    "fp32": lambda _cfg: {"_qat": "fp32"},
     "int_b32_lr14": lambda cfg: {
         "int_gemm": True,
         "int_dw": True,
@@ -211,7 +223,7 @@ def resolve(arm, cfg):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rung", default="micro", choices=sorted(RUNGS))
-    ap.add_argument("--arms", nargs="+", default=["base", "lion"], choices=list(ARMS))
+    ap.add_argument("--arms", nargs="+", default=["base", "lion"], choices=list(ARMS) + list(RELATIVE))
     ap.add_argument(
         "--steps", type=int, default=None, help="overrides an arm's own _steps, so --dry can shorten any arm"
     )

@@ -35,10 +35,20 @@ NOTES.md
 docs/AUDIT.md
 docs/HANDOFF.md
 # drafts of the announcement, human-written, untracked
-docs/post_ru*.txt
 # repair/experiment arrays: published as a GitHub Release, not in the tree
 model_ref_delta*.npz
 model_ref_scales*.npz
 model_ref_jit*.npz
 model_ref_jitter.npz
 model_ref_newton.npz
+*.iso
+
+# never published: local launchers, rasters, raw run logs, agent workflow history
+bili-freepi.cmd
+*.png
+*.txt
+kaggle/*_log/
+kaggle/*_out/
+kaggle/*_probe/
+docs/superpowers/
+docs/KAGGLE_PLAN.md

@@ -127,3 +127,26 @@ def test_the_chunk_step_matches_the_single_steps():
         chunk = model.forward_cached_chunk(draft, two, idx.shape[1])[0]
     assert torch.allclose(step, chunk, atol=1e-5)
     assert logits.shape[0] == 1
+
+
+def test_static_cache_carries_the_alibi_distance_term():
+    """The bug this pins (2026-12-02): both static paths passed a bare causal mask, so an alibi model
+    lost its per-head distance bias in generation. Every rung in trainer/configs.py uses `table`, so no
+    test reached it, and the compression lane's exact coder read 5.30 bpc where the windowed path read
+    1.19 -- a cache that is numerically worse than no cache, which is the whole point of this file.
+    """
+    from trainer.model import ModelCfg
+
+    torch.manual_seed(3)
+    cfg = ModelCfg(vocab=32, ctx=16, d=32, layers=2, heads=2, ffn=32, norm="rms", pos_enc="alibi")
+    model = TinyLM(cfg).eval()
+    idx = torch.randint(0, 32, (1, 8))
+    with torch.no_grad():
+        one = model.new_cache(batch=1, ctx=cfg.ctx)
+        for t in range(idx.shape[1]):
+            step = model.forward_cached_static(idx[:, t : t + 1], one, t)
+            assert torch.allclose(model(idx[:, : t + 1])[:, -1], step[:, -1], atol=1e-5), f"position {t}"
+        two = model.new_cache(batch=1, ctx=cfg.ctx)
+        model.forward_cached_chunk(idx[:, :4], two, 0)
+        chunk = model.forward_cached_chunk(idx[:, 4:], two, 4)
+        assert torch.allclose(model(idx)[:, 4:], chunk, atol=1e-5)

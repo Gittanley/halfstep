@@ -92,7 +92,7 @@ One record in `JOBS` in `tools/jobs.py`:
 ## Kaggle: the long runs, 30 GPU-hours a week
 
 What a week, a month and two months of that quota actually buys is estimated in
-`docs/KAGGLE_PLAN.md` (params, tokens, VRAM wall, data mix for the general-purpose model).
+`_tmp/_archive/KAGGLE_PLAN.md` (params, tokens, VRAM wall, data mix for the general-purpose model).
 
 The ship jobs are 20 h here and about 3.1 h on Kaggle's two T4s, so prefer Kaggle for anything
 over 3 h. `kaggle-ship-combo` and `kaggle-ship-emb4` upload the code dataset and push the kernel.
@@ -168,6 +168,11 @@ push-time literal is injected, so a UI launch is enough:
 
 `export` is `none` in cfg.json on purpose: fp16 masters of a ternary-QAT model are not deployable,
 and the table has to be written by the fisher_quant path above, from the checkpoint.
+
+A rejected push exits 0. `kaggle kernels push` on a spent quota prints "Kernel push error: Maximum weekly
+GPU quota of 30.00 hours reached" and returns 0, so `tools/kaggle_drive.py` checks the text
+(`_refuse_push_error`) and now raises with the refresh time from `python -m kaggle quota` rather than
+printing "pushed". Measured 2026-12-04; `tests/test_kaggle_drive.py` pins it.
 
 ### Proving the hand launch before spending quota
 

@@ -2,7 +2,7 @@
 
 Written 2026-11-28 after a reading pass over the 25-paper list that motivated it. Two honesty rules
 apply here: a paper is listed as **read** only if its abstract or body was actually fetched in this
-session, and every "changes here" line names the `docs/MATH.md` row, the `docs/FORMULAS.md` row or the
+session, and every "changes here" line names the `docs/MATH.md` row, the `docs/OPERATORS.md` row or the
 plan item it touches. Papers not fetched are listed at the end as **not verified** — do not quote them.
 
 ---
@@ -136,7 +136,7 @@ be for prose, not for a number.
    the bump-mass decay we measured (MATH 1.35b).
 6. KIVI explains the measured K-vs-V asymmetry; no formula change.
 
-## Pass 2 (2026-11-28 18:2x, m05524 list): 9 sources fetched, 20 deferred
+## Pass 2 (2026-11-28 18:2x): 9 sources fetched, 20 deferred
 
 Read (abstract + the section that touches a measured law here):
 
@@ -174,8 +174,8 @@ exactly `lambda * resid`. Queued arms 49/50 measure lambda 0.5 and 2.0 on the wa
 
 ## Novelty audit (2026-11-28 22:0x) -- which recorded rows are re-derivations
 
-The user's audit (m06657) of the one-launch predictor says it is old, and it is right about the two rows
-below. Recording it here so the effort goes at the objects that do NOT have a published equivalent.
+Two of the rows below re-derive results that are already published. Recording which, so the effort goes at
+the objects that do NOT have a published equivalent.
 
 | our row | closest published result | verdict |
 |---|---|---|
@@ -191,3 +191,21 @@ kappa an optimizer property; `p_inf * G^0.87 = 0.0483` and the amplitude fixed p
 1.31b the two-term step law; 1.31c generation is launch-bound; 1.23 Newton-Schulz batching to 91% of cuBLAS;
 0.25 the code-entropy byte floor. Caveat: "no published equivalent" here means only that it is absent from the
 papers read so far (docs/LITERATURE.md pass 1 and 2); the 20 deferred papers are the real check.
+
+## Pass 3 — the ternary gap vs model size (2026-12-01, read)
+
+Question: does the ternary penalty shrink with size? It decides claim C3 in PLAN Part 10 and it is the one
+thing T1 is built to answer, so it had to be read rather than assumed.
+
+| source | what it says | reading |
+|---|---|---|
+| Ma et al., *The Era of 1-bit LLMs* (arXiv 2402.17764) + the reproduction card `1bitLLM/bitnet_b1_58-xl` (100B RedPajama tokens, PPL tables reproduced verbatim) | fp16 vs ternary b1.58 PPL: 700M 12.33 vs 12.87, 1.3B 11.25 vs 11.29, 3B 10.04 vs **9.91** | in nats/token: **+0.0429, +0.0036, −0.0130**. The gap closes and crosses zero at ~3B. Fitted over the first two sizes, Δ ∝ M^−4.0 |
+| Nielsen et al., *When are 1.58 bits enough?* (arXiv 2411.05882) | 1.58-bit MLPs, GNNs, encoder-only and encoder-decoder LMs are on par with 32/16-bit | the parity result is **not transformer-decoder-specific**; quoted as is |
+| Wu et al., *BitNet Distillation* (arXiv 2510.13998) | converging an fp32 checkpoint to 1.58 bits by SFT shows a gap that "remains or even widens as the model size increases"; the three fixes are **SubLN, multi-head attention distillation, continual pre-training warm-up** | a different regime (post-hoc conversion, not from-scratch). Never mix this row's conclusion with the row above — and note that SubLN is already on our refused list (`docs/REFERENCE_SHEET.md`: +20,480 params, breaks the 29,639,680 pin) |
+| a secondary trade book restating the above as "3 ppl points at 125M → 1 at 1.3B → 0.5 at 30B" | **not verified** — no such row exists in the paper's table I can read; the 125M/30B numbers come from the book, not the source | not to be quoted |
+
+Our own two points, for the same currency: **+0.0170 nats at 5.313M** and **+0.0096 nats at 29.64M**
+(`docs/MEASURED.md`, the GSM8K fp32 control and the 29.6M-rung comparison) ⇒ Δ ∝ M^−0.32 ⇒ **+0.0031 nats at
+1B, ≈0.3% of the loss, i.e. below one seed sd (0.0107)**. The published exponent is steeper than ours by an
+order of magnitude, so if either trend is right, claim C3 holds with room; the reason to run T1 anyway is that
+our exponent rests on two rungs measured in different arms, and a ladder of four paired sizes costs 50 minutes.

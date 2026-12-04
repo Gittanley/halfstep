@@ -15,17 +15,18 @@ that needs the body.
     @staticmethod def backward(ctx, do)  #:55  
   def attn(q, k, v)  #:68  Autograd wrapper: fused forward, torch backward for now.
 
-# trainer/configs.py (80 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
+# trainer/configs.py (88 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
   @dataclass(frozen=True) class Rung  #:22  
   def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:30  
   TINY = ...  #:39
   MICRO = ...  #:40
   SMALL = ...  #:43
   REFERENCE = ...  #:45
-  LADDER = ...  #:48
-  def with_vocab(rung, vocab)  #:51  Same rung with a different tokenizer vocabulary. The embedding and the tied head are the
-  def get(name)  #:61  
-  def regime(rung)  #:69  Parameter and MAC shares. These are the numbers that decide transfer.
+  SMOL135 = ...  #:51
+  LADDER = ...  #:56
+  def with_vocab(rung, vocab)  #:59  Same rung with a different tokenizer vocabulary. The embedding and the tied head are the
+  def get(name)  #:69  
+  def regime(rung)  #:77  Parameter and MAC shares. These are the numbers that decide transfer.
 
 # trainer/cost_model.py (194 lines) -- trainer/cost_model.py -- exact MAC accounting for one training step.
   @dataclass(frozen=True) class Cfg  #:16  
@@ -183,12 +184,11 @@ that needs the body.
     def batch(self, batch_size, seq_len, gen)  #:149  One batch from a single shard. Shards shorter than seq_len+1 are skipped.
   def main(argv=None)  #:165  
 
-# trainer/determinism.py (72 lines) -- trainer/determinism.py -- make a GPU run reproducible, and prove it.
+# trainer/determinism.py (58 lines) -- trainer/determinism.py -- make a GPU run reproducible, and prove it.
   ENV = ...  #:29
   WORKSPACE = ...  #:30
   def enable(verbose=False)  #:39  Turn on deterministic kernels. Returns a short status string.
   def enabled()  #:55  
-  def assert_gpu_reproducible(make_run, repeats=2)  #:59  Run `make_run` several times and require identical results. Test helper.
 
 # trainer/devmlp.py (139 lines) -- A whole MLP training step that never leaves the device.
   F32 = ...  #:21
@@ -220,7 +220,7 @@ that needs the body.
   @torch.no_grad() def heldout_batches(shard_dir, n_batches, batch_size, seq_len, seed=12345)  #:20  A fixed list of (x, y) batches from a held-out shard set.
   @torch.no_grad() def eval_loss(model, batches, device=None)  #:32  Mean token-level loss over the given batches. Token-weighted, not batch-weighted:
 
-# trainer/export.py (308 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
+# trainer/export.py (311 lines) -- Saving a trained model. fp16 is the default store; ternary is opt-in and carries its measured cost.
   FORMATS = ...  #:28
   def _layer_state(layer)  #:31  
   def _has_ternary(layer)  #:46  
@@ -232,9 +232,9 @@ that needs the body.
   def _verify_torch(path, model)  #:131  Max abs deviation per parameter against the live masters, in state-dict order.
   def _size(path)  #:137  
   def _int_table(name, w, bits, arrays, int8_names, scale=None)  #:141  Integer codes plus one scale per row; 4 bits and below pack two nibbles per byte.
-  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False)  #:166  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
-  def read_cfg(path)  #:254  The ModelCfg a save_compressed file was written from, or None for a file that predates it.
-  def load_compressed(path, into)  #:262  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
+  def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False): # noqa: PLR0912  #:166  The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
+  def read_cfg(path)  #:257  The ModelCfg a save_compressed file was written from, or None for a file that predates it.
+  def load_compressed(path, into)  #:265  Fills `into` (an unquantised torch model of the same config) from a save_compressed file.
 
 # trainer/gctrl.py (165 lines) -- Hold the ternary boundary's gradient amplification `G` fixed while the bump mass drifts.
   A_MAX = ...  #:23
@@ -343,7 +343,7 @@ that needs the body.
   _CODE_VALUE = ...  #:206
   def unpack_codes(codes, K)  #:209  (N, K/4) 2-bit codes -> (N, K) values -1/0/+1. Pure numpy, used as the test reference.
 
-# trainer/inttorch.py (227 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
+# trainer/inttorch.py (248 lines) -- trainer/inttorch.py -- the integer GEMMs behind a torch autograd Function.
   CODES_PER_BYTE = ...  #:23
   def _ptr(t)  #:26  
   def defs_for_torch()  #:30  Declare the device-pointer entry points on the loaded DLL (idempotent).
@@ -359,36 +359,39 @@ that needs the body.
   class _IntLinear8(torch.autograd.Function)  #:168  y = x @ (codes8 * gamma).T, integer forward and integer dX, fp32 dW.
     @staticmethod def forward(ctx, x, w, packed): # noqa: ARG004 (w is carried for symmetry with apply)  #:172  
     @staticmethod def backward(ctx, dy)  #:191  
-  def int_linear8(x, w, packed=None)  #:206  Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW.
-  def pack_all(w)  #:215  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
-  def int_linear(x, w, dw_int=False, packed=None)  #:221  Drop-in for F.linear(x, w) with the integer forward/backward split.
+  def _check_shape(x, w, dw_int=False)  #:206  The kernels' contract, said out loud: K % 4 for the 2-bit packing and the K%4 guard, T % 4 for
+  def int_linear8(x, w, packed=None)  #:223  Drop-in for F.linear(x, w) with int8 weights: integer forward and integer dX, fp32 dW.
+  def pack_all(w)  #:233  (codes, gamma, packed, packed_transposed) - everything that depends only on the weight.
+  def int_linear(x, w, dw_int=False, packed=None)  #:239  Drop-in for F.linear(x, w) with the integer forward/backward split.
 
-# trainer/loop.py (470 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
-  @dataclass class TrainCfg  #:31  
-  def lr_at(step, cfg: TrainCfg) -> float  #:49  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
-  NS_STOCK = ...  #:61
-  NS_REFIT4 = ...  #:62
-  def newton_schulz5(g, steps=5, coefs=NS_STOCK)  #:65  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
-  class Muon(torch.optim.Optimizer)  #:83  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
-    def __init__( self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999), exclude=(), batch_ns=False, ns_steps=5, ns_coefs=NS_STOCK, )  #:90  
-    @torch.no_grad() def step(self)  #:111  
-    @torch.no_grad() def _step_batched(self)  #:138  Two passes over the dense matrices so every shape group is orthogonalised in one bmm.
-  class Lion(torch.optim.Optimizer)  #:171  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
-    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:174  
-    @torch.no_grad() def step(self)  #:178  
-  _OPTS = ...  #:196
-  def make_optimizer(model, cfg: TrainCfg)  #:205  
-  def _amp_context(cfg: TrainCfg, dev)  #:227  Autocast context for mixed precision.
-  class StepMask  #:242  Apply the boundary's bump to the optimiser STEP instead of to the gradient.
-    def __init__( self, opt, model, a=0.5, s=0.05, t=0.5, target_g=None, anneal=0.0, reach=0.0, follow=0.0, cfg=None, shape="full", reach_cap=9.0, )  #:255  
-    def __getattr__(self, name): # param_groups, lr and every other optimizer attribute stay visible  #:314  
-    def zero_grad(self, *args, **kwargs)  #:317  
-    def state_dict(self)  #:320  
-    def step(self, *args, **kwargs)  #:323  
-  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:360  One optimiser step with optional micro-batch accumulation.
-  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:400  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
-  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:415  
-  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:427  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
+# trainer/loop.py (489 lines) -- trainer/loop.py -- the training step loop: batches, LR schedule, optimiser, checkpoints.
+  STRICT = ...  #:32
+  @dataclass class TrainCfg  #:36  
+  def lr_at(step, cfg: TrainCfg) -> float  #:54  Linear warmup, then cosine to min_lr_frac. Step 0 is not a zero-LR step.
+  NS_STOCK = ...  #:66
+  NS_REFIT4 = ...  #:67
+  def newton_schulz5(g, steps=5, coefs=NS_STOCK)  #:70  Orthogonalise a 2D tensor with the quintic Newton-Schulz iteration (Muon's core).
+  class Muon(torch.optim.Optimizer)  #:88  Orthogonalised momentum for 2D weights, AdamW for everything else (biases, norms, embeddings).
+    def __init__( self, params, lr=0.02, momentum=0.95, betas=(0.9, 0.999), exclude=(), batch_ns=False, ns_steps=5, ns_coefs=NS_STOCK, )  #:95  
+    @torch.no_grad() def step(self)  #:116  
+    @torch.no_grad() def _step_batched(self)  #:143  Two passes over the dense matrices so every shape group is orthogonalised in one bmm.
+  class Lion(torch.optim.Optimizer)  #:176  Sign-based update with decoupled weight decay (Chen et al. 2023). One state tensor, not two.
+    def __init__(self, params, lr=1e-4, betas=(0.9, 0.99))  #:179  
+    @torch.no_grad() def step(self)  #:183  
+  _OPTS = ...  #:201
+  def make_optimizer(model, cfg: TrainCfg)  #:210  
+  def _amp_context(cfg: TrainCfg, dev)  #:232  Autocast context for mixed precision.
+  class StepMask  #:247  Apply the boundary's bump to the optimiser STEP instead of to the gradient.
+    def __init__( self, opt, model, a=0.5, s=0.05, t=0.5, target_g=None, anneal=0.0, reach=0.0, follow=0.0, cfg=None, shape="full", reach_cap=9.0, )  #:260  
+    def __getattr__(self, name): # param_groups, lr and every other optimizer attribute stay visible  #:319  
+    def zero_grad(self, *args, **kwargs)  #:322  
+    def state_dict(self): # `step_n` drives anneal/reach/follow, so it belongs in the state: without it a resumed arm # restarts the anneal and reads the warmup LR again (finding 17)  #:325  
+    def load_state_dict(self, state)  #:330  
+    def step(self, *args, **kwargs)  #:337  
+  def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None)  #:374  One optimiser step with optional micro-batch accumulation.
+  def save_ckpt(path, model, opt, step, cfg: TrainCfg, source=None)  #:419  The RNG state is part of the checkpoint. Without it a resumed run re-seeds its data
+  def load_ckpt(path, model, opt=None, source=None): # weights_only=True: the blob holds tensors, ints, strings and plain dicts, so nothing here # needs pickle's arbitrary-code path  #:434  
+  def run( model, data, cfg: TrainCfg, loss_fn=None, log_every=10, on_step=None, source=None, start_step=0, steps=None, opt=None, )  #:446  Train for cfg.total_steps. data is a flat tensor, a Shards set, or a BatchSource.
 
 # trainer/loss.py (169 lines) -- Cross entropy without the logit tensor.
   CHUNK = ...  #:20
@@ -403,41 +406,43 @@ that needs the body.
   def chunked_ce8(x, w, target, chunk=CHUNK)  #:155  `chunked_ce` with the head matmuls on the int8 dp4a kernels. CUDA only; falls back otherwise.
   def chunked_ce8_loss(out, targets, w, cfg)  #:164  Adapter with the same contract as `model.head_nll`, for the flat head only.
 
-# trainer/model.py (521 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
+# trainer/model.py (608 lines) -- trainer/model.py -- the reference 29M config as a plain torch model.
   @dataclass(frozen=True) class ModelCfg  #:27  
-    def __post_init__(self)  #:58  
-  class Block(nn.Module)  #:71  
-    def __init__(self, cfg, share_from=None)  #:72  
-    def _attn(self, cfg, d, hd, share_from)  #:125  Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA.
-    def forward(self, x, offset=0)  #:144  
-    def _lin(self, x, m)  #:149  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
-    def _mlp(self, x)  #:170  Dense GELU FFN, or the routed experts when `n_experts > 1`.
-    def _rope(self, t, offset)  #:186  Rotate each (even, odd) pair of a (B, heads, T, hd) tensor by its absolute position.
-    def _alibi(self, T, offset, device, dtype)  #:195  Additive (query, key) attention bias: -slope_h * distance, -inf above the diagonal.
-    def _qkv(self, x, offset=0)  #:204  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
-    def _finish(self, x, y)  #:221  Attention output (B, heads, T, hd) plus the block input -> the block output.
-    def cached(self, x, past=None)  #:228  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
-    def cached_static(self, x, kb, vb, offset)  #:257  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
-    def cached_chunk(self, x, kb, vb, offset)  #:277  `cached_static` for T > 1 new positions: what speculative decoding verifies a draft with.
-    def _fwd(self, x, offset=0)  #:293  
-  class TinyLM(nn.Module)  #:303  
-    def __init__(self, cfg: ModelCfg)  #:304  
-    def _init(self, m)  #:344  
-    def _embed(self, idx, offset=0)  #:348  Token plus learned position, for training (offset 0) and generation (offset = past length).
-    def body(self, idx)  #:356  
-    def _lnf(self, x)  #:365  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
-    def head_weights(self)  #:372  The weight matrix the flat head uses. Tied mode shares the embedding storage,
-    def _flat(self, x)  #:380  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
-    def forward_cached(self, idx, past=None, offset=0)  #:387  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
-    def new_cache(self, batch=1, ctx=None)  #:396  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
-    def forward_cached_static(self, idx, cache, offset)  #:409  One generation step into fixed buffers. Returns logits for the given positions.
-    def forward_cached_chunk(self, idx, cache, offset)  #:416  Cached pass over T new positions at once. Returns logits for all of them.
-    def forward_cached_graph(self, idx, cache, offset)  #:423  `forward_cached_static`, but `offset` stays a device tensor so a CUDA graph can be captured.
-    def loss(self, out, targets)  #:438  The single loss path. Callers must not choose a loss for the head type themselves:
-    def _head(self, h, m)  #:466  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
-    def forward(self, idx)  #:482  
-  def head_nll(out, targets, cfg: ModelCfg)  #:499  Cross entropy of the model output against targets, for either head.
-  def n_params(model: TinyLM) -> int  #:520  
+    def __post_init__(self)  #:69  
+  def _check_factors(cfg)  #:83  Refuse the flag combinations that would silently train the dense matrix instead of the factors.
+  class Block(nn.Module)  #:104  
+    def __init__(self, cfg, share_from=None): # noqa: PLR0912, PLR0915 -- one branch per knob  #:105  
+    def _attn(self, cfg, d, hd, share_from)  #:166  Build q/k/v projections: one fused `qkv`, or `q` plus a narrower `kv` under GQA.
+    def forward(self, x, offset=0)  #:196  
+    def _lin(self, x, m)  #:201  One block projection: fp32 Linear, or the integer GEMM when `cfg.int_gemm`.
+    def _mlp(self, x)  #:222  Dense GELU FFN, or the routed experts when `n_experts > 1`.
+    def _rope(self, t, offset)  #:243  Rotate each (even, odd) pair of a (B, heads, T, hd) tensor by its absolute position.
+    def _slopes(self)  #:252  Per-head distance decay: the fixed ALiBi buffer, or exp(log_slope) when the slopes are learned.
+    def _alibi(self, T, offset, device, dtype)  #:256  Additive (query, key) attention bias: -slope_h * distance, -inf above the diagonal.
+    def _qkv(self, x, offset=0)  #:265  (q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied.
+    def _finish(self, x, y)  #:285  Attention output (B, heads, T, hd) plus the block input -> the block output.
+    def cached(self, x, past=None)  #:293  Same math as `_fwd`, but returns (k, v) so generation can reuse the past.
+    def cached_static(self, x, kb, vb, offset)  #:322  Cached step against pre-allocated K/V buffers, so every shape is fixed for CUDA graphs.
+    def cached_chunk(self, x, kb, vb, offset)  #:349  `cached_static` for T > 1 new positions: what speculative decoding verifies a draft with.
+    def _fwd(self, x, offset=0)  #:372  
+  class TinyLM(nn.Module)  #:382  
+    def __init__(self, cfg: ModelCfg)  #:383  
+    def _init(self, m)  #:424  
+    def _embed(self, idx, offset=0)  #:428  Token plus learned position, for training (offset 0) and generation (offset = past length).
+    def body(self, idx)  #:436  
+    def _lnf(self, x)  #:445  Final norm. Under `cfg.rot` the blocks work in the rotated basis and this layer works in
+    def head_weights(self)  #:452  The weight matrix the flat head uses. Tied mode shares the embedding storage,
+    def _flat(self, x)  #:460  lnf plus the flat head. Generation refuses the factorised head rather than half-supporting it.
+    def forward_cached(self, idx, past=None, offset=0)  #:467  One generation step with a KV cache. Returns (logits, per-depth cache for the next step).
+    def new_cache(self, batch=1, ctx=None)  #:476  Fixed-size K/V buffers for `forward_cached_static`, one per depth step.
+    def forward_cached_static(self, idx, cache, offset)  #:489  One generation step into fixed buffers. Returns logits for the given positions.
+    def forward_cached_chunk(self, idx, cache, offset)  #:496  Cached pass over T new positions at once. Returns logits for all of them.
+    def forward_cached_graph(self, idx, cache, offset)  #:503  `forward_cached_static`, but `offset` stays a device tensor so a CUDA graph can be captured.
+    def loss(self, out, targets)  #:518  The single loss path. Callers must not choose a loss for the head type themselves:
+    def _head(self, h, m)  #:549  Flat head: fp32 Linear, or the integer GEMM when `cfg.int_gemm` and `cfg.int_head`.
+    def forward(self, idx)  #:565  
+  def head_nll(out, targets, cfg: ModelCfg)  #:586  Cross entropy of the model output against targets, for either head.
+  def n_params(model: TinyLM) -> int  #:607  
 
 # trainer/moe.py (61 lines) -- trainer/moe.py -- sparse FFN: `n_experts` full-width experts, top-k routing, one shared expert.
   def _mlp(d, ffn)  #:17  
@@ -480,34 +485,49 @@ that needs the body.
   def unpack_ternary(packed: np.ndarray, gamma: np.ndarray, cols: int) -> np.ndarray  #:151  
   def unpack_lut_word(byte_value: int) -> np.ndarray  #:156  The device path: byte -> 4 int8 lanes, via the LUT the kernel uses.
 
-# trainer/qat.py (340 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
+# trainer/qat.py (420 lines) -- Ternary weights with a straight-through estimator, for quality screening on the torch ladder.
   def quantize_ste(w, levels=3)  #:24  Uniform symmetric quantiser with straight-through gradients, `levels` distinct weights.
-  def ternary_ste(w, t=0.5)  #:56  gamma * round(w / gamma) on the forward pass, identity on the backward pass.
-  def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5, dampen=0.0)  #:77  Ternary forward, boundary-aware straight-through gradient.
-  def ternary_ef(w, err)  #:119  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
-  def absmax_ste(w, bits=4)  #:138  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
-  class QATEmbedding(nn.Module)  #:152  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
-    def __init__(self, emb, levels=3, bits=None)  #:159  
-    def quantised(self)  #:170  
-    def forward(self, idx)  #:175  
-  class FactorEmbedding(nn.Module)  #:181  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
-    def __init__(self, emb, rank)  #:189  
-    def quantised(self)  #:197  
-    def forward(self, idx)  #:200  
-  class QATLinear(nn.Module)  #:204  nn.Linear whose weight is ternarised each forward pass.
-    def __init__(self, lin, levels=3, ef=False, boundary=None, thresh=0.5, dampen=0.0)  #:211  
-    def quantised(self)  #:229  The weights this layer uses. With `ef` the residual carries between steps.
-    def forward(self, x)  #:245  
-  class ActQuant  #:249  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
-    def __init__(self, granularity="token")  #:257  
-    def __call__(self, x)  #:262  
-  class QATActLinear(QATLinear)  #:271  Ternary weight, int8 activation, both straight-through.
-    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None, thresh=0.5, dampen=0.0)  #:274  
-    def forward(self, x)  #:278  
-  def factorise_embedding(model, rank)  #:282  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
-  def apply_qat( model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None, boundary=None, thresh=0.5, dampen=0.0, )  #:292  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
-  def code_snapshot(model)  #:328  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
-  def code_change_rate(before, after)  #:334  Fraction of ternary entries whose code differs between two snapshots.
+  class _GridSTE(torch.autograd.Function)  #:40  `quantize_ste` at levels != 3. Values and gradient identical to the plain body: the only change is
+    @staticmethod def forward(ctx, w, levels): # noqa: ARG004  #:46  
+    @staticmethod def backward(ctx, g): # noqa: ARG004  #:66  
+  def ternary_ste(w, t=0.5)  #:70  gamma * round(w / gamma) on the forward pass, identity on the backward pass.
+  class _TernarySTE(torch.autograd.Function)  #:82  `ternary_ste` as an autograd Function: value EXACTLY qd, gradient exactly d/dw.
+    @staticmethod def forward(ctx, w, t): # noqa: ARG004  #:91  
+    @staticmethod def backward(ctx, g): # noqa: ARG004  #:100  
+  def ternary_boundary(w, a=0.5, s=0.25, shape="gauss", t=0.5, dampen=0.0)  #:104  Ternary forward, boundary-aware straight-through gradient.
+  class _BoundarySTE(torch.autograd.Function)  #:123  `ternary_boundary` as an autograd Function: the bump is built in the forward, so the backward is
+    @staticmethod def forward(ctx, w, a, s, shape, t, dampen)  #:129  
+    @staticmethod def backward(ctx, g)  #:151  
+  def ternary_ef(w, err)  #:156  Ternary grid with first-order error feedback (a 1-bit sigma-delta modulator).
+  def absmax_ste(w, bits=4)  #:175  Per-row absmax symmetric grid with straight-through gradients: exactly what export stores.
+  class _AbsmaxSTE(torch.autograd.Function)  #:186  `absmax_ste` with the grid built in the forward and an identity backward.
+    @staticmethod def forward(ctx, w, bits): # noqa: ARG004  #:190  
+    @staticmethod def backward(ctx, g): # noqa: ARG004  #:196  
+  class QATEmbedding(nn.Module)  #:200  nn.Embedding whose table is ternarised each forward pass, gamma per vocabulary row.
+    def __init__(self, emb, levels=3, bits=None)  #:207  
+    def quantised(self)  #:218  
+    def forward(self, idx)  #:223  
+  class FactorEmbedding(nn.Module)  #:229  nn.Embedding stored as U (vocab x rank) times V (rank x d), so the table is never materialised.
+    def __init__(self, emb, rank)  #:237  
+    def quantised(self)  #:245  
+    def forward(self, idx)  #:248  
+  class QATLinear(nn.Module)  #:252  nn.Linear whose weight is ternarised each forward pass.
+    def __init__(self, lin, levels=3, ef=False, boundary=None, thresh=0.5, dampen=0.0)  #:259  
+    def quantised(self)  #:277  The weights this layer uses. With `ef` the residual carries between steps.
+    def forward(self, x)  #:306  
+  class ActQuant  #:310  int8 activation quantisation with an STE, matching trainer.quant.quantize_acts.
+    def __init__(self, granularity="token")  #:318  
+    def __call__(self, x)  #:323  
+  class _ActQuantSTE(torch.autograd.Function)  #:327  The per-token absmax int8 quantiser, identity backward.
+    @staticmethod def forward(ctx, x, granularity): # noqa: ARG004  #:339  
+    @staticmethod def backward(ctx, g): # noqa: ARG004  #:347  
+  class QATActLinear(QATLinear)  #:351  Ternary weight, int8 activation, both straight-through.
+    def __init__(self, lin, act="token", levels=3, ef=False, boundary=None, thresh=0.5, dampen=0.0)  #:354  
+    def forward(self, x)  #:358  
+  def factorise_embedding(model, rank)  #:362  Replace the tied token embedding with a rank-`rank` factorisation of the same table.
+  def apply_qat( model, acts=None, embed=False, levels=3, emb_levels=None, ef=False, emb_bits=None, boundary=None, thresh=0.5, dampen=0.0, )  #:372  Replace every nn.Linear in place. `acts` in {None, 'token', 'tensor'} adds int8 activations.
+  def code_snapshot(model)  #:408  Per-layer ternary codes, so a caller can tell how many entries actually change per step.
+  def code_change_rate(before, after)  #:414  Fraction of ternary entries whose code differs between two snapshots.
 
 # trainer/quant.py (59 lines) -- trainer/quant.py -- int8 activations + guards that stop silent overflow.
   ACT_MAX = ...  #:4
@@ -520,12 +540,13 @@ that needs the body.
   def quantize_tensor(x, eps=1e-12)  #:44  Per-tensor absmax int8. x: anything -> (int8, float32 scale).
   def assert_dw_accum_safe(tokens)  #:53  Each dW term is bounded by 127*127, so int32 holds 133,144 token terms.
 
-# trainer/rotate.py (130 lines) -- Exact rotation of the residual stream, so every GEMM input becomes incoherent.
+# trainer/rotate.py (150 lines) -- Exact rotation of the residual stream, so every GEMM input becomes incoherent.
   def hadamard(n, dtype=torch.float32)  #:19  Normalised Sylvester Hadamard, n a power of two: H @ H.T == I.
   def _blk(h, reps)  #:29  Block-diagonal 'reps' copies of h.
   @torch.no_grad() def fold_ln_gains(model)  #:39  Multiply each LayerNorm gain into the weight it feeds, then set the gain to 1.
-  @torch.no_grad() def rotate_model(model, h=None, hh=None)  #:61  Rotate the model in place into the basis x' = x @ H. Returns the matrices used.
-  @torch.no_grad() def residual_stats(model, batches, device=None)  #:101  Per-token absmax of the residual stream, and the error of one static per-tensor int8 scale.
+  def require_exact(cfg)  #:60  Refuse the configs where the in-place rewrite would crash or stop being a reparameterisation.
+  @torch.no_grad() def rotate_model(model, h=None, hh=None)  #:80  Rotate the model in place into the basis x' = x @ H. Returns the matrices used.
+  @torch.no_grad() def residual_stats(model, batches, device=None)  #:121  Per-token absmax of the residual stream, and the error of one static per-tensor int8 scale.
 
 # trainer/rulestep.py (56 lines) -- trainer/rulestep.py -- the whole optimiser update for one tensor in one CUDA launch.
   DLL_PATH = ...  #:25
@@ -556,25 +577,31 @@ that needs the body.
   def self_test(k=K_DEFAULT, seed=0, n=1 << 16)  #:165  A known positive: the sketch must recover cos and the decay true tau must come back.
   def main(argv=None)  #:182  
 
-# trainer/sources.py (116 lines) -- trainer/sources.py -- batch sources, so the loop does not know where tokens live.
-  def sample_batch(tokens, batch_size, seq_len, gen)  #:15  Random contiguous crops, targets shifted by one. tokens is a flat int64 tensor.
-  class TensorSource  #:25  Random crops from one flat int64 token tensor.
-    def __init__(self, tokens, seed=0)  #:30  
-    def next_batch(self, batch_size, seq_len)  #:36  
-    def state(self)  #:39  
-    def set_state(self, state)  #:42  
-  class ShardSource  #:46  Random crops from a trainer.data.Shards memory-mapped shard set.
-    def __init__(self, shards, seed=0)  #:51  
-    def next_batch(self, batch_size, seq_len)  #:55  
+# trainer/sources.py (189 lines) -- trainer/sources.py -- batch sources, so the loop does not know where tokens live.
+  def sample_batch(tokens, batch_size, seq_len, gen)  #:16  Random contiguous crops, targets shifted by one. tokens is a flat int64 tensor.
+  class TensorSource  #:26  Random crops from one flat int64 token tensor.
+    def __init__(self, tokens, seed=0)  #:31  
+    def next_batch(self, batch_size, seq_len)  #:37  
+    def state(self)  #:40  
+    def set_state(self, state)  #:43  
+  class ShardSource  #:47  Random crops from a trainer.data.Shards memory-mapped shard set.
+    def __init__(self, shards, seed=0)  #:52  
+    def next_batch(self, batch_size, seq_len)  #:56  
     def state(self)  #:60  
     def set_state(self, state)  #:63  
-  class WorldSource  #:67  One source split across ranks: rank 0 draws the global batch and broadcasts it.
-    def __init__(self, source, rank, world, device=None)  #:77  
-    def next_batch(self, batch_size, seq_len)  #:85  
-    def _share(self, t, n, seq_len)  #:90  Broadcast refills the buffer on every rank, so only rank 0 allocates from the source.
-    def state(self)  #:101  
-    def set_state(self, state)  #:104  
-  def as_source(data, seed=0)  #:108  Accept a flat tensor, a Shards set, or an existing source.
+  class EpochShardSource  #:67  Every window of the corpus exactly once per epoch, in a shuffled order.
+    def __init__(self, shards, seed=0)  #:78  
+    def _build(self, seq_len)  #:86  
+    def next_batch(self, batch_size, seq_len)  #:101  
+    def state(self)  #:121  
+    def set_state(self, state)  #:130  
+  class WorldSource  #:140  One source split across ranks: rank 0 draws the global batch and broadcasts it.
+    def __init__(self, source, rank, world, device=None)  #:150  
+    def next_batch(self, batch_size, seq_len)  #:158  
+    def _share(self, t, n, seq_len)  #:163  Broadcast refills the buffer on every rank, so only rank 0 allocates from the source.
+    def state(self)  #:174  
+    def set_state(self, state)  #:177  
+  def as_source(data, seed=0)  #:181  Accept a flat tensor, a Shards set, or an existing source.
 
 # trainer/steopt.py (156 lines) -- AdamW with a swappable update rule, so a searched rule can be trained with rather than scored offline.
   def _make_grad(c, b): # the PySR form: gradient inside both the numerator and the denominator  #:18  
@@ -591,23 +618,23 @@ that needs the body.
     def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:89  
     @torch.no_grad() def step(self, closure=None)  #:114  
 
-# trainer/train.py (710 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (810 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung, train_cfg=None)  #:36  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source, ctrl=None)  #:49  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:75  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:200  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1, cfg=None)  #:233  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:245  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:264  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _opt_name(name)  #:270  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
-  def _parser()  #:277  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:403
-  def _ddp_worker(rank, world, argv)  #:406  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:414  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:430  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:457  
-  def _refuse_silent_flags(args, start, rung=None): # noqa: PLR0912, PLR0915  #:465  Flags whose effect is invisible unless another flag is set: refuse them instead of running the wrong arm.
-  def main(argv=None): # noqa: PLR0915, PLR0912 -- the extra statements are the flags that refuse to run wrong arms  #:592  
+  def _build_model(args, rung, dev)  #:201  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1, cfg=None)  #:247  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:259  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:278  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _opt_name(name)  #:284  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
+  def _parser()  #:291  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:466
+  def _ddp_worker(rank, world, argv)  #:469  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:477  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:493  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:520  
+  def _refuse_silent_flags(args, start, rung=None): # noqa: PLR0912, PLR0915  #:528  Flags whose effect is invisible unless another flag is set: refuse them instead of running the wrong arm.
+  def main(argv=None): # noqa: PLR0915, PLR0912 -- the extra statements are the flags that refuse to run wrong arms  #:687  
 
 # bench/__init__.py (0 lines)
 
@@ -694,23 +721,21 @@ that needs the body.
   def advise_delta(top=5, wide=False, lam=1e-1, epochs=400)  #:461  
   def main()  #:510  
 
-# bench/alloc.py (137 lines)
+# bench/alloc.py (134 lines)
   B_STEP = ...  #:21
-  KAPPA_MUON = ...  #:23
-  KAPPA_ADAM = ...  #:24
-  TOK = ...  #:26
-  EPOCH_HOURS = ...  #:27
-  EPOCH_TOKENS_M = ...  #:28
-  RETENTION = ...  #:33
-  LEVERS = ...  #:37
-  def equal_time(gain_step, r, b=B_STEP)  #:48  
-  def nats_per_hour(gain_step, r, hours, b=B_STEP)  #:53  
-  def tokens_per_hour_at(size_m=EPOCH_TOKENS_M, hours=EPOCH_HOURS)  #:57  
-  def compose(gains, retention=RETENTION)  #:64  
-  def table()  #:77  
-  def next_hour()  #:85  
-  def recipe(budget_h=12.0)  #:104  
-  def main(argv=None)  #:127  
+  TOK = ...  #:23
+  EPOCH_HOURS = ...  #:24
+  EPOCH_TOKENS_M = ...  #:25
+  RETENTION = ...  #:30
+  LEVERS = ...  #:34
+  def equal_time(gain_step, r, b=B_STEP)  #:45  
+  def nats_per_hour(gain_step, r, hours, b=B_STEP)  #:50  
+  def tokens_per_hour_at(size_m=EPOCH_TOKENS_M, hours=EPOCH_HOURS)  #:54  
+  def compose(gains, retention=RETENTION)  #:61  
+  def table()  #:74  
+  def next_hour()  #:82  
+  def recipe(budget_h=12.0)  #:101  
+  def main(argv=None)  #:124  
 
 # bench/aqe_emb.py (82 lines)
   def kmeans(x, m, iters=25, seed=0)  #:20  
@@ -724,7 +749,7 @@ that needs the body.
   def score(path, batches, tpb)  #:33  
   def main(argv)  #:60  
 
-# bench/artifact_metrics.py (185 lines)
+# bench/artifact_metrics.py (208 lines)
   VALID_TEXT = ...  #:29
   SHARDS = ...  #:30
   TOKENIZER = ...  #:31
@@ -735,7 +760,8 @@ that needs the body.
   def generated(model, sp, human, dev, new_tokens=140)  #:72  
   def speed(model, dev, batch=BATCH, seq=SEQ, iters=5)  #:82  
   def fp32_mib(model)  #:99  
-  def main(argv=None)  #:103  
+  def kv_bytes_per_token(cfg, n_kv=None) -> int  #:103  
+  def main(argv=None)  #:113  
 
 # bench/attn_backend.py (92 lines)
   REPEAT = ...  #:22
@@ -793,6 +819,23 @@ that needs the body.
 # bench/capacity_screen.py (78 lines)
   RUNGS = ...  #:24
   def main()  #:27  
+
+# bench/checker.py (223 lines)
+  CKPT = ...  #:29
+  _BROKEN = ...  #:31
+  def _wrapped_matrix()  #:34  
+  def f13_f14_gamma_codes(w)  #:42  
+  def f15_f16_f17_bump(w)  #:50  
+  def f18_f19_f20_controller(p)  #:73  
+  def f21_f22_identities(a, p)  #:82  
+  def f26_schedule()  #:91  
+  def f27_adamw()  #:106  
+  def f28_newton_schulz()  #:124  
+  def f34_alibi()  #:138  
+  def f33_vram()  #:157  
+  def rows()  #:168  
+  def run(broken=False)  #:202  
+  def main(argv=None)  #:215  
 
 # bench/ckpt_vram.py (70 lines)
   DEV = ...  #:22
@@ -885,17 +928,17 @@ that needs the body.
   def measure(model, enc, params)  #:36  
   def main(ckpt="ck2.pt")  #:79  
 
-# bench/control_cache.py (173 lines)
+# bench/control_cache.py (184 lines)
   KEY_FIELDS = ...  #:28
   CODE_FILES = ...  #:50
-  def code_stamp() -> str  #:53  
-  def signature(**kw)  #:67  
-  def load(path="logs/controls.json")  #:75  
-  def put(cache, sig, row, path="logs/controls.json")  #:82  
-  SAME_CONFIG = ...  #:94
-  def report(paths=("logs/rule_*.json",))  #:106  
-  def probe(steps=60, det=True, seed=0, out=None)  #:136  
-  def main(argv=None)  #:157  
+  def code_stamp() -> str  #:59  
+  def signature(extra: dict | None = None, **kw)  #:73  
+  def load(path="logs/controls.json")  #:86  
+  def put(cache, sig, row, path="logs/controls.json")  #:93  
+  SAME_CONFIG = ...  #:105
+  def report(paths=("logs/rule_*.json",))  #:117  
+  def probe(steps=60, det=True, seed=0, out=None)  #:147  
+  def main(argv=None)  #:168  
 
 # bench/controller.py (213 lines)
   BOX = ...  #:31
@@ -989,13 +1032,12 @@ that needs the body.
   def report(rows)  #:52  
   def main(argv=None)  #:87  
 
-# bench/data_guard.py (81 lines)
-  TRAIN_FLAGS = ...  #:22
-  ALLOW_ENV = ...  #:23
-  def corpus(shards: str) -> str  #:26  
-  def guard(train: str, val: str, allow: bool | None = None) -> None  #:42  
-  def _values(argv: list[str], flags: tuple[str, ...]) -> list[str]  #:63  
-  def check_argv(argv: list[str]) -> None  #:71  
+# bench/data_guard.py (80 lines)
+  ALLOW_ENV = ...  #:22
+  def corpus(shards: str) -> str  #:25  
+  def guard(train: str, val: str, allow: bool | None = None) -> None  #:41  
+  def _values(argv: list[str], flags: tuple[str, ...]) -> list[str]  #:62  
+  def check_argv(argv: list[str]) -> None  #:70  
 
 # bench/data_path.py (93 lines)
   DEV = ...  #:20
@@ -1026,7 +1068,7 @@ that needs the body.
   def rate(fn, model, ids, steps, reps=3)  #:165  
   def main(argv=None)  #:179  
 
-# bench/dedup.py (240 lines)
+# bench/dedup.py (211 lines)
   SEP = ...  #:24
   WORD = ...  #:25
   def iter_docs(path, chunk_bytes=64 << 20, limit=None, stride=1)  #:28  
@@ -1039,10 +1081,9 @@ that needs the body.
   def near_dup_scan(path, k=5, m=8, cap=256, threshold=0.8, limit=None, stride=1)  #:102  
   def iter_doc(path, index, stride=1)  #:139  
   def dist_stats(path, limit=None)  #:146  
-  def bucket_report(path, k=5, m=8, cap=256, limit=None, stride=1, sample_buckets=10)  #:158  
-  def write_deduped(path, out_path, normalised=False)  #:187  
-  def exact_overlap(a_path, b_path)  #:210  
-  def decontaminate(train_path, valid_path, out_path)  #:223  
+  def write_deduped(path, out_path, normalised=False)  #:158  
+  def exact_overlap(a_path, b_path)  #:181  
+  def decontaminate(train_path, valid_path, out_path)  #:194  
 
 # bench/depth_law.py (186 lines)
   SHAPES = ...  #:23
@@ -1197,6 +1238,11 @@ that needs the body.
   def score(model, sp, question: str, exprs: list[str], dev: str, batch: int = 64) -> np.ndarray  #:91  
   def rank_one(model, sp, row, others, sims_row, dev: str, pool: int = 0) -> tuple[dict, dict]  #:116  
   def main() -> None  #:153  
+
+# bench/enwik8_data.py (75 lines)
+  SPLITS = ...  #:21
+  def write_split(raw: bytes, out: Path, lo: int, hi: int, words: list[bytes] | None = None) -> dict  #:24  
+  def main(argv: list[str] | None = None) -> int  #:44  
 
 # bench/ep_scale.cu (110 lines)
   __global__ void ep_kernel(...  #:21
@@ -1564,21 +1610,20 @@ that needs the body.
   def run(path: str = "logs/arms.jsonl") -> dict  #:184  
   def main() -> None  #:217  
 
-# bench/knob_law.py (258 lines)
+# bench/knob_law.py (257 lines)
   GATE_PREDICT = ...  #:24
-  GATE_LOCATE = ...  #:25
-  def load(path: str) -> tuple[np.ndarray, np.ndarray, list[str], list[dict]]  #:28  
-  def _poly(x: np.ndarray) -> np.ndarray  #:47  
-  def fit_quad(x: np.ndarray, y: np.ndarray, lam: float = 1e-6) -> np.ndarray  #:57  
-  def pred_quad(beta: np.ndarray, x: np.ndarray, ref: np.ndarray) -> np.ndarray  #:64  
-  def fit_gam(x: np.ndarray, y: np.ndarray)  #:76  
-  def fit_tree(x: np.ndarray, y: np.ndarray)  #:82  
-  def fit_pysr(x: np.ndarray, y: np.ndarray, seed: int = 0)  #:90  
-  def surfaces(x: np.ndarray, y: np.ndarray, seed: int = 0) -> dict  #:109  
-  def _grid(x: np.ndarray, n: int = 40) -> np.ndarray  #:131  
-  def evaluate(x: np.ndarray, y: np.ndarray, point_ids: np.ndarray, seed: int = 0, with_pysr: bool = True) -> dict  #:137  
-  def synthetic(n_points: int = 16, seeds: int = 2, seed: int = 0, bump: float = 0.15)  #:203  
-  def main()  #:214  
+  def load(path: str) -> tuple[np.ndarray, np.ndarray, list[str], list[dict]]  #:27  
+  def _poly(x: np.ndarray) -> np.ndarray  #:46  
+  def fit_quad(x: np.ndarray, y: np.ndarray, lam: float = 1e-6) -> np.ndarray  #:56  
+  def pred_quad(beta: np.ndarray, x: np.ndarray, ref: np.ndarray) -> np.ndarray  #:63  
+  def fit_gam(x: np.ndarray, y: np.ndarray)  #:75  
+  def fit_tree(x: np.ndarray, y: np.ndarray)  #:81  
+  def fit_pysr(x: np.ndarray, y: np.ndarray, seed: int = 0)  #:89  
+  def surfaces(x: np.ndarray, y: np.ndarray, seed: int = 0) -> dict  #:108  
+  def _grid(x: np.ndarray, n: int = 40) -> np.ndarray  #:130  
+  def evaluate(x: np.ndarray, y: np.ndarray, point_ids: np.ndarray, seed: int = 0, with_pysr: bool = True) -> dict  #:136  
+  def synthetic(n_points: int = 16, seeds: int = 2, seed: int = 0, bump: float = 0.15)  #:202  
+  def main()  #:213  
 
 # bench/knob_sweep.py (198 lines)
   PAIRS = ...  #:30
@@ -1632,19 +1677,23 @@ that needs the body.
   def _rel_err(model, idx, levels)  #:72  
   def main() -> None  #:98  
 
+# bench/kv_quant.py (75 lines)
+  def quantise(x, bits)  #:22  
+  def held_out_nats(model, batches)  #:29  
+  def main(argv=None)  #:40  
+
 # bench/kv_rank.py (89 lines)
   ART = ...  #:24
   def rank_for(sv: torch.Tensor, energy: float) -> torch.Tensor  #:27  
   def truncate(x: torch.Tensor, r: int) -> torch.Tensor  #:36  
   def main() -> None  #:41  
 
-# bench/law_check.py (146 lines)
+# bench/law_check.py (145 lines)
   TOL_EXACT = ...  #:26
-  TOL_LAW = ...  #:27
-  TOL_MEASURED = ...  #:28
-  MEASURED = ...  #:31
-  def rows() -> list[dict]  #:38  
-  def main(argv: list[str] | None = None) -> int  #:125  
+  TOL_MEASURED = ...  #:27
+  MEASURED = ...  #:30
+  def rows() -> list[dict]  #:37  
+  def main(argv: list[str] | None = None) -> int  #:124  
 
 # bench/lever_time.py (121 lines)
   B_POOL = ...  #:26
@@ -1656,12 +1705,12 @@ that needs the body.
   def aggregate(rows)  #:90  
   def main(argv=None)  #:103  
 
-# bench/lmeval_suite.py (157 lines)
+# bench/lmeval_suite.py (156 lines)
   ARTIFACT = ...  #:28
   TOKENIZER = ...  #:29
   TASKS = ...  #:30
   def _lm_class()  #:33  
-  def main(argv=None)  #:122  
+  def main(argv=None)  #:121  
 
 # bench/logit_bias.py (108 lines)
   def cached_logits(path, n_batches, batch_size=8, seq_len=512, device="cpu")  #:27  
@@ -1751,7 +1800,7 @@ that needs the body.
   def main(argv=None)  #:478  
   def _census(gm, rows=8)  #:530  
 
-# bench/mathlab.py (1112 lines)
+# bench/mathlab.py (1097 lines)
   SHAPES = ...  #:23
   CASES = ...  #:24
   def init_params(seed=0)  #:57  
@@ -1778,61 +1827,60 @@ that needs the body.
   def _logit_case(name, **kw)  #:299  
   def _case_chunked()  #:317  
   def _case_fold()  #:325  
-  def _attn_inputs()  #:351  
-  def _softmax_attn(q, k, v)  #:366  
-  def _favor_attn(q, k, v, m, seed=0)  #:374  
-  def _fake_attn(t, hd, seed=8)  #:401  
-  def _rel(got, ref)  #:408  
-  def _case_favor()  #:412  
-  def _case_attnin8()  #:438  
-  def _case_act_bits()  #:456  
-  def _case_w_bits()  #:466  
-  def _case_emb_block()  #:478  
-  def _case_resid()  #:507  
-  def _case_group_scale()  #:517  
-  def _case_act_chan()  #:536  
-  def _case_asym()  #:547  
-  def _case_ce_prec()  #:572  
-  def _case_rot_q()  #:585  
-  def _case_ef_sr()  #:609  
-  def _case_fp8_resid()  #:633  
-  def _case_approx()  #:648  
-  def _case_bfp()  #:658  
-  ART = ...  #:674
-  CKPT = ...  #:675
-  REAL = ...  #:676
-  _R = ...  #:677
-  def set_shapes(s)  #:680  
-  def _int_tab(z, bits, name)  #:686  
-  def artifact_params(path=ART)  #:700  
-  def master_params(path=CKPT)  #:732  
-  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:750  
-  def real()  #:755  
-  _REAL_KW = ...  #:766
-  def _real_loss(p, idx)  #:769  
-  def _real_dce(p, idx)  #:774  
-  def _ls_rows(w, bits=8, iters=3)  #:779  
-  def _tensor_rows(w, bits=8)  #:792  
-  def _levels(w, n)  #:799  
-  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:810  
-  def _case_real_head()  #:819  
-  def _case_real_int8()  #:845  
-  _BLK_KEYS = ...  #:858
-  def _flat(p)  #:861  
-  def _unflat(p, d)  #:869  
-  def _row_scale(p, s)  #:878  
-  def _case_real_repair()  #:883  
-  def _case_real_bits2()  #:916  
-  def _case_real_rank()  #:933  
-  def _case_real_emb_bits()  #:945  
-  def _case_adam8_log()  #:965  
-  def _absmax_rows(w, bits=4)  #:1005  
-  def _lloyd_rows(w, levels=16, iters=20)  #:1012  
-  def _case_real_emb_cb()  #:1030  
-  CASES_FN = ...  #:1056
-  def run_case(name: str) -> dict  #:1089  
-  def _fmt(v)  #:1093  
-  def main(argv=None) -> None  #:1101  
+  def _softmax_attn(q, k, v)  #:351  
+  def _favor_attn(q, k, v, m, seed=0)  #:359  
+  def _fake_attn(t, hd, seed=8)  #:386  
+  def _rel(got, ref)  #:393  
+  def _case_favor()  #:397  
+  def _case_attnin8()  #:423  
+  def _case_act_bits()  #:441  
+  def _case_w_bits()  #:451  
+  def _case_emb_block()  #:463  
+  def _case_resid()  #:492  
+  def _case_group_scale()  #:502  
+  def _case_act_chan()  #:521  
+  def _case_asym()  #:532  
+  def _case_ce_prec()  #:557  
+  def _case_rot_q()  #:570  
+  def _case_ef_sr()  #:594  
+  def _case_fp8_resid()  #:618  
+  def _case_approx()  #:633  
+  def _case_bfp()  #:643  
+  ART = ...  #:659
+  CKPT = ...  #:660
+  REAL = ...  #:661
+  _R = ...  #:662
+  def set_shapes(s)  #:665  
+  def _int_tab(z, bits, name)  #:671  
+  def artifact_params(path=ART)  #:685  
+  def master_params(path=CKPT)  #:717  
+  def _real_tokens(seqs=2, path="data/shards_valid/shard-000000.bin")  #:735  
+  def real()  #:740  
+  _REAL_KW = ...  #:751
+  def _real_loss(p, idx)  #:754  
+  def _real_dce(p, idx)  #:759  
+  def _ls_rows(w, bits=8, iters=3)  #:764  
+  def _tensor_rows(w, bits=8)  #:777  
+  def _levels(w, n)  #:784  
+  def _map_weights(p, fn, keys=("qkv", "proj", "w1", "w2"))  #:795  
+  def _case_real_head()  #:804  
+  def _case_real_int8()  #:830  
+  _BLK_KEYS = ...  #:843
+  def _flat(p)  #:846  
+  def _unflat(p, d)  #:854  
+  def _row_scale(p, s)  #:863  
+  def _case_real_repair()  #:868  
+  def _case_real_bits2()  #:901  
+  def _case_real_rank()  #:918  
+  def _case_real_emb_bits()  #:930  
+  def _case_adam8_log()  #:950  
+  def _absmax_rows(w, bits=4)  #:990  
+  def _lloyd_rows(w, levels=16, iters=20)  #:997  
+  def _case_real_emb_cb()  #:1015  
+  CASES_FN = ...  #:1041
+  def run_case(name: str) -> dict  #:1074  
+  def _fmt(v)  #:1078  
+  def main(argv=None) -> None  #:1086  
 
 # bench/merge_eval.py (98 lines)
   def pairs(depth, groups)  #:24  
@@ -1841,12 +1889,20 @@ that needs the body.
   def score(model, batches, dev)  #:59  
   def main()  #:67  
 
-# bench/method_screen.py (296 lines)
+# bench/method_screen.py (308 lines)
   RUNGS = ...  #:23
   ARMS = ...  #:24
-  RELATIVE = ...  #:151
-  def resolve(arm, cfg)  #:204  
-  def main()  #:211  
+  RELATIVE = ...  #:161
+  def resolve(arm, cfg)  #:216  
+  def main()  #:223  
+
+# bench/midi_corpus.py (213 lines)
+  def varint(buf: bytes, i: int) -> tuple[int, int]  #:25  
+  def chunks(data: bytes)  #:38  
+  def parse(path: str | Path) -> dict: # noqa: PLR0912, PLR0915 -- one pass over the chunk stream  #:50  
+  def tokens(rec: dict, vel_buckets: int = 8) -> list[int]  #:117  
+  def entropy_bits(seqs: list[list[int]], order: int = 1) -> float  #:134  
+  def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 -- one inventory pass  #:150  
 
 # bench/mlp_device.py (104 lines)
   MACS = ...  #:18
@@ -1897,7 +1953,7 @@ that needs the body.
   def time_chain(cfg, steps, device="cuda", reps=5)  #:56  
   def main()  #:82  
 
-# bench/muon_shape.py (99 lines)
+# bench/muon_shape.py (98 lines)
   def build(dev, boundary, seed=0, rung="micro")  #:34  
   def mats(model)  #:42  
   def one_grad(dev, boundary, x, y, rung="micro")  #:47  
@@ -2203,11 +2259,10 @@ that needs the body.
   def linears(model)  #:27  
   def main()  #:33  
 
-# bench/repair_reach.py (78 lines)
-  def reach(path)  #:25  
-  def scores_from_log(log)  #:41  
-  def fit(points)  #:47  
-  def main(argv=None)  #:57  
+# bench/repair_reach.py (70 lines)
+  def reach(path)  #:23  
+  def fit(points)  #:39  
+  def main(argv=None)  #:49  
 
 # bench/repeat_probe.py (142 lines)
   RUNGS = ...  #:37
@@ -2264,7 +2319,7 @@ that needs the body.
   def _rung(args)  #:152  
   def _gctrl_arms(args)  #:157  
   def _write_artifact(model, path)  #:164  
-  def _tag(rule, grad_c, boundary, g_target)  #:171  
+  def _tag(rule, grad_c, boundary, g_target, g_s=None)  #:171  
   def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_target=None)  #:180  
   def _summary(res, args)  #:237  
   def _artifact_arg(ap)  #:263  
@@ -2532,7 +2587,7 @@ that needs the body.
   def records(n, seed=0, families=None, tool=True, symbolic=False)  #:155  
   def main(argv=None)  #:161  
 
-# bench/sysmodel.py (258 lines)
+# bench/sysmodel.py (245 lines)
   NAT_PER_BPB = ...  #:29
   DEFLATE = ...  #:30
   LEVERS = ...  #:33
@@ -2544,15 +2599,14 @@ that needs the body.
   def artifact_bytes(d, layers, ffn, vocab, ctx, uniq=None, share_attn=False, emb_bits=8, rope=False)  #:55  
   def file_bytes(*a, **kw)  #:66  
   def tok_per_s(tokens_per_step, depth_shared=False)  #:70  
-  def fit_loss(points, alpha=0.29, beta=0.35)  #:80  
-  def _solve3(m, v)  #:93  
-  ANCHORS = ...  #:118
-  def model()  #:126  
-  def predict(e, b, n, tokens, swiglu=False, share_attn=False, batch=8, base_batch=8)  #:134  
-  def check()  #:143  
-  def _priced(e, b, d, layers, ffn, vocab, uniq, shared, emb_bits, swiglu, target_bpb, max_hours)  #:167  
-  def search(target_bpb, max_hours, device="kaggle2")  #:185  
-  def main(argv=None)  #:246  
+  def _solve3(m, v)  #:80  
+  ANCHORS = ...  #:105
+  def model()  #:113  
+  def predict(e, b, n, tokens, swiglu=False, share_attn=False, batch=8, base_batch=8)  #:121  
+  def check()  #:130  
+  def _priced(e, b, d, layers, ffn, vocab, uniq, shared, emb_bits, swiglu, target_bpb, max_hours)  #:154  
+  def search(target_bpb, max_hours, device="kaggle2")  #:172  
+  def main(argv=None)  #:233  
 
 # bench/tc_gemm.cu (218 lines)
   __device__ __forceinline__ unsigned pack4(...  #:38
@@ -2565,25 +2619,24 @@ that needs the body.
   int *hc = (...  #:157
   int *href = (...  #:158
 
-# bench/tel_mine.py (282 lines)
+# bench/tel_mine.py (275 lines)
   DBS = ...  #:18
   OUT = ...  #:19
   DROP = ...  #:20
   def load(path)  #:23  
   def feats(runs, blocks=("mean", "early"))  #:37  
-  def _ridge(X, y, lam=1.0)  #:42  
-  def _ridge_loo(X, y, lam=1.0)  #:49  
-  def _rff(X, y, n_feat=64, gamma=0.02, lam=0.1)  #:60  
-  def kridge(runs, y)  #:70  
-  def linear_vs_rules(runs, y)  #:77  
-  def arm_holdout(runs, y)  #:92  
-  def cluster(runs, strength=0.0)  #:121  
-  def causal(runs, y, strength=0.0, k=8)  #:141  
-  def apriori(runs, y, cut=-0.05)  #:158  
-  def discord_rank(runs)  #:192  
-  def run(path, which)  #:219  
-  def _inject_effect(runs)  #:240  
-  def main(argv=None)  #:247  
+  def _ridge_loo(X, y, lam=1.0)  #:42  
+  def _rff(X, y, n_feat=64, gamma=0.02, lam=0.1)  #:53  
+  def kridge(runs, y)  #:63  
+  def linear_vs_rules(runs, y)  #:70  
+  def arm_holdout(runs, y)  #:85  
+  def cluster(runs, strength=0.0)  #:114  
+  def causal(runs, y, strength=0.0, k=8)  #:134  
+  def apriori(runs, y, cut=-0.05)  #:151  
+  def discord_rank(runs)  #:185  
+  def run(path, which)  #:212  
+  def _inject_effect(runs)  #:233  
+  def main(argv=None)  #:240  
 
 # bench/tel_pairs.py (100 lines)
   AGG = ...  #:21
@@ -2610,6 +2663,14 @@ that needs the body.
   def tests(rs, label_key="label")  #:135  
   def main()  #:191  
 
+# bench/thirdparty.py (143 lines)
+  SOURCES = ...  #:27
+  def load_rows(task, data_dir)  #:35  
+  def shape_sample(task, row)  #:44  
+  @torch.no_grad() def score(model, tok, ctxs, options, device, batch=16)  #:60  
+  def run_task(model, tok, task, rows, device, batch)  #:95  
+  def main(argv=None)  #:112  
+
 # bench/thresh_law.py (94 lines)
   TS = ...  #:15
   def damage(w: np.ndarray, t: float) -> np.ndarray  #:18  
@@ -2619,20 +2680,24 @@ that needs the body.
   def report(path: str = "ck.pt-090000.pt") -> list[dict]  #:52  
   def main() -> None  #:74  
 
-# bench/tokenizer.py (138 lines)
+# bench/tokcard.py (58 lines)
+  WORD = ...  #:21
+  def card(sp, text)  #:24  
+  def main(argv=None)  #:42  
+
+# bench/tokenizer.py (135 lines)
   class ByteTokenizer  #:17  
     def encode(self, text)  #:22  
     def decode(self, ids)  #:27  
-    def encode_file(self, path)  #:32  
-  class WhitespaceTokenizer  #:36  
-    def encode(self, text)  #:41  
-    def decode(self, names)  #:46  
-  def bits_per_byte_from_tokens(bits_per_token, tokens_per_byte)  #:50  
-  def token_stats(text, tok=None)  #:57  
-  def count_corpus(paths, tok=None)  #:68  
-  def screen(paths, bits_per_byte=None)  #:93  
-  TINYSTORIES_HINTS = ...  #:109
-  def find_tinystories(root=".")  #:116  
+  class WhitespaceTokenizer  #:33  
+    def encode(self, text)  #:38  
+    def decode(self, names)  #:43  
+  def bits_per_byte_from_tokens(bits_per_token, tokens_per_byte)  #:47  
+  def token_stats(text, tok=None)  #:54  
+  def count_corpus(paths, tok=None)  #:65  
+  def screen(paths, bits_per_byte=None)  #:90  
+  TINYSTORIES_HINTS = ...  #:106
+  def find_tinystories(root=".")  #:113  
 
 # bench/tokens_law.py (112 lines)
   SERIES = ...  #:23
@@ -2644,39 +2709,38 @@ that needs the body.
   def per_doubling(p, d)  #:78  
   def main(_argv=None)  #:84  
 
-# bench/tool_controls.py (223 lines)
+# bench/tool_controls.py (219 lines)
   SEEDS = ...  #:25
   PERMS = ...  #:26
   ALPHA = ...  #:27
   BUDGET_S = ...  #:28
   def synth(effect: str, n: int = N, k: int = K, seed: int = 0) -> tuple[np.ndarray, np.ndarray]  #:31  
-  def _ridge(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> np.ndarray  #:51  
-  def _loo(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> float  #:55  
-  def _standard(x: np.ndarray) -> np.ndarray  #:62  
-  def fit_ridge(x: np.ndarray, y: np.ndarray) -> float  #:67  
-  def fit_ridge2(x: np.ndarray, y: np.ndarray) -> float  #:71  
-  def fit_tree(x: np.ndarray, y: np.ndarray) -> float  #:78  
-  def fit_rulefit(x: np.ndarray, y: np.ndarray) -> float  #:87  
-  def fit_gam(x: np.ndarray, y: np.ndarray) -> float  #:96  
-  def fit_kridge(x: np.ndarray, y: np.ndarray) -> float  #:105  
-  def fit_knn_level(x: np.ndarray, y: np.ndarray) -> float  #:118  
-  def fit_corr_best(x: np.ndarray, y: np.ndarray) -> float  #:128  
-  TOOLS = ...  #:134
-  HEAVY = ...  #:145
-  EFFECTS = ...  #:146
-  def perm_p(fit, x: np.ndarray, y: np.ndarray, perms: int = PERMS, seed: int = 0) -> float  #:149  
-  def rate(effect: str, tool: str, seeds: int = SEEDS) -> float  #:157  
-  def cost(fit, x: np.ndarray, y: np.ndarray) -> float  #:162  
-  def estimate(tools=tuple(TOOLS), effects=EFFECTS, seeds: int = SEEDS, perms: int = PERMS) -> dict  #:169  
-  def table(effects=EFFECTS, tools=tuple(TOOLS), seeds: int = SEEDS) -> dict  #:178  
-  def main(argv=None) -> None  #:186  
+  def _loo(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> float  #:51  
+  def _standard(x: np.ndarray) -> np.ndarray  #:58  
+  def fit_ridge(x: np.ndarray, y: np.ndarray) -> float  #:63  
+  def fit_ridge2(x: np.ndarray, y: np.ndarray) -> float  #:67  
+  def fit_tree(x: np.ndarray, y: np.ndarray) -> float  #:74  
+  def fit_rulefit(x: np.ndarray, y: np.ndarray) -> float  #:83  
+  def fit_gam(x: np.ndarray, y: np.ndarray) -> float  #:92  
+  def fit_kridge(x: np.ndarray, y: np.ndarray) -> float  #:101  
+  def fit_knn_level(x: np.ndarray, y: np.ndarray) -> float  #:114  
+  def fit_corr_best(x: np.ndarray, y: np.ndarray) -> float  #:124  
+  TOOLS = ...  #:130
+  HEAVY = ...  #:141
+  EFFECTS = ...  #:142
+  def perm_p(fit, x: np.ndarray, y: np.ndarray, perms: int = PERMS, seed: int = 0) -> float  #:145  
+  def rate(effect: str, tool: str, seeds: int = SEEDS) -> float  #:153  
+  def cost(fit, x: np.ndarray, y: np.ndarray) -> float  #:158  
+  def estimate(tools=tuple(TOOLS), effects=EFFECTS, seeds: int = SEEDS, perms: int = PERMS) -> dict  #:165  
+  def table(effects=EFFECTS, tools=tuple(TOOLS), seeds: int = SEEDS) -> dict  #:174  
+  def main(argv=None) -> None  #:182  
 
 # bench/train_bpe.py (81 lines)
   def train(corpus, vocab_size=8192, sample_bytes=200_000_000, out_prefix="data/tokenizer/ts8k")  #:21  
   def measure(sp, corpus, offset_bytes, length_bytes)  #:42  
   def main(argv=None)  #:52  
 
-# bench/train_once.py (279 lines)
+# bench/train_once.py (277 lines)
   PARAMS = ...  #:36
   EPOCH_TOKENS_M = ...  #:37
   TOK_PER_STEP = ...  #:38
@@ -2688,17 +2752,16 @@ that needs the body.
   ARMS_700 = ...  #:57
   ARMS_1332 = ...  #:67
   ARMS_BEST = ...  #:71
-  BY_NAME = ...  #:79
-  def fit_level() -> tuple[float, float]  #:82  
-  def predict_tokens(p, tokens_m: float) -> float  #:93  
-  def anneal_gain() -> float  #:97  
-  def level(tokens_m: float = EPOCH_TOKENS_M, annealed: bool = True) -> float  #:109  
-  def token_equivalent(gain: float) -> float  #:115  
-  def invert(target: float) -> dict  #:130  
-  def cost_hours(arm: Arm) -> float  #:141  
-  def check() -> int  #:145  
-  def recommend() -> int  #:177  
-  def main(argv=None) -> int  #:218  
+  def fit_level() -> tuple[float, float]  #:80  
+  def predict_tokens(p, tokens_m: float) -> float  #:91  
+  def anneal_gain() -> float  #:95  
+  def level(tokens_m: float = EPOCH_TOKENS_M, annealed: bool = True) -> float  #:107  
+  def token_equivalent(gain: float) -> float  #:113  
+  def invert(target: float) -> dict  #:128  
+  def cost_hours(arm: Arm) -> float  #:139  
+  def check() -> int  #:143  
+  def recommend() -> int  #:175  
+  def main(argv=None) -> int  #:216  
 
 # bench/trajectory.py (166 lines)
   CUTS = ...  #:24
@@ -2715,14 +2778,13 @@ that needs the body.
   def decisions(rs=None, k=100, gate=0.05)  #:129  
   def main()  #:151  
 
-# bench/trit_pack.py (119 lines)
-  BITS_PER_TRIT = ...  #:22
-  def ternarise(w)  #:25  
-  def pack4(code)  #:31  
-  def pack5(code)  #:38  
-  def entropy_bytes(code)  #:49  
-  def measure(w, label)  #:56  
-  def main()  #:89  
+# bench/trit_pack.py (117 lines)
+  def ternarise(w)  #:23  
+  def pack4(code)  #:29  
+  def pack5(code)  #:36  
+  def entropy_bytes(code)  #:47  
+  def measure(w, label)  #:54  
+  def main()  #:87  
 
 # bench/vram_law.py (101 lines)
   MIB = ...  #:27
@@ -2777,8 +2839,8 @@ that needs the body.
   def verifier(cu)  #:55  
   def compile_info(cu, *flags)  #:63  
 
-# tests/conftest.py (8 lines)
-  def pytest_sessionstart(session)  #:6  
+# tests/conftest.py (13 lines)
+  def pytest_sessionstart(session)  #:8  
 
 # tests/test_advisor.py (74 lines)
   def _row(i, diag_keys=None, steps=(10, 200))  #:8  
@@ -2795,6 +2857,50 @@ that needs the body.
   def test_composition_is_retention_not_a_sum()  #:19  
   def test_the_greedy_takes_one_lever_per_group_and_respects_the_budget()  #:26  
   def test_training_longer_is_far_more_expensive_than_any_lever()  #:37  
+
+# tests/test_arena_env.py (647 lines)
+  def _arena(n=2, seed=0)  #:30  
+  def test_a_ray_stops_at_the_first_box_face()  #:34  
+  def test_push_out_removes_penetration()  #:41  
+  def test_the_same_seed_plays_the_same_round()  #:51  
+  def test_turn_rate_is_capped()  #:61  
+  def test_a_standing_shooter_cannot_miss_a_standing_target(): # spread is proportional to speed, so a stationary shooter fires dead straight: this is what makes # "move or shoot" a real decision instead of a coin flip. An empty habitat isolates the ballistics.  #:70  
+  def test_shots_never_cross_matches(): # an empty habitat: this test is about match isolation, and cover between the bodies would be a # different subject (the map generator's lanes are tested by the habitat tests)  #:82  
+  def test_a_shot_costs_ammo_and_energy()  #:96  
+  def test_the_zone_drains_energy_outside_it()  #:109  
+  def test_speed_is_capped_and_starvation_kills()  #:119  
+  def test_observation_is_finite_and_marks_the_dead()  #:129  
+  def test_a_genome_acts_on_one_observation_and_on_a_batch()  #:140  
+  def test_a_habitat_hides_the_spawns_and_stays_connected()  #:150  
+  def test_the_enemy_bearing_and_range_are_in_the_body_frame(): # an empty field: a sampled map can put a cover block between two forced positions and hide the enemy  #:159  
+  def test_a_blind_camper_sweeps_and_a_far_enemy_is_out_of_sight()  #:174  
+  def test_the_player_sees_inside_a_cone_and_not_behind_its_back()  #:197  
+  def test_an_open_arena_lets_a_random_genome_see_its_enemy()  #:212  
+  def test_the_fitness_does_not_depend_on_a_random_game_seed()  #:230  
+  def test_the_parallel_generation_equals_the_serial_one()  #:244  
+  def test_breeding_actually_mutates()  #:275  
+  def test_a_policy_that_pushes_forward_actually_moves()  #:291  
+  def test_a_long_mutation_chain_stays_finite()  #:303  
+  def test_the_saved_champion_is_the_best_genome_not_the_last_fossil(tmp_path=None)  #:314  
+  def test_the_human_instance_the_view_drives_is_the_one_the_arena_steps()  #:340  
+  def test_a_wall_hides_the_enemy_from_the_observation()  #:367  
+  def test_the_view_hides_a_body_behind_a_wall()  #:376  
+  def test_a_stalled_run_stops_instead_of_burning_generations(monkeypatch)  #:386  
+  def test_main_refuses_to_start_when_a_gym_check_fails(monkeypatch)  #:403  
+  def test_the_retina_draws_a_body_as_a_run_of_samples()  #:412  
+  def test_camouflage_hides_a_still_body_and_motion_gives_it_away()  #:434  
+  def test_a_champion_file_from_the_old_observation_width_is_refused_loudly()  #:456  
+  def test_a_mixed_policy_list_keeps_the_paint_of_the_rows_that_have_it()  #:467  
+  def test_camouflage_mutation_can_cross_the_concealment_cliff(monkeypatch)  #:492  
+  def test_a_champion_keeps_its_paint_across_save_and_load(tmp_path)  #:511  
+  def test_a_delayed_bot_holds_its_action_between_reactions()  #:531  
+  def test_delayed_jitter_stays_inside_the_command_range()  #:549  
+  def test_maps_are_point_symmetric_so_neither_spawn_is_favoured()  #:560  
+  def test_a_map_carries_terrain_zones_a_camouflage_gene_can_match()  #:575  
+  def test_cover_is_pieces_to_play_around_not_one_blob_in_the_middle()  #:584  
+  def test_a_corpse_is_hit_at_most_once_per_tick()  #:597  
+  def test_the_exact_head_fires_only_inside_its_window(tmp_path)  #:615  
+  def test_the_view_paints_the_genome_it_loads(tmp_path=None)  #:638  
 
 # tests/test_attn_bound.py (32 lines)
   def test_score_bound_is_never_below_the_realised_maximum()  #:9  
@@ -2828,6 +2934,12 @@ that needs the body.
   def test_unknown_flags_and_discarded_errors_are_reported(tmp_path)  #:44  
   def test_a_shell_script_that_continues_after_a_failure_is_reported(tmp_path)  #:51  
 
+# tests/test_checker.py (40 lines)
+  def test_the_controller_round_trip_is_exact()  #:13  
+  def test_the_gain_identities_hold()  #:21  
+  def test_the_self_check_has_teeth(monkeypatch)  #:28  
+  def test_a_crashing_row_fails_instead_of_vanishing(monkeypatch)  #:36  
+
 # tests/test_chunked_ce.py (69 lines)
   def _setup(n=64, d=32, v=512, seed=0)  #:10  
   def test_loss_matches_flat_cross_entropy_for_every_chunk_that_does_not_divide_the_vocab()  #:18  
@@ -2856,15 +2968,16 @@ that needs the body.
   def test_the_orthogonalising_optimizer_pays_three_times_the_interaction()  #:18  
   def test_the_cli_verdict_passes()  #:28  
 
-# tests/test_configs.py (67 lines)
+# tests/test_configs.py (76 lines)
   def test_ladder_is_ordered_small_to_large()  #:8  
   def test_get_rejects_unknown_rungs()  #:14  
-  def test_tiny_rung_is_gettable_but_not_in_the_ladder()  #:19  
-  def test_cost_model_and_torch_model_agree_exactly()  #:24  
-  def test_regime_shares_match_the_recorded_transfer_argument()  #:36  
-  def test_ffn_ratio_is_held_constant_across_the_ladder()  #:44  
-  def test_every_rung_carries_its_trust_statement()  #:50  
-  def test_with_vocab_changes_the_embedding_and_nothing_else()  #:55  
+  def test_the_flagship_body_is_gettable_but_not_in_the_ladder()  #:19  
+  def test_tiny_rung_is_gettable_but_not_in_the_ladder()  #:28  
+  def test_cost_model_and_torch_model_agree_exactly()  #:33  
+  def test_regime_shares_match_the_recorded_transfer_argument()  #:45  
+  def test_ffn_ratio_is_held_constant_across_the_ladder()  #:53  
+  def test_every_rung_carries_its_trust_statement()  #:59  
+  def test_with_vocab_changes_the_embedding_and_nothing_else()  #:64  
 
 # tests/test_control_cache.py (90 lines)
   BASE = ...  #:9
@@ -3355,11 +3468,26 @@ that needs the body.
   @cuda def test_int8_dx_matches_the_quantised_fp32_gradient()  #:119  
   @cuda def test_integer_path_survives_gradient_checkpointing()  #:134  
 
-# tests/test_jobs.py (38 lines)
+# tests/test_jobs.py (70 lines)
   @pytest.mark.parametrize("name", sorted(JOBS)) def test_a_job_without_an_explicit_step_count_keeps_the_bench_default(name): # passing "0" would run zero steps and leave the gate reading a curve that never moved  #:7  
   def test_an_explicit_step_count_is_forwarded()  #:16  
   def test_the_estimate_counts_every_arm_in_one_invocation()  #:22  
   def test_doctor_runs_the_bench_lint_and_fails_on_a_finding(monkeypatch): # a stale runner is cheaper to catch here than after it burns GPU time  #:30  
+  _LOG = ...  #:41
+  def test_the_paired_gate_reads_the_arm_it_names_not_the_first_row()  #:47  
+  def test_the_paired_gate_needs_every_arm_it_is_not_pinned_to()  #:56  
+  def test_the_horizon_gate_reads_the_worst_arm()  #:64  
+
+# tests/test_judge.py (39 lines)
+  def test_arm_lines_are_parsed_in_launch_order(tmp_path)  #:6  
+  def test_noisy_lines_are_skipped(tmp_path)  #:19  
+  def test_a_queued_entry_says_so_instead_of_raising(tmp_path, capsys)  #:25  
+
+# tests/test_kaggle_drive.py (40 lines)
+  def _out(text, rc=0)  #:15  
+  def test_a_rejected_push_raises_even_though_the_cli_exits_zero()  #:19  
+  def test_a_quota_rejection_names_the_refresh_time(monkeypatch)  #:26  
+  def test_a_real_push_is_not_an_error()  #:38  
 
 # tests/test_kaggle_export.py (107 lines)
   KERNEL = ...  #:9
@@ -3402,13 +3530,14 @@ that needs the body.
   def test_a_label_that_names_a_knob_is_parsed_and_flagged_inferred()  #:11  
   def test_the_inverse_pipeline_recovers_a_known_knob_optimum(): # The pipeline's own positive control: a surrogate that cannot find this optimum cannot be # trusted on real arms, and the tree/surface split is the measured reason it works.  #:19  
 
-# tests/test_kv_cache.py (129 lines)
+# tests/test_kv_cache.py (152 lines)
   def test_cached_step_matches_the_uncached_forward()  #:12  
   def test_cached_generation_reproduces_greedy_text()  #:26  
   def test_static_cache_matches_the_uncached_forward()  #:46  
   def test_grouped_query_attention_shares_kv_heads_and_keeps_the_cached_path()  #:63  
   def test_the_graph_step_matches_the_static_step(): # A captured graph that changes the numbers is the same failure as a cache that does: pin equality # against `forward_cached_static`, which is the path the exporter and every bench already trust.  #:94  
   def test_the_chunk_step_matches_the_single_steps()  #:111  
+  def test_static_cache_carries_the_alibi_distance_term()  #:132  
 
 # tests/test_kv_int8.py (42 lines)
   def test_quantiser_error_respects_the_absmax_bound()  #:14  
@@ -3507,6 +3636,20 @@ that needs the body.
   def test_absmax_keeps_the_larger_magnitude_element()  #:44  
   def test_one_dimensional_tensors_are_always_averaged()  #:53  
 
+# tests/test_midi_gen_js.py (43 lines)
+  ROOT = ...  #:15
+  NOTES = ...  #:16
+  @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH") def test_the_browser_writes_the_same_bytes(tmp_path)  #:27  
+
+# tests/test_midi_render.py (22 lines)
+  def test_render_writes_audio_for_a_parsed_note(tmp_path)  #:13  
+
+# tests/test_model_lslope.py (40 lines)
+  def _model(enc)  #:13  
+  def test_lslope_starts_bit_equal_to_alibi()  #:18  
+  def test_the_slopes_are_trained_not_fixed()  #:25  
+  def test_a_learned_slope_model_cannot_be_exported_silently(tmp_path)  #:35  
+
 # tests/test_model_subln.py (32 lines)
   def test_subln_changes_the_forward_and_adds_two_vectors_per_block()  #:13  
   def test_subln_refuses_the_moe_path()  #:30  
@@ -3546,6 +3689,22 @@ that needs the body.
   def test_batched_path_matches_the_per_matrix_path()  #:18  
   def test_optimizer_batched_branch_matches_the_plain_branch()  #:27  
 
+# tests/test_native_codec.py (87 lines)
+  ROOT = ...  #:17
+  NATIVE = ...  #:18
+  MODEL = ...  #:19
+  def _avail_mib()  #:22  
+  def _build(tmp_path)  #:28  
+  @pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc is not on PATH") @pytest.mark.skipif(not MODEL.exists(), reason="the packed enwik8 artifact is not on this machine") def test_the_codec_round_trips_a_slice(tmp_path)  #:64  
+
+# tests/test_native_rope.py (120 lines)
+  ROOT = ...  #:16
+  POSITIONS = ...  #:19
+  HD = ...  #:20
+  PROBE = ...  #:22
+  def _compile(tmp_path)  #:49  
+  def test_the_rotation_matches_torchs_rope(tmp_path)  #:73  
+
 # tests/test_newton_scales.py (32 lines)
   def _setup(seed=0)  #:12  
   def test_cg_lowers_the_loss_and_its_prediction_is_in_the_right_ballpark()  #:23  
@@ -3557,15 +3716,121 @@ that needs the body.
   def test_band_multi_reproduces_the_shipped_triple()  #:24  
   def test_a_seventh_power_buys_nothing_at_equal_steps()  #:30  
 
+# tests/test_numerical_guards.py (140 lines)
+  def _model(seed=0)  #:32  
+  def _batch(seed=0)  #:37  
+  def _run(seed=0, steps=8)  #:44  
+  def test_every_loss_of_a_short_run_is_finite()  #:57  
+  def test_every_matrix_gets_a_live_gradient()  #:64  
+  def test_the_same_seed_trains_the_same_run()  #:76  
+  def test_the_strict_guard_raises_on_a_poisoned_step(monkeypatch)  #:84  
+  @beartype def _forward_checked(model, x: Int[torch.Tensor, "b t"]) -> Float[torch.Tensor, "b t v"]: # noqa: F722  #:96  
+  def test_the_model_boundary_rejects_a_wrong_dtype_instead_of_computing()  #:100  
+  @beartype def _batch_checked(shards, batch_size: Positive, seq_len: Positive, gen)  #:112  
+  def test_the_sampler_boundary_accepts_only_a_positive_window()  #:116  
+
 # tests/test_opt8.py (56 lines)
   def _run(seed=0, steps=20)  #:13  
   def test_eight_bit_moments_track_fp32_adam_on_curvature_spanning_fourteen_decades()  #:28  
   def test_the_state_is_two_bytes_per_parameter_against_eights()  #:33  
   def test_a_sparse_gradient_stream_is_tracked()  #:39  
 
-# tests/test_p_decay.py (20 lines)
+# tests/test_oracle_codec_and_sampler.py (219 lines)
+  MAX = ...  #:24
+  class RaggedModel  #:27  
+    def __init__(self, probs)  #:30  
+    def cum(self, prefix)  #:38  
+  def analytic_bits(model, symbols)  #:42  
+  PROBS = ...  #:51
+  @settings(max_examples=MAX, deadline=None, suppress_health_check=[HealthCheck.filter_too_much]) @given(probs=PROBS, data=st.data()) def test_round_trip_and_length_bound_on_a_ragged_model(probs, data)  #:56  
+  @settings(max_examples=MAX * 2 // 3, deadline=None) @given(data=st.data()) def test_round_trip_on_an_adversarial_pattern(data)  #:70  
+  def test_a_symbol_outside_the_vocabulary_is_refused()  #:88  
+  class FakeTok  #:93  
+    def __init__(self)  #:103  
+    def encode(self, text)  #:106  
+    def get_piece_size(self)  #:111  
+  def make_shards(tmp_path, sizes=(200, 150, 90), tokens_per_shard=100)  #:115  
+  def shard_ranges(out)  #:125  
+  class SamplerMachine(RuleBasedStateMachine)  #:131  
+    def __init__(self)  #:134  
+    def teardown(self)  #:145  
+    @rule(batch_size=st.integers(1, 4), seq_len=st.integers(1, 20), seed=st.integers(0, 10_000)) def draw(self, batch_size, seq_len, seed)  #:149  
+    @precondition(lambda self: self.last is not None) @rule() def redraw_with_the_same_seed(self)  #:155  
+    @precondition(lambda self: self.last is not None) @rule() def reset(self)  #:162  
+    @invariant() def next_token_follows(self)  #:166  
+    @invariant() def rows_stay_inside_one_shard(self)  #:177  
+  def test_sampler_state_machine()  #:187  
+  def test_every_usable_shard_is_sampled()  #:191  
+  def test_a_shard_shorter_than_the_window_is_unusable()  #:212  
+
+# tests/test_oracle_geom.py (293 lines)
+  F32 = ...  #:23
+  MAX = ...  #:25
+  BOX = ...  #:30
+  def ref_ray_boxes(ox, oy, ang, boxes, max_dist, cos=None, sin=None)  #:40  
+  def ref_penetration(px, py, radius, boxes)  #:60  
+  def grazing(ox, oy, ang, boxes)  #:74  
+  def squeezed(boxes, radius)  #:98  
+  def on_a_face(x, y, boxes)  #:112  
+  @settings(max_examples=MAX, deadline=None) @given( boxes=BOX, ox=st.floats(0, 1000), oy=st.floats(0, 1000), ang=st.floats(-math.pi, math.pi), max_dist=st.floats(50, 2000), ) def test_ray_boxes_matches_the_scalar_slab_test(boxes, ox, oy, ang, max_dist)  #:129  
+  @settings(max_examples=MAX // 2, deadline=None) @given(boxes=BOX, ox=st.floats(0, 1000), oy=st.floats(0, 1000), max_dist=st.floats(50, 2000)) def test_an_axis_aligned_ray_hits_the_same_face(boxes, ox, oy, max_dist)  #:144  
+  @settings(max_examples=MAX // 2, deadline=None) @given(boxes=BOX, ax=st.floats(0, 1000), ay=st.floats(0, 1000), bx=st.floats(0, 1000), by=st.floats(0, 1000)) def test_blocked_agrees_with_the_oracle(boxes, ax, ay, bx, by)  #:158  
+  @settings(max_examples=MAX, deadline=None) @given(boxes=BOX, data=st.data()) def test_push_out_leaves_no_penetration(boxes, data)  #:174  
+  def test_push_out_is_idempotent_on_a_clear_body()  #:191  
+  @pytest.mark.xfail(reason="centre exactly on a face gives a zero normal; known limit, not reachable in play") def test_centre_exactly_on_a_face_is_not_resolved()  #:198  
+  def test_ray_tie_behaviour_is_pinned()  #:205  
+  def ref_ray_circles(ox, oy, ang, circles, max_dist)  #:221  
+  @settings(max_examples=MAX, deadline=None) @given( ox=st.floats(-500, 500), oy=st.floats(-500, 500), ang=st.floats(-math.pi, math.pi), circles=st.lists( st.tuples(st.floats(-500, 500), st.floats(-500, 500), st.floats(1.0, 120.0)), min_size=1, max_size=4 ), ) def test_ray_circles_matches_the_scalar_oracle(ox, oy, ang, circles)  #:261  
+  def test_ray_boxes_broadcasts_over_many_rays()  #:283  
+
+# tests/test_oracle_inttorch.py (241 lines)
+  MAX = ...  #:21
+  def _reference(x, w)  #:31  
+  def _qacts(x)  #:37  
+  def _qtensor(x)  #:43  
+  def _quantised_reference(x, w)  #:49  
+  def test_gradcheck_proves_the_reference_is_the_true_gradient()  #:56  
+  @given(T=st.integers(1, 8), N=width, K=width) @settings(max_examples=MAX, deadline=None, suppress_health_check=[HealthCheck.too_slow]) @cuda def test_forward_matches_the_quantised_reference(T, N, K)  #:80  
+  @given(T=st.integers(1, 6), N=width, K=width) @settings(max_examples=MAX, deadline=None, suppress_health_check=[HealthCheck.too_slow]) @cuda def test_dx_is_the_quantised_ste_gradient(T, N, K)  #:95  
+  @given(T=st.integers(1, 8), N=width, K=width) @settings(max_examples=MAX, deadline=None, suppress_health_check=[HealthCheck.too_slow]) @cuda def test_dw_fp32_path_is_the_exact_matmul(T, N, K)  #:111  
+  @given(T=rows, N=width, K=width) @settings(max_examples=MAX, deadline=None, suppress_health_check=[HealthCheck.too_slow]) @cuda def test_dw_int_path_matches_the_quantised_operands(T, N, K)  #:125  
+  @cuda def test_dw_int_is_a_few_percent_estimate_at_real_shapes()  #:141  
+  @cuda def test_one_hot_dy_reveals_the_weight_row()  #:156  
+  @given(T=st.integers(1, 6), N=width, K=width) @settings(max_examples=MAX // 2, deadline=None, suppress_health_check=[HealthCheck.too_slow]) @cuda def test_int8_path_matches_the_quantised_reference(T, N, K)  #:178  
+  @cuda def test_the_integer_path_is_bit_deterministic()  #:199  
+  def test_the_kernel_contract_is_refused_by_name()  #:213  
+  def test_a_cpu_input_does_not_poison_the_cuda_context()  #:229  
+
+# tests/test_oracle_packers.py (80 lines)
+  MAX = ...  #:23
+  SPEC = ...  #:25
+  def ternary_matrix(rows, cols, seed)  #:30  
+  def test_encode_value_matches_the_spec()  #:36  
+  def test_encode_value_refuses_a_value_outside_the_alphabet()  #:42  
+  @given( rows=st.integers(1, 6), lanes=st.integers(1, 12), seed=st.integers(0, 9999), ) @settings(max_examples=MAX, deadline=None) def test_the_wasm_packer_agrees_with_the_numpy_packer(rows, lanes, seed)  #:53  
+  def test_a_padded_row_pads_with_code_one()  #:66  
+  def test_the_layout_is_lane_zero_at_the_low_bits()  #:73  
+
+# tests/test_oracle_q158.py (144 lines)
+  MAX = ...  #:18
+  SPEC = ...  #:20
+  SPEC_DECODE = ...  #:21
+  def ref_pack(mat)  #:24  
+  def ref_unpack(codes)  #:41  
+  def ref_lut_word(byte)  #:51  
+  TERNARY = ...  #:60
+  @settings(max_examples=MAX, deadline=None) @given( rows=st.integers(1, 5), cols=st.integers(1, 40), data=st.data(), ) def test_pack_codes_matches_the_bit_layout(rows, cols, data)  #:69  
+  @settings(max_examples=MAX * 5, deadline=None) @given(byte=st.integers(0, 255)) def test_lut_path_equals_the_lane_decoder(byte)  #:80  
+  @settings(max_examples=MAX * 5, deadline=None) @given(byte=st.integers(0, 255)) def test_generated_lut_word_equals_the_spec(byte)  #:86  
+  @settings(max_examples=MAX, deadline=None) @given(rows=st.integers(1, 4), cols=st.integers(1, 24), data=st.data()) def test_bitcos_round_trip_returns_the_same_code_bytes(rows, cols, data)  #:94  
+  @settings(max_examples=MAX, deadline=None) @given(rows=st.integers(1, 4), cols=st.integers(1, 20), data=st.data()) def test_quantised_codes_are_ternary_and_inside_half_a_scale(rows, cols, data)  #:105  
+  def test_already_ternary_rows_keep_their_own_scale()  #:124  
+  def test_pack_ternary_dx_is_the_transposed_pack()  #:131  
+  def test_rejects_a_non_matrix()  #:140  
+
+# tests/test_p_decay.py (21 lines)
   def test_recovers_known_floor_and_rate()  #:8  
-  def test_refuses_a_trace_too_short_to_fit()  #:18  
+  def test_refuses_a_trace_too_short_to_fit()  #:19  
 
 # tests/test_pack.py (130 lines)
   ROOT = ...  #:14
@@ -3626,7 +3891,7 @@ that needs the body.
   def test_early_pred_separates_a_bad_arm_from_control(): # a synthetic control descending to 5.2 and an arm descending to 5.5: the delta must be positive  #:49  
   def test_keep_threshold_never_exceeds_the_cap_and_scales_with_the_spread()  #:62  
 
-# tests/test_qat.py (251 lines)
+# tests/test_qat.py (303 lines)
   def test_forward_is_the_packed_formats_quantisation()  #:15  
   def test_backward_is_the_identity()  #:35  
   def test_ste_returns_a_finite_ternary_valued_tensor()  #:42  
@@ -3644,6 +3909,8 @@ that needs the body.
   def test_boundary_surrogate_changes_only_the_gradient()  #:219  
   def test_boundary_amplitude_above_one_is_rejected()  #:234  
   def test_a_wider_dead_zone_zeroes_more_of_the_row()  #:242  
+  def test_inference_caches_the_grid_and_invalidates_on_a_weight_change()  #:254  
+  def test_activation_quantiser_passes_the_gradient_straight_through()  #:282  
 
 # tests/test_qat_dampen.py (45 lines)
   def _grad(w, **kw)  #:15  
@@ -3679,16 +3946,38 @@ that needs the body.
   def test_reach_is_the_patch_over_the_row_scale(tmp_path): # one row, gamma 0.5, patch 0.25 per element -> reach exactly 0.5 code steps  #:29  
   def test_gain_exponent_recovers_a_quadratic_from_three_arms()  #:37  
 
-# tests/test_rotate.py (93 lines)
+# tests/test_resume_contract.py (129 lines)
+  def _model()  #:18  
+  def _cfg(steps)  #:23  
+  def _source(seed=1)  #:29  
+  def _steps(model, cfg, source, n, opt=None)  #:35  
+  def test_a_checkpoint_round_trips_every_field(tmp_path)  #:40  
+  def test_a_resumed_run_reproduces_the_losses(tmp_path)  #:58  
+  def _same_state(a, b)  #:78  
+  def _masked(opt, model, cfg)  #:87  
+  def test_step_mask_state_survives_a_checkpoint(tmp_path)  #:100  
+  def test_a_shard_source_saves_and_restores_its_position()  #:117  
+
+# tests/test_rotate.py (113 lines)
   def _tiny(rot=True, norm="rms")  #:19  
   def test_hadamard_is_orthogonal()  #:23  
   def test_folding_the_norm_gain_does_not_change_the_model()  #:31  
   def test_rotation_is_the_same_function_fresh_and_after_training()  #:50  
   def test_rotation_needs_the_flag_and_a_mean_free_norm()  #:76  
+  @pytest.mark.parametrize( ("kw", "name"), [ ({"n_experts": 4}, "n_experts"), ({"n_kv": 1}, "n_kv"), ({"pos_enc": "rope"}, "rope"), ({"subln": True}, "subln"), ], ) def test_rotation_refuses_the_configs_it_cannot_be_exact_on(kw, name)  #:105  
 
 # tests/test_rule_math.py (28 lines)
   def test_ratio_is_exactly_the_rule_over_adam()  #:10  
   def test_the_limits_and_the_crossover_match_the_numerics()  #:23  
+
+# tests/test_rulestep.py (80 lines)
+  ROOT = ...  #:15
+  CU = ...  #:16
+  DLL = ...  #:17
+  def _torch_rule(mode: str, g, mh, vh, c=0.1119, b=4.2017)  #:22  
+  def _build()  #:31  
+  @pytest.mark.parametrize("mode", ["adam", "grad", "aug"]) def test_the_kernel_implements_the_torch_rule(mode)  #:45  
+  def test_every_torch_fused_mode_has_a_kernel_mode()  #:76  
 
 # tests/test_scaling.py (48 lines)
   def test_ladder_fit_recovers_a_synthetic_alpha()  #:18  
@@ -3696,7 +3985,7 @@ that needs the body.
   def test_external_anchor_rejects_the_covering_number_beta()  #:35  
   def test_the_interior_optimum_moves_with_the_token_budget()  #:42  
 
-# tests/test_sched.py (304 lines)
+# tests/test_sched.py (344 lines)
   @pytest.fixture() def root(tmp_path, monkeypatch)  #:14  
   def _entry(name, cost=1.0, kind="cpu", status="queued", prio=0.0, needs_net=False, eid=1)  #:25  
   def test_atomic_roundtrip(root)  #:40  
@@ -3727,8 +4016,10 @@ that needs the body.
   def test_a_log_name_cannot_become_an_ntfs_data_stream()  #:244  
   def test_a_second_supervisor_refuses_to_serve(root, monkeypatch)  #:250  
   def test_concurrent_writers_never_lose_an_entry(root)  #:259  
-  def test_qat_quote_matches_the_measured_step_wall()  #:279  
-  def test_identical_command_is_refused(root, capsys)  #:297  
+  def test_a_cli_add_survives_a_tick_that_read_the_queue_first(root)  #:279  
+  def test_concurrent_adds_never_share_an_id(root)  #:291  
+  def test_qat_quote_matches_the_measured_step_wall()  #:319  
+  def test_identical_command_is_refused(root, capsys)  #:337  
 
 # tests/test_score.py (61 lines)
   TINY_TPB = ...  #:14
@@ -3768,7 +4059,7 @@ that needs the body.
   def identity_err(y, fit_frac=0.6)  #:9  
   def test_identity_tracks_a_power_law_and_refuses_a_knee()  #:18  
 
-# tests/test_sources.py (147 lines)
+# tests/test_sources.py (182 lines)
   CFG = ...  #:11
   BYTE_CFG = ...  #:13
   TCFG = ...  #:14
@@ -3787,6 +4078,9 @@ that needs the body.
   def test_model_loss_is_used_when_no_loss_fn_is_passed()  #:123  
   def test_factorized_head_uses_the_same_loss_path()  #:133  
   def test_micro_rung_builds_and_steps()  #:141  
+  def test_epoch_source_sees_every_window_exactly_once_per_epoch(shard_set)  #:150  
+  def test_epoch_source_order_depends_on_epoch_and_seed(shard_set)  #:160  
+  def test_epoch_source_state_roundtrip_continues_the_same_epoch(shard_set)  #:174  
 
 # tests/test_speed_law.py (38 lines)
   def test_macs_count_the_body_and_not_the_tables()  #:11  
@@ -3861,6 +4155,13 @@ that needs the body.
   def test_a_constant_feature_reports_its_row_count_not_an_empty_test()  #:6  
   def test_paired_table_reports_n_for_a_constant_feature()  #:11  
 
+# tests/test_thirdparty.py (59 lines)
+  def test_hellaswag_joins_the_context_and_keeps_the_label()  #:14  
+  def test_piqa_scores_both_solutions_with_the_goal_as_context()  #:28  
+  def test_arc_easy_maps_the_answer_key_to_an_index()  #:36  
+  def test_winogrande_replaces_the_blank_and_is_zero_indexed()  #:44  
+  def test_an_unknown_task_is_refused_rather_than_scored_as_something_else()  #:57  
+
 # tests/test_timer.py (80 lines)
   @pytest.fixture() def store(tmp_path, monkeypatch)  #:15  
   def test_start_stop_records_the_ratio(store)  #:23  
@@ -3868,6 +4169,11 @@ that needs the body.
   def test_stop_without_start_is_refused(store)  #:44  
   def test_factor_is_the_median_and_ignores_other_kinds(store, capsys)  #:48  
   def test_start_prints_the_calibration_when_history_exists(store, capsys)  #:69  
+
+# tests/test_tokcard.py (43 lines)
+  def _tiny(tmp_path)  #:10  
+  def test_the_card_counts_tokens_bytes_and_entities(tmp_path)  #:28  
+  def test_a_byte_tokenizer_scores_one_token_per_byte(tmp_path)  #:39  
 
 # tests/test_tokenizer.py (86 lines)
   ROOT = ...  #:16
@@ -3887,7 +4193,7 @@ that needs the body.
   def test_leave_one_out_flags_a_point_that_leaves_the_law()  #:23  
   def test_three_points_do_not_identify_the_law()  #:33  
 
-# tests/test_train_flags.py (59 lines)
+# tests/test_train_flags.py (180 lines)
   def args(*extra)  #:8  
   def test_boundary_without_qat_is_refused()  #:12  
   def test_qat_or_boundary_on_the_int_path_is_refused()  #:17  
@@ -3896,6 +4202,13 @@ that needs the body.
   def test_resuming_past_the_horizon_is_refused()  #:38  
   def test_a_normal_run_passes_the_guards()  #:44  
   def test_seq_longer_than_the_context_is_refused()  #:50  
+  def test_ctx_widens_the_table_and_seq_past_it_is_still_refused()  #:62  
+  def test_depth_alone_is_not_dropped()  #:80  
+  def test_the_cli_defaults_to_alibi()  #:90  
+  def test_vocab_grows_the_embedding_and_the_tied_head_together()  #:97  
+  def test_ce_stride_slices_positions_before_the_head_and_still_aligns_targets()  #:109  
+  def test_lowrank_ffn_is_exactly_a_rank_r_dense_ffn_after_merging()  #:135  
+  def test_lowrank_attention_matches_the_dense_block_it_replaces()  #:157  
 
 # tests/test_train_once.py (31 lines)
   def test_the_hero_budget_is_one_epoch_at_the_pinned_parameter_count()  #:6  
@@ -3923,13 +4236,14 @@ that needs the body.
   def test_tok_per_s_does_not_order_the_rungs_but_the_mac_rate_does(): # micro reads 4.4x the tok/s of the reference rung while doing less work per second: quoting tok/s # across rungs is the mistake this module exists to prevent.  #:15  
   def test_the_cli_verdict_passes()  #:23  
 
-# tests/test_wasm_export.py (128 lines)
+# tests/test_wasm_export.py (161 lines)
   def _artifact(tmp_path, emb_bits, bitcos=False)  #:23  
   def _read_binary(blob, cfg, emb_bits)  #:31  
-  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:87  
-  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:101  
-  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:114  
-  def test_pack_nibbles_is_low_nibble_first()  #:125  
+  @pytest.mark.parametrize("emb_bits", [8, 4]) def test_the_binary_reproduces_the_artifact_weights(tmp_path, emb_bits)  #:95  
+  def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path)  #:109  
+  def test_an_alibi_artifact_exports_without_a_position_table(tmp_path)  #:122  
+  def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path)  #:147  
+  def test_pack_nibbles_is_low_nibble_first()  #:158  
 
 # tests/test_wasm_vocab.py (73 lines)
   ROOT = ...  #:13
@@ -3946,6 +4260,23 @@ that needs the body.
   def test_window_means_separate_an_early_drop_from_a_late_one()  #:17  
   def test_a_single_window_cannot_tell_two_shapes_apart(): # Same last-25 mean, different history: the one-number protocol is blind to it.  #:25  
 
+# tests/test_zoo_archive.py (97 lines)
+  class Bytes  #:15  
+    def get_piece_size(self)  #:18  
+    def encode(self, text)  #:21  
+  @pytest.fixture def tiny_archive_inputs(tmp_path)  #:26  
+  def test_exact_path_round_trips_and_beats_raw_on_repetitive_text(tiny_archive_inputs, tmp_path)  #:39  
+  def test_fallback_keeps_the_order1_stream_on_data_the_lm_cannot_model(tiny_archive_inputs, tmp_path)  #:71  
+  def test_n_past_the_end_codes_the_whole_file_instead_of_indexing_off_it(tiny_archive_inputs, tmp_path)  #:88  
+
+# tests/test_zoo_arena_law.py (24 lines)
+  def test_the_closed_form_is_the_sim_on_wall_free_rows()  #:11  
+  def test_a_ternary_net_beats_the_naive_guess_on_the_same_bytes()  #:18  
+
+# tests/test_zoo_mnist.py (37 lines)
+  def test_codes_survive_two_bits()  #:12  
+  def test_a_saved_net_reloads_bit_for_bit(tmp_path)  #:18  
+
 # tools/bench_lint.py (144 lines)
   CORPUS = ...  #:23
   FAMILY = ...  #:24
@@ -3961,7 +4292,7 @@ that needs the body.
   def commits(limit=200)  #:17  
   def main()  #:33  
 
-# tools/check.py (207 lines)
+# tools/check.py (219 lines)
   DATA = ...  #:25
   ARTIFACTS = ...  #:26
   QUEUE = ...  #:27
@@ -3986,38 +4317,47 @@ that needs the body.
   def g_laws() -> str | None  #:150  
   def g_tests() -> str | None  #:164  
   GATES = ...  #:172
-  END_GATES = ...  #:183
-  def main(argv: list[str] | None = None) -> int  #:186  
+  def g_formulas() -> str | None  #:184  
+  END_GATES = ...  #:193
+  def main(argv: list[str] | None = None) -> int  #:196  
 
-# tools/jobs.py (1015 lines)
+# tools/jobs.py (1073 lines)
   LOG_DIR = ...  #:36
   RUNLOG = ...  #:37
-  PAIRED = ...  #:39
-  SEED_VAL = ...  #:40
-  LOSS_LINE = ...  #:41
-  PYTEST_SUM = ...  #:42
-  @dataclasses.dataclass class Job  #:46  
-    def minutes(self, seeds: int) -> float  #:64  
-    def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:67  
-  def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:97  
-  def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:105  
-  def _horizon_gate(limit: float) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:120  
-  def _cuda() -> bool  #:763  
-  def _cuda_name() -> str  #:769  
-  def _lock_state() -> str  #:775  
-  def _size(path: pathlib.Path) -> int  #:786  
-  def _mem() -> tuple[int, int]  #:792  
-  def _stamp() -> str  #:798  
-  def _parse(text: str) -> dict[str, Any]  #:802  
-  def _summary(text: str, m: dict[str, Any]) -> str  #:812  
-  def cmd_list() -> int  #:824  
-  def cmd_doctor() -> int  #:832  
-  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:862  
-  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:944  
-  def cmd_next() -> int  #:977  
-  def main(argv: list[str] | None = None) -> int  #:992  
+  PAIRED = ...  #:40
+  SEED_VAL = ...  #:41
+  LOSS_LINE = ...  #:42
+  PYTEST_SUM = ...  #:43
+  @dataclasses.dataclass class Job  #:47  
+    def minutes(self, seeds: int) -> float  #:65  
+    def cmd(self, seeds: int, steps: int | None, dry: bool) -> list[list[str]]  #:68  
+  def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]  #:98  
+  def _paired_gate( threshold: float, control: str, arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:106  
+  def _horizon_gate( limit: float, control: str = "adam", arm: str | None = None ) -> Callable[[dict[str, Any]], tuple[str, bool]]  #:132  
+  def _cuda() -> bool  #:820  
+  def _cuda_name() -> str  #:826  
+  def _lock_state() -> str  #:832  
+  def _size(path: pathlib.Path) -> int  #:843  
+  def _mem() -> tuple[int, int]  #:849  
+  def _stamp() -> str  #:855  
+  def _parse(text: str) -> dict[str, Any]  #:859  
+  def _summary(text: str, m: dict[str, Any]) -> str  #:869  
+  def cmd_list() -> int  #:881  
+  def cmd_doctor() -> int  #:889  
+  def cmd_run(name: str, seeds: int, steps: int | None, dry: bool, yes: bool) -> int: # noqa: PLR0911, PLR0912, PLR0915  #:919  
+  def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool) -> None  #:1001  
+  def cmd_next() -> int  #:1035  
+  def main(argv: list[str] | None = None) -> int  #:1050  
 
-# tools/kaggle_drive.py (317 lines)
+# tools/judge.py (76 lines)
+  ROOT = ...  #:16
+  QUEUE = ...  #:17
+  VAL = ...  #:18
+  def entry(job_id: int) -> dict  #:21  
+  def arms(path: pathlib.Path) -> list[tuple[str, float]]  #:29  
+  def main(argv: list[str] | None = None) -> int  #:48  
+
+# tools/kaggle_drive.py (348 lines)
   ROOT = ...  #:25
   KAG = ...  #:26
   CODE_FILES = ...  #:29
@@ -4028,15 +4368,16 @@ that needs the body.
   def auth(_args)  #:64  
   def stage_dataset(dest, dataset_id, title)  #:73  
   def _bump(path, msg)  #:86  
-  def upload(args)  #:104  
-  def _cfg_from_args(args)  #:137  
-  def push(args)  #:173  
-  def push_probe(_args)  #:191  
-  def push_kernel(args)  #:204  
-  def status(_args)  #:221  
-  def status_probe(_args)  #:226  
-  def fetch(args)  #:231  
-  def main()  #:240  
+  def _refuse_push_error(out)  #:104  
+  def upload(args)  #:125  
+  def _cfg_from_args(args)  #:158  
+  def push(args)  #:195  
+  def push_probe(_args)  #:214  
+  def push_kernel(args)  #:228  
+  def status(_args)  #:246  
+  def status_probe(_args)  #:251  
+  def fetch(args)  #:256  
+  def main()  #:265  
 
 # tools/kaggle_dry.py (94 lines)
   ROOT = ...  #:17
@@ -4067,89 +4408,102 @@ that needs the body.
   def demo() -> None  #:52  
   def main() -> None  #:59  
 
-# tools/sched.py (972 lines)
-  STATE_DIR = ...  #:62
-  QUEUE = ...  #:63
-  HEARTBEAT = ...  #:64
-  HALT = ...  #:65
-  OFFLINE = ...  #:66
-  PAUSED = ...  #:67
-  JOB_LOGS = ...  #:68
-  MAX_ATTEMPTS = ...  #:69
-  MAX_FAILURES = ...  #:70
-  HEARTBEAT_STALE = ...  #:71
-  VERDICT_LINE = ...  #:73
-  def split_argv(cmd: str) -> list[str]  #:76  
-  def log_name(name: str) -> str  #:103  
-  def _raw_name(argv: list[str]) -> str  #:109  
-  def _now() -> str  #:122  
-  def _atomic_write(path: pathlib.Path, obj: dict) -> None  #:126  
-  def load() -> dict  #:152  
-  def save(doc: dict) -> None  #:160  
-  def heartbeat(phase: str = "idle") -> None  #:164  
-  def heartbeat_age() -> float  #:168  
-  def alive(pid: int | None) -> bool  #:177  
-  def pause(reason: str) -> None  #:200  
-  def is_paused() -> bool  #:205  
-  def failure_streak(doc: dict) -> int  #:209  
-  def is_offline() -> bool  #:223  
-  def cost_of(entry: dict) -> float  #:227  
-  STEP_MS = ...  #:237
-  QAT_FACTOR = ...  #:242
-  BOUNDARY_FACTOR = ...  #:243
-  STARTUP_MIN = ...  #:244
-  def _free_mib() -> int  #:247  
-  def auto_workers() -> int  #:276  
-  def estimate_minutes(argv: list[str], seeds: int | None) -> float | None  #:282  
-  def _module_file(mod: str) -> tuple[str | None, str]  #:308  
-  def preflight(entry: dict) -> str | None  #:324  
-  def rank(entries: list[dict], mode: str) -> list[dict]  #:349  
-  def pick(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[dict]  #:357  
-  def why_skipped(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[str]  #:372  
-  def reconcile(doc: dict) -> list[str]  #:391  
-  def verdict_of(log: pathlib.Path) -> str  #:416  
-  def _argv(entry: dict) -> list[str]  #:425  
-  def launch(entry: dict, doc: dict) -> subprocess.Popen  #:436  
-  def finish(doc: dict, entry: dict, rc: int | None) -> None  #:458  
-  def _priced(args: argparse.Namespace, entry: dict) -> tuple[float | None, str | None]  #:479  
-  def cmd_add(args: argparse.Namespace) -> int: # noqa: PLR0911, PLR0912 - one exit per refusal reason, each names its fix  #:492  
-  def _find(doc: dict, ref: str) -> dict | None  #:565  
-  def cmd_rm(args: argparse.Namespace) -> int  #:575  
-  def cmd_set(args: argparse.Namespace) -> int  #:591  
-  def cmd_mode(args: argparse.Namespace) -> int  #:613  
-  def cmd_pause(args: argparse.Namespace) -> int  #:622  
-  def cmd_resume(_args: argparse.Namespace) -> int  #:628  
-  def cmd_offline(args: argparse.Namespace) -> int  #:634  
-  def cmd_status(args: argparse.Namespace) -> int  #:644  
-  def cmd_plan(args: argparse.Namespace) -> int  #:681  
-  def cmd_tail(args: argparse.Namespace) -> int  #:693  
-  def cmd_reconcile(_args: argparse.Namespace) -> int  #:704  
-  def cmd_kill(_args: argparse.Namespace) -> int  #:711  
-  def cmd_halt(_args: argparse.Namespace) -> int  #:729  
-  def cmd_start(args: argparse.Namespace) -> int  #:736  
-  def _beat_pid() -> int  #:757  
-  def _reap(doc: dict, procs: dict[int, subprocess.Popen]) -> None  #:764  
-  def _start_ready(doc: dict, procs: dict[int, subprocess.Popen], cap: dict, max_minutes: float) -> int  #:776  
-  def _other_supervisor() -> int  #:819  
-  def cmd_serve(args: argparse.Namespace) -> int: # noqa: PLR0912 - the loop is the four threat branches  #:830  
-  def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 - one flat verb table  #:886  
+# tools/reap.py (63 lines)
+  SCAN = ...  #:17
+  def victims() -> list[tuple[str, str]]  #:26  
+  def main(argv: list[str] | None = None) -> int  #:43  
 
-# tools/skeleton.py (169 lines)
+# tools/sched.py (1059 lines)
+  STATE_DIR = ...  #:63
+  QUEUE = ...  #:64
+  HEARTBEAT = ...  #:65
+  HALT = ...  #:66
+  OFFLINE = ...  #:67
+  PAUSED = ...  #:68
+  JOB_LOGS = ...  #:69
+  MAX_ATTEMPTS = ...  #:70
+  MAX_FAILURES = ...  #:71
+  HEARTBEAT_STALE = ...  #:72
+  VERDICT_LINE = ...  #:74
+  def split_argv(cmd: str) -> list[str]  #:77  
+  def log_name(name: str) -> str  #:104  
+  def _raw_name(argv: list[str]) -> str  #:110  
+  def _now() -> str  #:123  
+  def _atomic_write(path: pathlib.Path, obj: dict) -> None  #:127  
+  def load() -> dict  #:153  
+  def save(doc: dict) -> None  #:161  
+  @contextlib.contextmanager def locked()  #:166  
+  def _update(eid: int, **fields) -> dict  #:198  
+  def heartbeat(phase: str = "idle") -> None  #:208  
+  def heartbeat_age() -> float  #:212  
+  def alive(pid: int | None) -> bool  #:221  
+  def pause(reason: str) -> None  #:244  
+  def is_paused() -> bool  #:249  
+  def failure_streak(doc: dict) -> int  #:253  
+  def is_offline() -> bool  #:267  
+  def cost_of(entry: dict) -> float  #:271  
+  STEP_MS = ...  #:281
+  QAT_FACTOR = ...  #:286
+  BOUNDARY_FACTOR = ...  #:287
+  STARTUP_MIN = ...  #:288
+  def _free_mib() -> int  #:291  
+  def auto_workers() -> int  #:320  
+  def estimate_minutes(argv: list[str], seeds: int | None) -> float | None  #:326  
+  def _module_file(mod: str) -> tuple[str | None, str]  #:352  
+  def preflight(entry: dict) -> str | None  #:368  
+  def rank(entries: list[dict], mode: str) -> list[dict]  #:393  
+  def pick(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[dict]  #:401  
+  def why_skipped(entries: list[dict], mode: str, offline: bool, running: list[dict], cap: dict) -> list[str]  #:416  
+  def reconcile(doc: dict) -> list[str]  #:435  
+  def verdict_of(log: pathlib.Path) -> str  #:465  
+  def _argv(entry: dict) -> list[str]  #:474  
+  def launch(eid: int) -> tuple[subprocess.Popen, pathlib.Path] | None  #:485  
+  def _finish_locked(eid: int, rc: int | None) -> dict  #:525  
+  def finish(doc: dict, entry: dict, rc: int | None) -> None  #:535  
+  def _priced(args: argparse.Namespace, entry: dict) -> tuple[float | None, str | None]  #:555  
+  def cmd_add(args: argparse.Namespace) -> int: # noqa: PLR0911, PLR0912 - one exit per refusal reason, each names its fix  #:568  
+  def _find(doc: dict, ref: str) -> dict | None  #:643  
+  def cmd_rm(args: argparse.Namespace) -> int  #:653  
+  def cmd_set(args: argparse.Namespace) -> int  #:670  
+  def cmd_mode(args: argparse.Namespace) -> int  #:696  
+  def cmd_pause(args: argparse.Namespace) -> int  #:706  
+  def cmd_resume(_args: argparse.Namespace) -> int  #:712  
+  def cmd_offline(args: argparse.Namespace) -> int  #:718  
+  def cmd_status(args: argparse.Namespace) -> int  #:728  
+  def cmd_plan(args: argparse.Namespace) -> int  #:765  
+  def cmd_tail(args: argparse.Namespace) -> int  #:777  
+  def cmd_reconcile(_args: argparse.Namespace) -> int  #:788  
+  def cmd_kill(_args: argparse.Namespace) -> int  #:795  
+  def cmd_halt(_args: argparse.Namespace) -> int  #:811  
+  def cmd_start(args: argparse.Namespace) -> int  #:818  
+  def _beat_pid() -> int  #:839  
+  def _reap(procs: dict[int, subprocess.Popen]) -> None  #:846  
+  def _start_ready(doc: dict, procs: dict[int, subprocess.Popen], cap: dict, max_minutes: float) -> int  #:857  
+  def _other_supervisor() -> int  #:902  
+  def cmd_serve(args: argparse.Namespace) -> int: # noqa: PLR0912 - the loop is the four threat branches  #:913  
+  def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 - one flat verb table  #:973  
+
+# tools/skeleton.py (161 lines)
   ROOT = ...  #:20
   CODE_DIRS = ...  #:21
   DOC_FILES = ...  #:22
-  DOC_DIRS = ...  #:33
-  CU_RE = ...  #:34
-  CU_SKIP = ...  #:35
-  def _first_line(text, limit=120)  #:38  
-  def _signature(lines, node)  #:45  
-  def _py(path, rel, doc=True)  #:55  
-  def _cu(path, rel)  #:85  
-  def build_skeleton()  #:98  
-  def build_index()  #:122  
-  def main(argv=None)  #:149  
+  DOC_DIRS = ...  #:24
+  DOC_SKIP_NAMES = ...  #:25
+  CU_RE = ...  #:26
+  CU_SKIP = ...  #:27
+  def _first_line(text, limit=120)  #:30  
+  def _signature(lines, node)  #:37  
+  def _py(path, rel, doc=True)  #:47  
+  def _cu(path, rel)  #:77  
+  def build_skeleton()  #:90  
+  def build_index()  #:114  
+  def main(argv=None)  #:141  
 
-# tools/timer.py (174 lines)
+# tools/spawn.py (35 lines)
+  NO_WINDOW = ...  #:11
+  def main(argv: list[str] | None = None) -> int  #:14  
+
+# tools/timer.py (177 lines)
   ROOT = ...  #:27
   OPEN = ...  #:28
   HISTORY = ...  #:29
@@ -4165,5 +4519,5 @@ that needs the body.
   def start(task: str, kind: str, est_min: float) -> int  #:84  
   def stop(note: str) -> int  #:101  
   def report(limit: int) -> int  #:123  
-  def main(argv: list[str] | None = None) -> int  #:151  
+  def main(argv: list[str] | None = None) -> int  #:154  
 

@@ -17,6 +17,7 @@ Deliberate choices:
 
 import contextlib
 import math
+import os
 import warnings
 from dataclasses import asdict, dataclass
 
@@ -25,6 +26,10 @@ import torch
 from trainer.opt8 import Adam8
 from trainer.sources import as_source  # batch sampling lives with the data, not the loop
 from trainer.steopt import RuleAdamW
+
+# Opt-in numerical guard: a diverged arm otherwise trains for hours and writes NaN checkpoints, which
+# costs the run twice (the wall clock and the artifact). One bool test per step when on, none when off.
+STRICT = os.environ.get("FLOAT_OPS_STRICT") == "1"
 
 
 @dataclass
@@ -318,7 +323,16 @@ class StepMask:
         return self.opt.zero_grad(*args, **kwargs)
 
     def state_dict(self):
-        return self.opt.state_dict()
+        # `step_n` drives anneal/reach/follow, so it belongs in the state: without it a resumed arm
+        # restarts the anneal and reads the warmup LR again (finding 17)
+        return {"opt": self.opt.state_dict(), "step_n": self.step_n}
+
+    def load_state_dict(self, state):
+        if "opt" not in state:  # a checkpoint written before the counter was saved
+            self.opt.load_state_dict(state)
+            return
+        self.opt.load_state_dict(state["opt"])
+        self.step_n = int(state["step_n"])
 
     def step(self, *args, **kwargs):
         masked = [
@@ -389,6 +403,11 @@ def train_step(model, opt, batch, cfg: TrainCfg, loss_fn=None, scaler=None):
     if scaled:
         scaler.unscale_(opt)  # clipping must see true magnitudes, not the scaled ones
     gn = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
+    if STRICT and not math.isfinite(float(total.item()) if total is not None else 0.0):
+        raise FloatingPointError(
+            "loss is not finite at this step (loss=%r, grad_norm=%r): the run has diverged, so the "
+            "checkpoint it would write is poison. FLOAT_OPS_STRICT=1 made that fail instead of continue." % (total, gn)
+        )
     if scaled:
         scaler.step(opt)
         scaler.update()

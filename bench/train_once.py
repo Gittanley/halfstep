@@ -76,8 +76,6 @@ ARMS_BEST = (
     Arm("muon+stepmask0.9315", -0.3211, 700, 1.405, "muon"),  # id 75, the best init-state arm recorded
     Arm("muon_ns4+stepmask0.9315", -0.3307, 700, 1.334, "muon"),  # ns4 measured -0.0096 and 0.949x time
 )
-BY_NAME = {a.name: a for a in ARMS_700 + ARMS_1332 + ARMS_BEST}
-
 
 def fit_level() -> tuple[float, float]:
     """The token law's parameters at this rung, and its worst LOO/extrapolation error in nats."""

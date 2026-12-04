@@ -19,9 +19,6 @@ import math
 
 # law 1.29 slope (Muon's own 0.542; MATH 1.32 says a lever's b is a property of the ARM, not a constant)
 B_STEP = 0.542
-# law 1.39 composition damage
-KAPPA_MUON = 3.167
-KAPPA_ADAM = 0.956
 # law 1.40 token curve, reference rung
 TOK = (0.6134, 2.4417, 0.1514)  # c, a, b  (D in millions)
 EPOCH_HOURS = 12.0

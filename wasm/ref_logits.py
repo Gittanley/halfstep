@@ -32,6 +32,8 @@ def quantised_state(path, emb_bits=8):
     sd = model.float().state_dict()
     out = dict(sd)
     for key in ("emb.weight", "pos.weight"):
+        if key not in out:
+            continue  # alibi stores no position table
         q, scale = int_rows(sd[key], emb_bits if key == "emb.weight" else 8)
         out[key] = torch.from_numpy(q.astype(np.float32) * scale[:, None])
     return cfg, out

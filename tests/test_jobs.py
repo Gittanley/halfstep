@@ -36,3 +36,35 @@ def test_doctor_runs_the_bench_lint_and_fails_on_a_finding(monkeypatch):
     monkeypatch.setattr(bench_lint, "main", lambda argv: calls.append(argv) or 1)
     assert jobs.cmd_doctor() == 1
     assert calls == [["--strict"]]
+
+
+_LOG = """\
+grad          steps-to-target [700, 700] mean 700 mean -0.1200 | paired vs adam: mean -0.1035 sd 0.0100 se 0.0058
+grad_bnd0.5s0.05 steps-to-target [560, 588] mean 574 mean -0.1800 | paired vs adam: mean -0.1607 sd 0.0110 se 0.0064
+"""
+
+
+def test_the_paired_gate_reads_the_arm_it_names_not_the_first_row():
+    from tools import jobs
+
+    m = jobs._parse(_LOG)
+    promote, ok = jobs._paired_gate(0.05, "adam", arm="grad_bnd0.5s0.05")(m)
+    assert ok and "-0.1607" in promote
+    assert jobs._paired_gate(0.20, "adam", arm="grad_bnd0.5s0.05")(m)[1] is False
+
+
+def test_the_paired_gate_needs_every_arm_it_is_not_pinned_to():
+    from tools import jobs
+
+    m = jobs._parse(_LOG)
+    text, ok = jobs._paired_gate(0.20, "adam")(m)  # grad alone misses, so the promote must not fire
+    assert not ok and "grad " in text and "-0.1035" in text
+
+
+def test_the_horizon_gate_reads_the_worst_arm():
+    from tools import jobs
+
+    m = jobs._parse(_LOG)
+    assert jobs._horizon_gate(0.05)(m)[1] is False  # grad still pays -0.1035, so the law is falsified
+    text, ok = jobs._horizon_gate(0.05, arm="adam_bnd0.5s0.05")(m)
+    assert not ok and "NO RESULT" in text  # that arm is not in this log

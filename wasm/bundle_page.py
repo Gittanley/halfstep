@@ -59,7 +59,7 @@ def bundle() -> pathlib.Path:
         raise SystemExit("bundle: no module script in the page")
     html = html.replace(marker, assets + marker, 1)
     # one click, then prose: opening the file starts generation with the default prompt
-    head, sep, tail = html.rpartition("};") if False else html.rpartition("};\n</script>")
+    head, sep, tail = html.rpartition("};\n</script>")
     if not sep:
         raise SystemExit("bundle: could not find the end of the module script")
     html = head + '};\n$("go").onclick();  // one click: opening this file starts generating prose\n</script>' + tail

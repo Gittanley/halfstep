@@ -179,13 +179,25 @@ GATES = [
     ("lint", g_lint),
     ("laws", g_laws),
 ]
+
+
+def g_formulas() -> str | None:
+    """`bench/checker.py`: every arithmetic FORMAT row recomputed from the checkpoint (20 s)."""
+    r = proc.run([sys.executable, "-m", "bench.checker"], capture_output=True, text=True)
+    if r.returncode:
+        return "bench/checker.py says a formula has drifted:\n" + r.stdout[-1500:]
+    return None
+
+
 # Round-end only: regeneration and the full suite cost minutes, so they run once per round, not per edit.
-END_GATES = [("skeleton", g_skeleton), ("tests", g_tests)]
+END_GATES = [("skeleton", g_skeleton), ("formulas", g_formulas), ("tests", g_tests)]
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="preflight gates, one VERDICT line")
-    ap.add_argument("--full", action="store_true", help="also run the fast suite (~5 min; round end only)")
+    ap.add_argument(
+        "--full", action="store_true", help="also run the formula bench and fast suite (~5 min; round end only)"
+    )
     args = ap.parse_args(argv)
     gates = GATES + (END_GATES if args.full else [])
     failed = []

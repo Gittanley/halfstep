@@ -47,7 +47,13 @@ KEY_FIELDS = (
 )
 
 
-CODE_FILES = ("trainer/gctrl.py", "trainer/qat.py", "trainer/loop.py", "trainer/model.py")
+CODE_FILES = (
+    "trainer/gctrl.py",
+    "trainer/qat.py",
+    "trainer/loop.py",
+    "trainer/model.py",
+    "trainer/steopt.py",  # the `_make_*` update rules live here, so a change to one moved no stamp
+)
 
 
 def code_stamp() -> str:
@@ -64,12 +70,17 @@ def code_stamp() -> str:
     return h.hexdigest()[:12]
 
 
-def signature(**kw):
-    """A stable key for one control run. Missing knobs are an error, not a default."""
+def signature(extra: dict | None = None, **kw):
+    """A stable key for one control run. Missing knobs are an error, not a default.
+
+    `extra` is for a screen-only knob (e.g. rule_screen's `g_s`) that changes the numbers but is not part of
+    the shared schema: it joins the key when given, so two widths of the same controller cannot share a row.
+    """
     missing = [f for f in KEY_FIELDS if f not in kw]
     if missing:
         raise ValueError("control signature is missing %s" % ", ".join(missing))
-    return json.dumps({f: kw[f] for f in KEY_FIELDS} | {"code": code_stamp()}, sort_keys=True, default=repr)
+    key = {f: kw[f] for f in KEY_FIELDS} | dict(extra or {}) | {"code": code_stamp()}
+    return json.dumps(key, sort_keys=True, default=repr)
 
 
 def load(path="logs/controls.json"):

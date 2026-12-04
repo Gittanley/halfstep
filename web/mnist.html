@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ternary MNIST in 239 KiB — halfstep zoo</title>
+<style>
+  :root { --bg:#12141a; --fg:#e8e6e1; --dim:#8d8b86; --accent:#7fd1b9; --line:#2a2d36; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  main { max-width:920px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:20px; margin:0 0 4px; font-weight:600; }
+  p.sub { color:var(--dim); margin:0 0 24px; font-size:13px; }
+  .row { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; }
+  canvas { background:#000; border:1px solid var(--line); border-radius:6px; touch-action:none; cursor:crosshair; }
+  .panel { flex:1 1 260px; min-width:240px; }
+  .big { font-size:44px; line-height:1; color:var(--accent); font-weight:600; }
+  .bars { margin-top:14px; }
+  .bar { display:grid; grid-template-columns:16px 1fr 44px; gap:8px; align-items:center; font-size:12px; color:var(--dim); }
+  .bar i { display:block; height:8px; background:var(--accent); border-radius:2px; width:0%; }
+  button { background:#1d2029; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:7px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .facts { margin-top:18px; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:12px; }
+  .facts b { color:var(--fg); font-weight:600; }
+  .err { color:#ff8a7a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Draw a digit. 239 KiB of ternary weights reads it.</h1>
+  <p class="sub">2-bit weights (−1, 0, +1) with one scale per row, two hidden layers of 512, fp32 head. 98.0% on MNIST.</p>
+  <div class="row">
+    <canvas id="pad" width="280" height="280"></canvas>
+    <div class="panel">
+      <div class="big" id="guess">–</div>
+      <div id="conf" style="color:var(--dim);font-size:13px"></div>
+      <div class="bars" id="bars"></div>
+      <div style="margin-top:16px;display:flex;gap:8px">
+        <button id="clear">clear</button>
+        <button id="demo">run 64 test images</button>
+      </div>
+      <div class="facts" id="facts">loading…</div>
+    </div>
+  </div>
+</main>
+<script>
+const PAD = 280, NIN = 784;
+let ex, mem, blobLen = 0, scratch = 0, xbuf = 0;
+
+async function boot() {
+  const [w, b] = await Promise.all([fetch('mnist.wasm'), fetch('mnist.bin')]);
+  const mod = await WebAssembly.instantiateStreaming(w, {});
+  ex = mod.instance.exports; mem = ex.memory;
+  const blob = new Uint8Array(await b.arrayBuffer()); blobLen = blob.length;
+  const at = 4096;
+  new Uint8Array(mem.buffer, at, blobLen).set(blob);
+  const rc = ex.hstm_init(at);
+  if (rc !== 0) { document.getElementById('facts').innerHTML = `<span class="err">hstm_init ${rc}</span>`; return; }
+  scratch = Math.ceil((at + blobLen) / 16) * 16;
+  xbuf = scratch + 4096;
+  document.getElementById('facts').innerHTML =
+    `blob <b>${(blobLen / 1024).toFixed(1)} KiB</b> · wasm <b>6.2 KiB</b> · ` +
+    `${ex.hstm_n_in()} pixels in, 512-512-10 · ternary hidden weights`;
+  draw();
+}
+
+const c = document.getElementById('pad'), g = c.getContext('2d');
+let painting = false, last = null;
+function reset() { g.fillStyle = '#000'; g.fillRect(0, 0, PAD, PAD); }
+function dot(x, y) {
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill();
+}
+/* The reading must describe the stroke that is on the page now. Predicting only on pointerup left the
+   previous digit on screen for the whole of the next stroke, which is exactly how a hand-drawn 1 was read as
+   the 7 drawn before it: clear on pointerdown, and refresh while painting. */
+let tLast = 0;
+c.addEventListener('pointerdown', e => { painting = true; last = null; show(null); move(e); });
+c.addEventListener('pointerup', () => { painting = false; last = null; predict(); });
+c.addEventListener('pointerleave', () => { if (painting) { painting = false; predict(); } });
+c.addEventListener('pointermove', move);
+function move(e) {
+  if (!painting) return;
+  const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (last) { g.strokeStyle = '#fff'; g.lineWidth = 22; g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(x, y); g.stroke(); }
+  dot(x, y); last = [x, y];
+  const now = performance.now();
+  if (now - tLast > 90) { tLast = now; predict(); }
+}
+
+/* Downsample to 28x28, then translate the ink's centre of mass to the middle: the net was trained on
+   MNIST's centred digits, and a corner doodle is out of distribution, not a hard example. */
+function pixels() {
+  const img = g.getImageData(0, 0, PAD, PAD).data, s = PAD / 28;
+  const out = new Uint8Array(NIN);
+  for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
+    let sum = 0;
+    for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) sum += img[(((y * s + dy) | 0) * PAD + ((x * s + dx) | 0)) * 4];
+    out[y * 28 + x] = Math.min(255, Math.round(sum / (s * s)));
+  }
+  let mx = 0, my = 0, m = 0;
+  for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) { const v = out[y * 28 + x]; mx += x * v; my += y * v; m += v; }
+  if (m < 1000) return null;
+  const cx = Math.round(mx / m) - 14, cy = Math.round(my / m) - 14;
+  const shifted = new Uint8Array(NIN);
+  for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
+    const sy = y + cy, sx = x + cx;
+    if (sy >= 0 && sy < 28 && sx >= 0 && sx < 28) shifted[y * 28 + x] = out[sy * 28 + sx];
+  }
+  return shifted;
+}
+
+function predict() {
+  const p = pixels();
+  if (!p) { show(null); return; }
+  new Uint8Array(mem.buffer, xbuf, NIN).set(p);
+  const k = ex.hstm_forward(xbuf);
+  const lg = Array.from({ length: 10 }, (_, i) => ex.hstm_logit(i));
+  show(k, lg);
+}
+
+function show(k, lg) {
+  document.getElementById('guess').textContent = k === null ? '–' : k;
+  document.getElementById('conf').textContent = lg ? `p = ${(softmax(lg)[k] * 100).toFixed(1)}%` : 'draw something';
+  const p = lg ? softmax(lg) : new Array(10).fill(0);
+  document.getElementById('bars').innerHTML = p.map((v, i) =>
+    `<div class="bar"><span>${i}</span><i style="width:${(v * 100).toFixed(0)}%"></i><span style="text-align:right">${(v * 100).toFixed(0)}%</span></div>`).join('');
+}
+function softmax(l) { const m = Math.max(...l), e = l.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b); return e.map(v => v / s); }
+
+document.getElementById('clear').onclick = () => { reset(); show(null); };
+document.getElementById('demo').onclick = () => {
+  let ok = 0; const n = ex.hstm_n_test(), d = ex.hstm_n_in();
+  for (let i = 0; i < n; i++) {
+    const p = ex.hstm_test_pixels(i) >>> 0;
+    if (ex.hstm_forward(p) === ex.hstm_test_label(i)) ok++;
+  }
+  document.getElementById('facts').innerHTML = `embedded test images: <b>${ok}/${n}</b> correct through the same wasm`;
+};
+
+reset();
+boot().catch(e => { document.getElementById('facts').innerHTML = `<span class="err">${e}</span>`; });
+function draw() {}
+</script>
+</body>
+</html>

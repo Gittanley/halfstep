@@ -92,7 +92,6 @@ def cli(argv=None):
     ap.add_argument("--amps", nargs="+", type=float, default=[0.5, 0.9315, 0.98])
     args = ap.parse_args(argv)
     return main(args.device, tuple(args.rungs), tuple(args.amps))
-    return 0
 
 
 if __name__ == "__main__":

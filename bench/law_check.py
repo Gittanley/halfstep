@@ -24,7 +24,6 @@ from bench.rule_screen import RUNGS
 from trainer.gctrl import A_MAX, G_TARGET, g_of, solve_a
 
 TOL_EXACT = 1e-9
-TOL_LAW = 1e-3
 TOL_MEASURED = 0.01
 
 # measured points the identities are checked against (docs/MEASURED.md, MATH.md)

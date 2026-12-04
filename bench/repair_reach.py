@@ -16,8 +16,6 @@ Run: python -m bench.repair_reach artifacts/kaggle_hero_v32_r*.npz artifacts/kag
 """
 
 import argparse
-import pathlib
-import re
 
 import numpy as np
 
@@ -36,12 +34,6 @@ def reach(path):
         return 0.0, 0.0
     r = np.concatenate(per)
     return float(r.mean()), float(r.max())
-
-
-def scores_from_log(log):
-    """The `reloaded file scores X` numbers in fit order, one per rank the log ran."""
-    lines = pathlib.Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
-    return [float(m.group(1)) for m in (re.search(r"reloaded file scores ([0-9.]+)", ln) for ln in lines) if m]
 
 
 def fit(points):

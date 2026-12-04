@@ -56,17 +56,3 @@ def enabled():
     return torch.are_deterministic_algorithms_enabled()
 
 
-def assert_gpu_reproducible(make_run, repeats=2):
-    """Run `make_run` several times and require identical results. Test helper.
-
-    `make_run` must build its own model, optimizer and data source from scratch, so that the
-    only thing shared between repeats is the code.
-    """
-    if not torch.cuda.is_available():
-        return None
-    enable()
-    out = [make_run() for _ in range(repeats)]
-    for a, b in zip(out, out[1:], strict=True):
-        if a != b:
-            raise AssertionError("GPU run not reproducible: %r != %r" % (a, b))
-    return out

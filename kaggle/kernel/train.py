@@ -191,6 +191,8 @@ def train_argv(cfg, shards, valid):  # noqa: PLR0912
         argv += ["--g-open", str(cfg["g_open"])]
     if cfg.get("lr"):
         argv += ["--lr", str(cfg["lr"])]
+    if cfg.get("pos_enc", "table") != "table":
+        argv += ["--pos-enc", str(cfg["pos_enc"])]
     if cfg.get("amp"):
         argv += ["--amp", "fp16"]  # the trainer takes --amp {none,fp16}, not a bare flag
     if cfg.get("until"):

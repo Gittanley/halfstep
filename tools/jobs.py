@@ -36,7 +36,8 @@ from tools import proc
 LOG_DIR = pathlib.Path("logs")
 RUNLOG = pathlib.Path("docs/RUNLOG.md")
 
-PAIRED = re.compile(r"paired vs (\S+): mean ([+-]?\d+\.\d+) sd (\d+\.\d+) se (\d+\.\d+)")
+# the treatment is the line's first token ("  grad_bnd0.5s0.05  steps-to-target ... | paired vs adam: ...")
+PAIRED = re.compile(r"^\s*(\S+)\s+.*?paired vs (\S+): mean ([+-]?\d+\.\d+) sd (\d+\.\d+) se (\d+\.\d+)", re.M)
 SEED_VAL = re.compile(r"seed\s+(\d+)\s+(\S+)\s+val\s+(\d+\.\d+)")
 LOSS_LINE = re.compile(r"^\s+(\S+)\s+mean\s+(\d+\.\d+)", re.M)
 PYTEST_SUM = re.compile(r"(\d+) passed|(\d+) failed")
@@ -102,32 +103,52 @@ def _pytest_gate(m: dict[str, Any]) -> tuple[str, bool]:
     return "PASS: %d passed, 0 failed" % m["passed"], True
 
 
-def _paired_gate(threshold: float, arm_wanted: str) -> Callable[[dict[str, Any]], tuple[str, bool]]:
-    """Promote at >= threshold nats better than the base arm; requires the paired se to be printed."""
+def _paired_gate(
+    threshold: float, control: str, arm: str | None = None
+) -> Callable[[dict[str, Any]], tuple[str, bool]]:
+    """Promote when every gated arm is >= threshold nats better than `control`.
+
+    `arm` names one treatment; without it every arm paired against `control` has to clear the bar together.
+    Reading `rows[0]` gated on whichever arm printed first -- on a four-arm job that is the single `grad`
+    rule, never the combination the job exists to test.
+    """
 
     def decide(m: dict[str, Any]) -> tuple[str, bool]:
-        rows = [p for p in m["paired"] if p[0] == arm_wanted]
+        rows = [p for p in m["paired"] if p[1] == control and (arm is None or p[0] == arm)]
         if not rows:
-            return "NO RESULT (no 'paired vs %s' line in the log)" % arm_wanted, False
-        mean = float(rows[0][1])
-        if mean <= -threshold:
-            return "PASS: %+.4f against a %.3f gate" % (mean, -threshold), True
-        return "FAIL: %+.4f against a %.3f gate" % (mean, -threshold), False
+            return "NO RESULT (no 'paired vs %s' line%s in the log)" % (
+                control,
+                "" if arm is None else " for " + arm,
+            ), False
+        detail = ", ".join("%s %+.4f" % (p[0], float(p[2])) for p in rows)
+        worst = max(float(p[2]) for p in rows)
+        if worst <= -threshold:
+            return "PASS: %s against a %.3f gate" % (detail, -threshold), True
+        return "FAIL: %s against a %.3f gate" % (detail, -threshold), False
 
     return decide
 
 
-def _horizon_gate(limit: float) -> Callable[[dict[str, Any]], tuple[str, bool]]:
-    """Pass when the lever's benefit has VANISHED (the law's prediction), fail when it is still there."""
+def _horizon_gate(
+    limit: float, control: str = "adam", arm: str | None = None
+) -> Callable[[dict[str, Any]], tuple[str, bool]]:
+    """Pass when the lever's benefit has VANISHED (the law's prediction), fail when it is still there.
+
+    Every gated arm must have lost its benefit, so the decision reads the most negative delta, not the first.
+    """
 
     def decide(m: dict[str, Any]) -> tuple[str, bool]:
-        rows = [p for p in m["paired"] if p[0] == "adam"]
+        rows = [p for p in m["paired"] if p[1] == control and (arm is None or p[0] == arm)]
         if not rows:
-            return "NO RESULT (no 'paired vs adam' line in the log)", False
-        mean = float(rows[0][1])
-        if mean > -limit:
-            return "PASS: %+.4f, the benefit is gone -- the horizon law holds" % mean, True
-        return "FAIL: %+.4f, the lever still pays -- the horizon is further out" % mean, False
+            return "NO RESULT (no 'paired vs %s' line%s in the log)" % (
+                control,
+                "" if arm is None else " for " + arm,
+            ), False
+        detail = ", ".join("%s %+.4f" % (p[0], float(p[2])) for p in rows)
+        worst = min(float(p[2]) for p in rows)
+        if worst > -limit:
+            return "PASS: %s, the benefit is gone -- the horizon law holds" % detail, True
+        return "FAIL: %s, the lever still pays -- the horizon is further out" % detail, False
 
     return decide
 
@@ -240,7 +261,7 @@ JOBS: dict[str, Job] = {
         next_pass="train the shipping candidate with the winning combination and confirm the artifact scores "
         "better on the 512-batch protocol before any export change",
         next_fail="record it, close T15.6 at the reference rung, keep flat STE",
-        block=_paired_gate(0.05, "adam"),
+        block=_paired_gate(0.05, "adam", arm="grad_bnd0.5s0.05"),
     ),
     "t14.3-horizon": Job(
         name="t14.3-horizon",
@@ -272,7 +293,7 @@ JOBS: dict[str, Job] = {
         "paired) and keep the steps-to-target column as the secondary read",
         next_pass="run t14.3-ref before crediting the rule at the shipping rung; record both tables",
         next_fail="record the number, close T14.3 as sub-gate, keep AdamW the default",
-        block=_paired_gate(0.05, "adam"),
+        block=_paired_gate(0.05, "adam", arm="grad"),
     ),
     "t14.3-ref": Job(
         name="t14.3-ref",
@@ -304,7 +325,7 @@ JOBS: dict[str, Job] = {
         "inside the schedule and is recorded as a null",
         next_pass="make it the default optimiser for new reference arms and record the transfer in docs/MEASURED.md",
         next_fail="record the number, close T14.3, AdamW stays the default",
-        block=_paired_gate(0.05, "adam"),
+        block=_paired_gate(0.05, "adam", arm="grad"),
     ),
     "lever-horizon": Job(
         name="lever-horizon",
@@ -343,7 +364,7 @@ JOBS: dict[str, Job] = {
         "reading stands either way, only the horizon moves",
         gpu=True,
         remote=True,
-        block=_horizon_gate(0.03),
+        block=_horizon_gate(0.03, arm="adam_bnd0.9315s0.05"),
     ),
     "lever-horizon-60k": Job(
         name="lever-horizon-60k",
@@ -385,7 +406,7 @@ JOBS: dict[str, Job] = {
         "belongs to short runs only",
         next_fail="SETTLED 2026-11-28: a slower decay than the 3,000-step window suggested is exactly what "
         "happened (-0.0988 nats at 60k steps), so this job no longer needs its 120k variant",
-        block=_horizon_gate(0.03),
+        block=_horizon_gate(0.03, arm="adam_bnd0.9315s0.05"),
     ),
     "muon-time": Job(
         name="muon-time",
@@ -420,6 +441,42 @@ JOBS: dict[str, Job] = {
         next_pass="keep Muon out of the shipped recipe and say the tie is a micro-rung fact",
         next_fail="price the fused transformer step, which is the only thing that can pay for NS's arithmetic "
         "at a rung where the step is longer",
+    ),
+    "f135-tok": Job(
+        name="f135-tok",
+        what="the flagship body at 97.6M on 2xT4: tok/s and peak VRAM, the number the borrowed-base route "
+        "quotes (P12.12). Registered 2026-12-04 while the weekly GPU quota was spent; the kernel is already "
+        "pushed, so this is one session",
+        stages=[
+            [
+                "python",
+                "-m",
+                "tools.kaggle_drive",
+                "push",
+                "--rung",
+                "smol135",
+                "--steps",
+                "60",
+                "--gpus",
+                "2",
+                "--amp",
+                "--log-every",
+                "10",
+                "--export",
+                "none",
+                "--save-every",
+                "2000",
+            ]
+        ],
+        tokens_per_seed=60 * 8 * 512,
+        rate=20_000.0,
+        gate="record tok/s and peak VRAM at 97,615,872 params; the arm counts as measured only if it beats "
+        "18,000 tok/s on 2xT4 (the 29.6M rung's 67,742 scaled by 29.6/97.6) and peak VRAM stays under "
+        "15,000 MiB; below that, quote the number you got and say the flagship does not fit the free clock",
+        next_pass="quote it in docs/EVIDENCE.md and web/evidence.html as the flagship's throughput; the browser "
+        "build still waits on P12.7 rope + grouped K/V",
+        next_fail="write the shortfall next to the 29.6M row in docs/MEASURED.md and price the rental again",
+        remote=True,
     ),
     "t12.6-gqa": Job(
         name="t12.6-gqa",
@@ -813,8 +870,8 @@ def _summary(text: str, m: dict[str, Any]) -> str:
     lines = []
     for arm, mean in m["means"]:
         lines.append("  %-10s mean %s" % (arm, mean))
-    for base, mean, sd, se in m["paired"]:
-        lines.append("  paired vs %-10s %+.4f  (sd %s, se %s)" % (base, float(mean), sd, se))
+    for arm, control, mean, sd, se in m["paired"]:
+        lines.append("  %-16s paired vs %-10s %+.4f  (sd %s, se %s)" % (arm, control, float(mean), sd, se))
     if not lines:
         last = [ln for ln in text.splitlines() if ln.strip()][-6:]
         lines = ["  no numeric summary parsed; last lines:"] + ["    " + ln for ln in last]
@@ -967,6 +1024,7 @@ def _record(name: str, verdict: str, minutes: str, log: pathlib.Path, dry: bool)
 # says what to do when nobody has a better idea, and what must not be started unasked.
 ORDER: list[tuple[str, str]] = [
     ("verify", "never spend GPU minutes on a tree that does not pass its own checks"),
+    ("f135-tok", "10-15 min: the flagship body's tok/s on 2xT4, one session, kernel already pushed"),
     ("t12.6-gqa", "49 min: settles whether n_kv=2 (-12.5% params) is free at reference scale"),
     ("f1-variance", "54 min: the only falsifier that can RAISE the quality ceiling"),
     ("ship-emb4", "the artifact decision, 6.82 MiB instead of 7.45; 3.1 h on Kaggle, 20 h here"),

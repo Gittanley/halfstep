@@ -163,7 +163,7 @@ def _int_table(name, w, bits, arrays, int8_names, scale=None):
     int8_names.append("%s|%d" % (name, bits))
 
 
-def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False):
+def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos=False):  # noqa: PLR0912
     """The deployable store for a ternary-trained torch model: packed codes per Linear, fp16 elsewhere.
 
     A plain state dict of the masters does NOT describe this model. Training ran every Linear through
@@ -189,6 +189,9 @@ def save_compressed(model, path, emb_bits=8, emb_hi=None, emb_scale=None, bitcos
     # Duck-typed, not isinstance(nn.Linear): a model still wearing its QAT wrappers holds the same
     # Parameters but the wrapper is not a Linear, and every block would be stored as fp16 (42.3 MiB
     # against 5.55 for this model). Embeddings are excluded; they take the integer-table branch.
+    # the learned slopes live in an nn.Parameter no Linear owns, so a plain save would drop them silently
+    if getattr(getattr(model, "cfg", None), "pos_enc", "table") == "lslope":
+        raise SystemExit("pos_enc=lslope has no slot in this exporter; refusing rather than losing the slopes")
     tern = {
         n
         for n, m in model.named_modules()

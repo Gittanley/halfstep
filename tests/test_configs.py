@@ -16,6 +16,15 @@ def test_get_rejects_unknown_rungs():
         get("huge")
 
 
+def test_the_flagship_body_is_gettable_but_not_in_the_ladder():
+    """smol135 quotes throughput at the product size; putting it on the ladder would invite a
+    quality comparison against rungs trained on two orders fewer tokens."""
+    r = get("smol135")
+    assert (r.model.d, r.model.layers, r.model.heads, r.model.ffn) == (576, 30, 9, 1536)
+    assert param_breakdown(r.cost)["total"] == 97_615_872  # 8192 vocab; 49,152 adds 28 M more
+    assert "smol135" not in [x.name for x in LADDER]
+
+
 def test_tiny_rung_is_gettable_but_not_in_the_ladder():
     assert get("tiny").name == "tiny"
     assert "tiny" not in [r.name for r in LADDER]
@@ -24,7 +33,7 @@ def test_tiny_rung_is_gettable_but_not_in_the_ladder():
 def test_cost_model_and_torch_model_agree_exactly():
     """The two config families must differ only by learned positions and LayerNorm gains.
     Any other gap means one of them has drifted from the architecture."""
-    for r in LADDER:
+    for r in (*LADDER, get("smol135")):
         c = r.cost
         expected = (param_breakdown(c)["total"]
                     + c.ctx * c.d                 # learned position embedding

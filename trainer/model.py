@@ -44,7 +44,7 @@ class ModelCfg:
     top_k: int = 2  # experts used per token (active params = top_k / n_experts of the FFN)
     moe_aux: float = 0.01  # load-balance loss weight; 0 disables the router term
     swiglu: bool = False  # gate*up FFN at 2/3 width, so the parameter count stays level
-    pos_enc: str = "table"  # table | rope | alibi; rope and alibi need no position table at all
+    pos_enc: str = "table"  # table | rope | alibi | lslope; only `table` stores a position table
     int_gemm: bool = False  # block projections through the dp4a kernels instead of fp32 cuBLAS
     int_dw: bool = False  # weight gradients integer too (per-tensor int8 scales)
     int_head: bool = False  # the tied head GEMM through the dp4a kernels (ternary, not int8)
@@ -54,6 +54,17 @@ class ModelCfg:
     chunked_ce8: bool = False  # run each chunk's head matmuls on the int8 dp4a kernels (T9.2)
     init_std: float = 0.02  # weight init std; muP asks for 1/sqrt(d) here, so this is a tunable rung knob
     subln: bool = False  # extra RMSNorm before `proj` and before `w2` (SubLN); fresh runs only
+    # Train on every k-th position only. The head GEMM is 3.15 of 13.77 M-MAC/token at `small`, so
+    # k=2 deletes 11% of the whole step's arithmetic; every kept position still sees full context.
+    ce_stride: int = 1
+    # FFN as two rank-`lowrank` factors each way: w1 = ub @ ua, w2 = db @ da. MACs 2r(d+ffn) against a
+    # dense 2*d*ffn, so r = ffn/2 buys the same MACs as a dense ffn/2 FFN but keeps the activation at
+    # full width. Same parameter count, different function class; that is the comparison, not a saving.
+    lowrank: int = 0
+    # Attention projections as rank-`lowrank_attn` factors: qkv = qb @ qa, proj = pb @ pa. MACs 6rd
+    # against a dense 4d^2, so r = 2d/3 buys the same arithmetic as the dense block with the same
+    # parameter count. Same comparison as `lowrank`, on the other third of the body's MACs.
+    lowrank_attn: int = 0
 
     def __post_init__(self):
         if self.d % self.heads:
@@ -66,10 +77,32 @@ class ModelCfg:
             raise ValueError("swiglu has no routed form here; use one or the other")
         if self.chunked_ce and self.mtp:
             raise ValueError("chunked_ce and mtp cannot share a forward: mtp needs the logits")
+        _check_factors(self)
+
+
+def _check_factors(cfg):
+    """Refuse the flag combinations that would silently train the dense matrix instead of the factors."""
+    if cfg.lowrank:
+        for flag, name in ((cfg.subln, "subln"), (cfg.swiglu, "swiglu"), (cfg.share_mlp, "share_mlp")):
+            if flag:
+                raise ValueError(f"lowrank has no {name} form: the factors would be ignored")
+        if cfg.n_experts > 1:
+            raise ValueError("lowrank has no routed form; use one or the other")
+        if cfg.int_gemm:
+            raise ValueError("lowrank has no integer kernel: the dp4a path packs dense w1/w2")
+        if cfg.lowrank % 2 or cfg.lowrank < 2:
+            raise ValueError("lowrank must be an even rank >= 2: the SIMD kernels pack two lanes")
+    if cfg.lowrank_attn:
+        if (cfg.n_kv and cfg.n_kv != cfg.heads) or cfg.share_attn:
+            raise ValueError("lowrank_attn has no GQA or shared form: the factors would be ignored")
+        if cfg.int_gemm:
+            raise ValueError("lowrank_attn has no integer kernel: the dp4a path packs dense qkv")
+        if cfg.lowrank_attn % 2 or cfg.lowrank_attn < 2:
+            raise ValueError("lowrank_attn must be an even rank >= 2")
 
 
 class Block(nn.Module):
-    def __init__(self, cfg, share_from=None):
+    def __init__(self, cfg, share_from=None):  # noqa: PLR0912, PLR0915 -- one branch per knob
         super().__init__()
         d, hd = cfg.d, cfg.d // cfg.heads
         self.heads, self.hd = cfg.heads, hd
@@ -93,6 +126,10 @@ class Block(nn.Module):
             self.wg = nn.Linear(d, h, bias=False)
             self.w1 = nn.Linear(d, h, bias=False)
             self.w2 = nn.Linear(h, d, bias=False)
+        elif cfg.lowrank:
+            r = cfg.lowrank
+            self.ua, self.ub = nn.Linear(d, r, bias=False), nn.Linear(r, cfg.ffn, bias=False)
+            self.da, self.db = nn.Linear(cfg.ffn, r, bias=False), nn.Linear(r, d, bias=False)
         else:
             self.w1 = nn.Linear(d, cfg.ffn, bias=False)
             self.w2 = nn.Linear(cfg.ffn, d, bias=False)
@@ -115,8 +152,12 @@ class Block(nn.Module):
             # ALiBi's own slope sequence: 2^(-8h/H), one per head, so head h has its own distance decay.
             h = torch.arange(1, self.heads + 1, dtype=torch.float32)
             self.register_buffer("slope", 2.0 ** (-8.0 * h / self.heads), persistent=False)
+        elif cfg.pos_enc == "lslope":
+            # our own: ALiBi's slope sequence made LEARNABLE, one parameter per head, still table-free
+            h = torch.arange(1, self.heads + 1, dtype=torch.float32)
+            self.log_slope = nn.Parameter(torch.log(2.0 ** (-8.0 * h / self.heads)))
         elif cfg.pos_enc != "table":
-            raise ValueError("pos_enc must be table, rope or alibi, got %r" % (cfg.pos_enc,))
+            raise ValueError("pos_enc must be table, rope, alibi or lslope, got %r" % (cfg.pos_enc,))
         self._aux = None  # router load-balance term, reset by every forward
         if cfg.qk_norm:
             shared = cfg.share_attn and share_from is not None and hasattr(share_from, "qn")
@@ -136,10 +177,21 @@ class Block(nn.Module):
         elif shared:
             self.qkv = share_from.qkv
             self.gqa = False
+        elif cfg.lowrank_attn:
+            r = cfg.lowrank_attn
+            self.qa = nn.Linear(d, r, bias=False)
+            self.qb = nn.Linear(r, 3 * d, bias=False)
+            self.gqa = False
         else:
             self.qkv = nn.Linear(d, 3 * d, bias=False)
             self.gqa = False
-        self.proj = share_from.proj if shared else nn.Linear(d, d, bias=False)
+        if cfg.lowrank_attn:
+            self.pa = nn.Linear(d, cfg.lowrank_attn, bias=False)
+            self.pb = nn.Linear(cfg.lowrank_attn, d, bias=False)
+            self.lr_attn = True
+        else:
+            self.proj = share_from.proj if shared else nn.Linear(d, d, bias=False)
+            self.lr_attn = False
 
     def forward(self, x, offset=0):
         if self.checkpoint and self.training:
@@ -173,6 +225,11 @@ class Block(nn.Module):
         The aux term accumulates on the model because the router's gradient has to reach the loss and
         the block has one return value. Only training accumulates it, and every forward resets it.
         """
+        if getattr(self, "ua", None) is not None:
+            # Exactly a dense FFN whose w1 and w2 are rank-`r`: the activation sits at width `ffn`, so
+            # this isolates structure from width at matched MACs and matched parameters.
+            h = self._lin(self._lin(x, self.ua), self.ub)
+            return self._lin(self._lin(F.gelu(h), self.da), self.db)
         if getattr(self, "moe", None) is None:
             if self.swiglu:
                 return self._lin(F.silu(self._lin(x, self.wg)) * self._lin(x, self.w1), self.w2)
@@ -192,19 +249,26 @@ class Block(nn.Module):
         a, b = t[..., 0::2], t[..., 1::2]
         return torch.stack((a * cos - b * sin, a * sin + b * cos), dim=-1).flatten(-2)
 
+    def _slopes(self):
+        """Per-head distance decay: the fixed ALiBi buffer, or exp(log_slope) when the slopes are learned."""
+        return torch.exp(self.log_slope) if self.pos_enc == "lslope" else self.slope
+
     def _alibi(self, T, offset, device, dtype):
         """Additive (query, key) attention bias: -slope_h * distance, -inf above the diagonal."""
         qpos = torch.arange(offset, offset + T, device=device)
         kpos = torch.arange(offset + T, device=device)
         dist = (qpos[:, None] - kpos[None, :]).clamp(min=0)
         allow = kpos[None, :] <= qpos[:, None]
-        bias = -self.slope[:, None, None].to(torch.float32) * dist.to(torch.float32)[None]
+        bias = -self._slopes()[:, None, None].to(torch.float32) * dist.to(torch.float32)[None]
         return bias.masked_fill(~allow[None], float("-inf")).to(dtype)
 
     def _qkv(self, x, offset=0):
         """(q, k, v) shaped (B, heads, T, hd), with the optional per-head norms applied."""
         B, T, D = x.shape
-        if self.n_kv == self.heads:
+        if self.lr_attn:
+            h = self.ln1(x)
+            q, k, v = self._lin(self._lin(h, self.qa), self.qb).split(D, dim=2)
+        elif self.n_kv == self.heads:
             q, k, v = self._lin(self.ln1(x), self.qkv).split(D, dim=2)
         else:
             q = self._lin(self.ln1(x), self.q)
@@ -222,7 +286,8 @@ class Block(nn.Module):
         """Attention output (B, heads, T, hd) plus the block input -> the block output."""
         B, T, D = x.shape
         y = y.transpose(1, 2).reshape(B, T, D)
-        x = x + self._lin(self.sn1(y) if self.subln else y, self.proj)
+        y = self.sn1(y) if self.subln else y
+        x = x + (self._lin(self._lin(y, self.pa), self.pb) if self.lr_attn else self._lin(y, self.proj))
         return x + self._mlp(self.ln2(x))
 
     def cached(self, x, past=None):
@@ -235,7 +300,7 @@ class Block(nn.Module):
         off = 0 if past is None else past[0].shape[2]
         q, k, v = self._qkv(x, off)
         if past is None:
-            if self.pos_enc == "alibi":
+            if self.pos_enc in ("alibi", "lslope"):
                 mask = self._alibi(x.shape[1], 0, x.device, q.dtype)
                 y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.gqa)
             else:
@@ -247,7 +312,7 @@ class Block(nn.Module):
             v = torch.cat([past[1], v], dim=2)
             # every cached key is at or before the new position, so no causal mask is needed; alibi
             # still needs its distance term, which the mask below carries
-            if self.pos_enc == "alibi":
+            if self.pos_enc in ("alibi", "lslope"):
                 mask = self._alibi(x.shape[1], off, x.device, q.dtype)[..., : k.shape[2]]
                 y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.gqa)
             else:
@@ -271,7 +336,14 @@ class Block(nn.Module):
         kb.index_copy_(2, off, k)
         vb.index_copy_(2, off, v)
         allow = torch.arange(kb.shape[2], device=x.device)[None, :] <= off
-        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow, enable_gqa=self.gqa)
+        # alibi needs its distance term here too: `_fwd` and `cached` add it, a bare causal mask does not
+        if self.pos_enc in ("alibi", "lslope"):
+            dist = (off - torch.arange(kb.shape[2], device=x.device)).clamp(min=0)
+            bias = -self._slopes()[:, None, None].to(torch.float32) * dist.to(torch.float32)[None, None]
+            attn = bias.masked_fill(~allow[None], float("-inf")).to(q.dtype)
+        else:
+            attn = allow
+        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=attn, enable_gqa=self.gqa)
         return self._finish(x, y)
 
     def cached_chunk(self, x, kb, vb, offset):
@@ -286,13 +358,20 @@ class Block(nn.Module):
         kb.index_copy_(2, off + torch.arange(t, device=x.device), k)
         vb.index_copy_(2, off + torch.arange(t, device=x.device), v)
         pos = torch.arange(kb.shape[2], device=x.device)[None, :]
-        allow = pos <= off + torch.arange(t, device=x.device)[:, None]
-        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=allow, enable_gqa=self.gqa)
+        qpos = off + torch.arange(t, device=x.device)
+        allow = pos <= qpos[:, None]
+        if self.pos_enc in ("alibi", "lslope"):
+            dist = (qpos[:, None] - pos).clamp(min=0)
+            bias = -self._slopes()[:, None, None].to(torch.float32) * dist.to(torch.float32)[None]
+            attn = bias.masked_fill(~allow[None], float("-inf")).to(q.dtype)
+        else:
+            attn = allow
+        y = F.scaled_dot_product_attention(q, kb, vb, attn_mask=attn, enable_gqa=self.gqa)
         return self._finish(x, y)
 
     def _fwd(self, x, offset=0):
         q, k, v = self._qkv(x, offset)
-        if self.pos_enc == "alibi":
+        if self.pos_enc in ("alibi", "lslope"):
             mask = self._alibi(x.shape[1], offset, x.device, q.dtype)
             y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, enable_gqa=self.gqa)
         else:
@@ -335,6 +414,7 @@ class TinyLM(nn.Module):
         # supervision, not capacity at inference, so export drops it.
         self.mtp = Block(cfg) if cfg.mtp else None
         self._mtp_h = None
+        self._ce_stride = 1
         self.apply(self._init)
         if cfg.n_pages:
             nn.init.normal_(self.page_w, std=0.02)
@@ -443,6 +523,9 @@ class TinyLM(nn.Module):
         The MoE load-balance term is added here, and only here, so a routed model cannot be trained
         while silently skipping the router's own gradient.
         """
+        if self._ce_stride > 1:
+            targets = targets[:, :: self._ce_stride]
+            self._ce_stride = 1
         if self.cfg.chunked_ce and self.cfg.chunked_ce8:
             from trainer.loss import chunked_ce8_loss  # noqa: PLC0415
 
@@ -481,6 +564,10 @@ class TinyLM(nn.Module):
 
     def forward(self, idx):
         h = self.body(idx)
+        if self.cfg.ce_stride > 1 and self.training and self.cfg.mtp == 0.0:
+            # slice BEFORE the head: the head is the point, not the memory
+            self._ce_stride = self.cfg.ce_stride
+            h = h[:, :: self._ce_stride]
         self._mtp_h = h if self.mtp is not None else None
         if self.cfg.n_pages:
             page = F.linear(h, self.page_w)

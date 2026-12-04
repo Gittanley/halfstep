@@ -1,0 +1,65 @@
+# native -- the decoder outside a browser, one process, under 32 MiB
+
+`hstcodec` reads the same flat artifact `web/hst.wasm` reads and decodes the same archive, but as a
+native process: no WebAssembly, no CPython, no torch. The memory-class claim (`PeakWorkingSet` below
+32 MiB while decoding) can only be measured here, because the Python decoder is 1.1 GB of CPython plus
+torch and the wasm page asks for 128 MiB of initial memory.
+
+One file of arithmetic, no dependencies beyond the CRT, and every kernel is the same code the browser
+runs: `wasm/hst.c` compiles unchanged for both targets.
+
+## Build
+
+```
+gcc -O3 -mavx2 -ffp-contract=off -DHST_NATIVE -I native \
+    native/hstcodec.c native/coder.c wasm/hst.c -o native/hstcodec -lpsapi
+```
+
+* `-DHST_NATIVE` makes `wasm/hst.c` include `native/hst_simd.h` (an SSE2 shim for the wasm SIMD
+  intrinsics it uses) and typedef `usize` as `uint64_t`.
+* `-ffp-contract=off` keeps the compiler from fusing a multiply and an add into an FMA the wasm build
+  does not have, so both targets round identically.
+* `-lpsapi` is for `GetProcessMemoryInfo`, which is where the measured working set comes from.
+
+## Verbs
+
+```
+native/hstcodec encode --model native/enwik8_d384.bin --in raw.bin --n 100001 --out a.hsz
+native/hstcodec decode --model native/enwik8_d384.bin --in a.hsz --out back.bin
+native/hstcodec probe  --model native/enwik8_d384.bin --in raw.bin --n 12
+```
+
+`probe` prints the 256 logits the coder sees at each position, for the torch parity check. Encode and
+decode stream both sides: input in 1 MiB chunks, archive in a sliding 1 MiB window, decoded bytes out in
+1 MiB blocks, so peak memory is the model plus two buffers, not the corpus.
+
+## Measured
+
+Protocol: `--rung small` artifact, alibi, ctx 512, d 384, 6 layers, 4 heads, ffn 576, tied, emb 8 bits,
+1,747,508-byte packed file; enwik8 held-out text from `data/shards_enwik8_test` (bytes 95,000,000+ of
+the file). Numbers below are the last recorded run; every run ends with a `cmp` against the input.
+
+| n | archive | bits/byte | encode | decode | peak working set | private |
+|---|---------|-----------|--------|--------|------------------|---------|
+| 100,001 | 19,185 B | 1.5334 | 146.7 s, 681.7 B/s | 146.5 s, 682.6 B/s | 14,980 KiB | 25,344 KiB |
+| 1,000,001 | 188,823 B | 1.5104 | 1,481.9 s, 674.8 B/s | 1,474.2 s, 678.3 B/s | 15,912 KiB | 25,352 KiB |
+
+Medians of three alternating encode/decode rounds at 100,001 bytes (`logs/w1_native_bench.log`: encode
+152.6 / 146.7 / 145.7 s, decode 147.1 / 146.5 / 146.5 s) and one round at 1,000,001 bytes
+(`logs/w1_native_bench_1m.log`). Every round ends with `cmp` identical, and the three 100 kB archives
+are byte-identical (`sha256 24df42f50e70b0cb...`), so the codec is deterministic as well as exact.
+
+`bits/byte` counts the coded bits over the input; the 17-byte archive header is extra, so the 100 kB
+payload is 19,185 B on disk = 1.5348 bits/byte including the header. Peak working set does not grow with
+n: 14,980 KiB at 100 kB against 15,912 KiB at 1 MB, so the window keeps memory at the model plus two
+1 MiB buffers, not at the corpus.
+
+The Python reference path (`zoo/byte_lm_archive.py --exact`) codes the same 100,001 bytes to 19,161 B
+(1.5329 bits/byte) at 83.5 B/s, so the native decoder is **8.2x faster** for +0.0023 bits/byte. The 1 MB
+row is 1.5104 because the model has more context to work with, not because the coder changed.
+
+## What this does not prove
+
+Audible/textual output was verified by `cmp`, but no independent decoder exists: the archive format is
+ours end to end. The memory number is for this artifact and this corpus; it is not a claim that any
+larger model in the same family decodes under 32 MiB.

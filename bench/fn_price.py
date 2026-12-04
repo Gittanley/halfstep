@@ -1,6 +1,6 @@
 """Price a replacement for the one transcendental left in the step: RMSNorm's `rsqrt`.
 
-The ledger (docs/FORMULAS.md, PLAN X.7 item 4) asks for nats-priced elementary functions, not microbenchmarks:
+The ledger (docs/OPERATORS.md, PLAN X.7 item 4) asks for nats-priced elementary functions, not microbenchmarks:
 a fast inverse square root is only worth having if it buys speed and costs almost nothing in nats. This tool
 swaps the norm's reciprocal square root for three cheaper forms on the artifact that ships and scores them
 with the same held-out protocol as the shipped number, so every row is a paired delta on identical batches.

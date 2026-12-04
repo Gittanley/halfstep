@@ -64,7 +64,6 @@ def _lm_class():
         def _score(self, ids, start):
             """Log-probs of ids[start:] given ids[:start]; the window keeps the last ctx tokens."""
             ids = ids[-(self._max_length) :]
-            start = max(start - (len(ids) - len(ids[-(self._max_length) :])), 1) if False else start
             logits = self._logits(ids)
             lp = torch.log_softmax(logits, dim=-1)
             total, greedy = 0.0, True

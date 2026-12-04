@@ -100,6 +100,16 @@ def fp32_mib(model):
     return sum(p.numel() * p.element_size() for p in model.parameters()) / 2**20
 
 
+def kv_bytes_per_token(cfg, n_kv=None) -> int:
+    """fp32 bytes of K and V for one token: 2 tensors x depth x heads x head_dim x 4 B.
+
+    `depth` and not `layers`: a depth-shared block is applied `depth` times and keeps one cache per pass
+    (`trainer/model.py::new_cache`), so a 4-block depth-8 model holds twice the cache 4 blocks suggest.
+    """
+    heads = n_kv or cfg.n_kv or cfg.heads
+    return 2 * (cfg.depth or cfg.layers) * heads * (cfg.d // cfg.heads) * 4
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+")
@@ -138,6 +148,11 @@ def main(argv=None):
                 "bpb": nats / math.log(2) * tpb,
                 "acc": acc,
                 "q": quarters,
+                "kv_tok": kv_bytes_per_token(m.cfg),
+                "kv_win": kv_bytes_per_token(m.cfg) * SEQ,
+                "kv_gqa2_win": kv_bytes_per_token(m.cfg, 2) * SEQ,
+                "kv_ctx4096": kv_bytes_per_token(m.cfg) * 4096,
+                "kv_share": kv_bytes_per_token(m.cfg) * SEQ / fbytes,
             }
         )
         if args.speed:
@@ -161,6 +176,14 @@ def main(argv=None):
         print(
             f"{r['file']:<24}{r['mib']:>7.2f}{r['bits_param']:>8.3f}{r['nats']:>8.4f}{r['ppl']:>7.3f}"
             f"{r['bits_tok']:>9.4f}{r['bpb']:>8.4f}{r['acc']:>8.2%}{r['q'][0]:>7.3f}{r['q'][3]:>7.3f}"
+        )
+
+    print()
+    print(f"{'artifact':<24}{'KV B/tok':>10}{'KV@512':>10}{'GQA2@512':>10}{'KV@4096':>10}{'KV/file':>9}")
+    for r in rows:
+        print(
+            f"{r['file']:<24}{r['kv_tok']:>10,.0f}{r['kv_win'] / 2**10:>9.0f}K"
+            f"{r['kv_gqa2_win'] / 2**10:>9.0f}K{r['kv_ctx4096'] / 2**20:>9.2f}M{r['kv_share']:>9.2f}"
         )
 
     # generation quality is a separate axis: a smaller artifact can lose it while losing little loss

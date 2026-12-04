@@ -91,3 +91,23 @@ def test_rotation_needs_the_flag_and_a_mean_free_norm():
     assert not torch.allclose(a, b, atol=1e-6)
     stats = residual_stats(ln_model, [(idx, idx)])
     assert stats["absmax_cv"] > 0
+
+
+@pytest.mark.parametrize(
+    ("kw", "name"),
+    [
+        ({"n_experts": 4}, "n_experts"),
+        ({"n_kv": 1}, "n_kv"),
+        ({"pos_enc": "rope"}, "rope"),
+        ({"subln": True}, "subln"),
+    ],
+)
+def test_rotation_refuses_the_configs_it_cannot_be_exact_on(kw, name):
+    """Before this, `--rot --experts 4` died with `AttributeError: 'Block' object has no attribute 'w1'`
+    and `--rot --pos-enc rope` silently trained a different function (audit findings 21 and 22)."""
+    cfg = ModelCfg(**{**_tiny().__dict__, **kw})
+    model = TinyLM(cfg)
+    before = [p.detach().clone() for p in model.parameters()]
+    with pytest.raises(ValueError, match=name):
+        rotate_model(model)
+    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters(), strict=True))  # untouched

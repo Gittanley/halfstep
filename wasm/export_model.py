@@ -47,7 +47,9 @@ def stored_state(path):
                 raise SystemExit("artifact stores %s without |gamma; cannot export it faithfully" % name)
             state[name] = (codes, z[name + "|gamma"])
         for name in ("emb.weight", "pos.weight"):
-            if name not in z.files or name + "|scale" not in z.files:
+            if name not in z.files:
+                continue  # an alibi model stores no position table at all
+            if name + "|scale" not in z.files:
                 raise SystemExit("artifact stores %s without |scale" % name)
             state[name] = (z[name], z[name + "|scale"])
         state["meta_int8"] = set(z["meta_int8"].tolist()) if "meta_int8" in z.files else set()
@@ -73,11 +75,6 @@ def int_rows(w, bits=8):
     return q, scale.numpy()
 
 
-def int8_rows(w):
-    """8-bit rows; kept because the reference logits and older callers ask for exactly this."""
-    return int_rows(w, 8)
-
-
 def pack_nibbles(q, bits=4):
     """Two codes per byte, low nibble first -- the same layout `trainer/export.py::_int_table` writes."""
     top = 2 ** (bits - 1) - 1
@@ -94,14 +91,45 @@ def load_model(path):
     return cfg, model.float().state_dict()
 
 
+def write_norms(cfg, sd, out):
+    """The norm vectors in the order the kernel reads them. An rms model stores no bias at all, so its
+    slot is filled with zeros: the layout must stay fixed or every later offset shifts."""
+    zero = np.zeros(cfg.d, dtype="<f4")
+    for layer in range(cfg.layers):
+        for ln in ("ln1", "ln2"):
+            for p in ("weight", "bias"):
+                key = "blocks.%d.%s.%s" % (layer, ln, p)
+                out.write(np.asarray(sd.get(key, zero)).astype("<f4").tobytes())
+    out.write(sd["lnf.weight"].numpy().astype("<f4").tobytes())
+    out.write(np.asarray(sd.get("lnf.bias", zero)).astype("<f4").tobytes())
+
+
 def build(cfg, sd, state, out, emb_bits=8):
     if emb_bits not in (8, 4):
         raise SystemExit("--emb-bits must be 8 or 4, got %r" % (emb_bits,))
     if emb_bits == 4 and cfg.d % 8:
         raise SystemExit("4-bit embedding needs d divisible by 8, got d=%d" % cfg.d)
+    if getattr(cfg, "lowrank", 0):
+        raise SystemExit(
+            "a lowrank FFN has no wasm form: the kernel reads dense w1/w2, so merge "
+            "w1 = ub @ ua and w2 = db @ da into a dense checkpoint before exporting"
+        )
+    if cfg.pos_enc == "rope":
+        raise SystemExit("the wasm kernel has no rope path; export a table or alibi artifact")
+    if cfg.pos_enc == "table" and "pos.weight" not in state:
+        raise SystemExit("a table model must store pos.weight; this artifact does not")
     out.write(MAGIC)
-    out.write(struct.pack("<7i", 2, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
-    out.write(struct.pack("<3i", int(cfg.tied), int(cfg.swiglu), emb_bits))
+    out.write(struct.pack("<7i", 4, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
+    out.write(
+        struct.pack(
+            "<5i",
+            int(cfg.tied),
+            int(cfg.swiglu),
+            emb_bits,
+            int(cfg.pos_enc == "alibi"),
+            int(cfg.norm == "rms"),
+        )
+    )
     for layer in range(cfg.layers):
         for name in TERNARY:
             key = "blocks.%d.%s.weight" % (layer, name)
@@ -118,15 +146,11 @@ def build(cfg, sd, state, out, emb_bits=8):
         blob = q if emb_bits == 8 else pack_nibbles(q, emb_bits)
     out.write(np.ascontiguousarray(blob, dtype=np.uint8).tobytes())
     out.write(hi_scale.astype("<f4").tobytes())
-    pos, pos_scale = state["pos.weight"]
-    out.write(np.ascontiguousarray(pos, dtype=np.int8).tobytes())
-    out.write(pos_scale.astype("<f4").tobytes())
-    for layer in range(cfg.layers):
-        for ln in ("ln1", "ln2"):
-            for p in ("weight", "bias"):
-                out.write(sd["blocks.%d.%s.%s" % (layer, ln, p)].numpy().astype("<f4").tobytes())
-    out.write(sd["lnf.weight"].numpy().astype("<f4").tobytes())
-    out.write(sd["lnf.bias"].numpy().astype("<f4").tobytes())
+    if cfg.pos_enc == "table":
+        pos, pos_scale = state["pos.weight"]
+        out.write(np.ascontiguousarray(pos, dtype=np.int8).tobytes())
+        out.write(pos_scale.astype("<f4").tobytes())
+    write_norms(cfg, sd, out)
 
 
 def main():
@@ -149,9 +173,7 @@ def main():
         "cfg": cfg.__dict__,
     }
     pathlib.Path(dir_name := str(dst) + ".json").write_text(json.dumps(info, indent=1), encoding="utf-8")
-    print(
-        "wrote %s: %.2f MiB, %d params taken" % (dir_name, info["bytes"] / 2**20, info["params"])
-    )
+    print("wrote %s: %.2f MiB, %d params taken" % (dir_name, info["bytes"] / 2**20, info["params"]))
 
 
 if __name__ == "__main__":

@@ -45,6 +45,7 @@ the job it wants first.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import datetime
 import json
@@ -159,6 +160,49 @@ def load() -> dict:
 
 def save(doc: dict) -> None:
     _atomic_write(QUEUE, doc)
+
+
+@contextlib.contextmanager
+def locked():
+    """Serialize read-modify-write of the queue across processes.
+
+    Every writer used to load the whole document, change one row and save the whole document back, so a CLI
+    `add` that landed between a supervisor's `load()` and `save()` was erased: the CLI printed "queued id 2"
+    and the next tick had no such entry. Two racing adds also drew the same `next_id`. A file lock makes the
+    read and the write one step; `_atomic_write` already keeps each document consistent, which is not enough.
+    """
+    QUEUE.parent.mkdir(parents=True, exist_ok=True)
+    with QUEUE.with_name(QUEUE.name + ".lock").open("a+", encoding="utf-8") as f:
+        if os.name == "nt":
+            import msvcrt  # noqa: PLC0415  (Windows-only)
+
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)  # retries for 10 s, then raises
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        else:
+            import fcntl  # noqa: PLC0415  (POSIX-only)
+
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _update(eid: int, **fields) -> dict:
+    """Set fields on one entry under the lock, on a freshly read document."""
+    with locked():
+        doc = load()
+        entry = next(e for e in doc["entries"] if e["id"] == eid)
+        entry.update(fields)
+        save(doc)
+        return entry
 
 
 def heartbeat(phase: str = "idle") -> None:
@@ -395,9 +439,14 @@ def reconcile(doc: dict) -> list[str]:
         if entry["status"] != "running":
             continue
         if alive(entry.get("pid")):
-            notes.append(
-                "%s (id %d) is still running as pid %s -- adopted" % (entry["name"], entry["id"], entry["pid"])
-            )
+            # Say it ONCE per launch. The serve loop reconciles every tick, and a note per tick buried
+            # every real event in 2,000 identical "adopted" lines.
+            if not entry.get("adopted"):
+                entry["adopted"] = True
+                notes.append(
+                    "%s (id %d) is still running as pid %s -- adopted"
+                    % (entry["name"], entry["id"], entry["pid"])
+                )
             continue
         entry["attempts"] = entry.get("attempts", 0) + 1
         if entry["attempts"] >= MAX_ATTEMPTS:
@@ -409,7 +458,7 @@ def reconcile(doc: dict) -> list[str]:
         entry["pid"] = None
         notes.append("%s (id %d): %s" % (entry["name"], entry["id"], entry["status"]))
     if notes:
-        save(doc)
+        save(doc)  # the caller holds `locked()`
     return notes
 
 
@@ -433,13 +482,32 @@ def _argv(entry: dict) -> list[str]:
     return [str(tok) for tok in entry["raw"]]
 
 
-def launch(entry: dict, doc: dict) -> subprocess.Popen:
-    """Persist `running` BEFORE spawning, so a power cut leaves an entry that reconcile can repair."""
-    JOB_LOGS.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    log = JOB_LOGS / ("%s-id%d-%s.log" % (log_name(entry["name"]), entry["id"], stamp))
-    entry.update(status="running", t_start=_now(), t_end=None, rc=None, verdict="", log=str(log), pid=None)
-    save(doc)
+def launch(eid: int) -> tuple[subprocess.Popen, pathlib.Path] | None:
+    """Persist `running` BEFORE spawning, so a power cut leaves an entry that reconcile can repair.
+
+    The row is re-read under the queue lock: a `rm` or `set --park` that landed since the tick read the queue
+    must not be overwritten by the tick's stale copy of the document.
+    """
+
+    def claim(doc: dict) -> tuple[dict, pathlib.Path] | None:
+        entry = next((e for e in doc["entries"] if e["id"] == eid), None)
+        if entry is None or entry["status"] != "queued":
+            return None
+        JOB_LOGS.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        log = JOB_LOGS / ("%s-id%d-%s.log" % (log_name(entry["name"]), entry["id"], stamp))
+        entry.update(
+            status="running", t_start=_now(), t_end=None, rc=None, verdict="", log=str(log), pid=None, adopted=False
+        )
+        return entry, log
+
+    with locked():
+        doc = load()
+        claimed = claim(doc)
+        if claimed is None:
+            return None
+        entry, log = claimed
+        save(doc)
     # unbuffered: a job whose stdout is a file otherwise shows nothing until it finishes (id 10 ran blind)
     env = dict(os.environ, PYTHONPATH=".", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
     with log.open("w", encoding="utf-8") as f:
@@ -450,9 +518,18 @@ def launch(entry: dict, doc: dict) -> subprocess.Popen:
             cwd=str(pathlib.Path.cwd()),
             env=env,
         )
-    entry["pid"] = child.pid
-    save(doc)
-    return child
+    _update(eid, pid=child.pid)
+    return child, log
+
+
+def _finish_locked(eid: int, rc: int | None) -> dict:
+    """Record one child's exit under the lock, on a freshly read document."""
+    with locked():
+        doc = load()
+        entry = next(e for e in doc["entries"] if e["id"] == eid)
+        finish(doc, entry, rc)
+        save(doc)
+        return entry
 
 
 def finish(doc: dict, entry: dict, rc: int | None) -> None:
@@ -470,7 +547,6 @@ def finish(doc: dict, entry: dict, rc: int | None) -> None:
         pause(
             "%d consecutive job failures, the last was %s (id %d)" % (failure_streak(doc), entry["name"], entry["id"])
         )
-    save(doc)
 
 
 # ---------------------------------------------------------------- commands
@@ -490,7 +566,6 @@ def _priced(args: argparse.Namespace, entry: dict) -> tuple[float | None, str | 
 
 
 def cmd_add(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912 - one exit per refusal reason, each names its fix
-    doc = load()
     name = args.name or (_raw_name(split_argv(args.raw)) if args.raw else "")
     if not name:
         print("add needs a job name or --raw", file=sys.stderr)
@@ -499,7 +574,7 @@ def cmd_add(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912 - one ex
         print("unknown job %r; known: %s" % (name, ", ".join(sorted(JOBS))), file=sys.stderr)
         return 2
     entry = {
-        "id": doc["next_id"],
+        "id": None,  # assigned under the lock: two racing adds used to draw the same id
         "name": name,
         "kind": args.kind or ("gpu" if args.name else "cpu"),
         "job": args.name,
@@ -535,29 +610,32 @@ def cmd_add(args: argparse.Namespace) -> int:  # noqa: PLR0911, PLR0912 - one ex
             print("refused: %s" % problem, file=sys.stderr)
             print("nothing was queued. Fix the command, or pass --force to accept the failure.", file=sys.stderr)
             return 2
-    if entry["raw"] is not None:
-        # a byte-identical command already in the queue is not a second experiment: id 115 was queued as an
-        # "AdamW baseline" with no --opt adamw, so it re-ran id 99 and only cost time by being caught by eye
-        twin = next(
-            (e for e in doc["entries"] if e.get("raw") == entry["raw"] and e["status"] in ("queued", "running")),
-            None,
-        )
-        if twin:
-            print(
-                "refused: identical command already queued as id %d; an arm that reproduces another arm "
-                "cannot answer a second question" % twin["id"],
-                file=sys.stderr,
+    with locked():
+        doc = load()
+        if entry["raw"] is not None:
+            # a byte-identical command already in the queue is not a second experiment: id 115 was queued as an
+            # "AdamW baseline" with no --opt adamw, so it re-ran id 99 and only cost time by being caught by eye
+            twin = next(
+                (e for e in doc["entries"] if e.get("raw") == entry["raw"] and e["status"] in ("queued", "running")),
+                None,
             )
-            return 2
-    doc["next_id"] += 1
-    if args.front:
-        doc["entries"].insert(0, entry)
-    elif args.after is not None:
-        at = next((i for i, e in enumerate(doc["entries"]) if e["id"] == args.after), len(doc["entries"]))
-        doc["entries"].insert(at + 1, entry)
-    else:
-        doc["entries"].append(entry)
-    save(doc)
+            if twin:
+                print(
+                    "refused: identical command already queued as id %d; an arm that reproduces another arm "
+                    "cannot answer a second question" % twin["id"],
+                    file=sys.stderr,
+                )
+                return 2
+        entry["id"] = doc["next_id"]
+        doc["next_id"] += 1
+        if args.front:
+            doc["entries"].insert(0, entry)
+        elif args.after is not None:
+            at = next((i for i, e in enumerate(doc["entries"]) if e["id"] == args.after), len(doc["entries"]))
+            doc["entries"].insert(at + 1, entry)
+        else:
+            doc["entries"].append(entry)
+        save(doc)
     print("queued id %d: %s (%s, %.1f min)" % (entry["id"], entry["name"], entry["kind"], entry["cost"]))
     return 0
 
@@ -573,49 +651,55 @@ def _find(doc: dict, ref: str) -> dict | None:
 
 
 def cmd_rm(args: argparse.Namespace) -> int:
-    doc = load()
-    entry = _find(doc, args.ref)
-    if not entry:
-        print("no such entry %r" % args.ref, file=sys.stderr)
-        return 1
-    if entry["status"] == "running" and not args.force:
-        print("id %d is running; --force marks it cancelled anyway" % entry["id"], file=sys.stderr)
-        return 1
-    entry["status"] = "cancelled"
-    entry["note"] = "cancelled by %s" % _now()
-    save(doc)
-    print("cancelled id %d (%s)" % (entry["id"], entry["name"]))
+    with locked():
+        doc = load()
+        entry = _find(doc, args.ref)
+        if not entry:
+            print("no such entry %r" % args.ref, file=sys.stderr)
+            return 1
+        if entry["status"] == "running" and not args.force:
+            print("id %d is running; --force marks it cancelled anyway" % entry["id"], file=sys.stderr)
+            return 1
+        entry["status"] = "cancelled"
+        entry["note"] = "cancelled by %s" % _now()
+        save(doc)
+        print("cancelled id %d (%s)" % (entry["id"], entry["name"]))
     return 0
 
 
 def cmd_set(args: argparse.Namespace) -> int:
-    doc = load()
-    entry = _find(doc, args.ref)
-    if not entry:
-        print("no such entry %r" % args.ref, file=sys.stderr)
-        return 1
-    if args.park:
-        entry["status"] = "parked"
-        entry["note"] = args.why or "parked"
-    if args.unpark:
-        entry["status"] = "queued"
-        entry["attempts"] = 0
-        entry["note"] = "unparked"
-    if args.prio is not None:
-        entry["prio"] = args.prio
-    if args.cost is not None:
-        entry["cost"] = args.cost
-    save(doc)
-    print("id %d %s: %s prio %s cost %s" % (entry["id"], entry["name"], entry["status"], entry["prio"], entry["cost"]))
+    with locked():
+        doc = load()
+        entry = _find(doc, args.ref)
+        if not entry:
+            print("no such entry %r" % args.ref, file=sys.stderr)
+            return 1
+        if args.park:
+            entry["status"] = "parked"
+            entry["note"] = args.why or "parked"
+        if args.unpark:
+            entry["status"] = "queued"
+            entry["attempts"] = 0
+            entry["note"] = "unparked"
+        if args.prio is not None:
+            entry["prio"] = args.prio
+        if args.cost is not None:
+            entry["cost"] = args.cost
+        save(doc)
+        print(
+            "id %d %s: %s prio %s cost %s"
+            % (entry["id"], entry["name"], entry["status"], entry["prio"], entry["cost"])
+        )
     return 0
 
 
 def cmd_mode(args: argparse.Namespace) -> int:
-    doc = load()
-    if args.value:
-        doc["mode"] = args.value
-        save(doc)
-    print("mode:", doc["mode"])
+    with locked():
+        doc = load()
+        if args.value:
+            doc["mode"] = args.value
+            save(doc)
+        print("mode:", doc["mode"])
     return 0
 
 
@@ -702,8 +786,8 @@ def cmd_tail(args: argparse.Namespace) -> int:
 
 
 def cmd_reconcile(_args: argparse.Namespace) -> int:
-    doc = load()
-    notes = reconcile(doc)
+    with locked():
+        notes = reconcile(load())
     print("\n".join(notes) if notes else "nothing to repair")
     return 0
 
@@ -717,11 +801,9 @@ def cmd_kill(_args: argparse.Namespace) -> int:
                 proc.run(["taskkill", "/F", "/T", "/PID", str(entry["pid"])], capture_output=True, check=False)
             else:
                 os.kill(entry["pid"], 15)
-            finish(doc, entry, rc=None)
-            entry["status"] = "failed"
-            entry["note"] = "killed at %s" % _now()
+            _finish_locked(entry["id"], rc=None)
+            _update(entry["id"], status="failed", note="killed at %s" % _now())
             hit += 1
-    save(doc)
     print("killed %d running job(s)" % hit)
     return 0 if hit else 1
 
@@ -761,14 +843,13 @@ def _beat_pid() -> int:
         return 0
 
 
-def _reap(doc: dict, procs: dict[int, subprocess.Popen]) -> None:
+def _reap(procs: dict[int, subprocess.Popen]) -> None:
     """Collect finished children into the queue file. The only place a job's rc is known."""
     for eid in list(procs):
         rc = procs[eid].poll()
         if rc is None:
             continue
-        entry = next(e for e in doc["entries"] if e["id"] == eid)
-        finish(doc, entry, rc)
+        entry = _finish_locked(eid, rc)
         del procs[eid]
         print("%s: %s rc=%s %s" % (entry["name"], entry["status"], rc, entry["verdict"][:100]), flush=True)
 
@@ -797,8 +878,7 @@ def _start_ready(doc: dict, procs: dict[int, subprocess.Popen], cap: dict, max_m
             check_argv(_argv(entry))
         except SystemExit as exc:
             print("refused %s (id %d): %s" % (entry["name"], entry["id"], exc), file=sys.stderr, flush=True)
-            entry["status"] = "parked"
-            save(doc)
+            _update(entry["id"], status="parked")
             continue
         fresh = load()
         if {e["id"]: e["status"] for e in fresh["entries"]}.get(entry["id"]) != "queued":
@@ -807,10 +887,13 @@ def _start_ready(doc: dict, procs: dict[int, subprocess.Popen], cap: dict, max_m
         live = sum(1 for e in fresh["entries"] if e["status"] == "running" and alive(e.get("pid")))
         if live >= cap.get(entry["kind"], 1):
             break
-        procs[entry["id"]] = launch(entry, doc)
+        started_entry = launch(entry["id"])
+        if started_entry is None:
+            continue  # cancelled or started by another writer while this tick was deciding
+        procs[entry["id"]], log = started_entry
         started += 1
         print(
-            "started %s (id %d, %.1f min) -> %s" % (entry["name"], entry["id"], cost_of(entry), entry["log"]),
+            "started %s (id %d, %.1f min) -> %s" % (entry["name"], entry["id"], cost_of(entry), log),
             flush=True,
         )
     return started
@@ -846,13 +929,15 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: PLR0912 - the loop is t
     started = 0
     print("supervisor pid %d, mode %s, cpu workers %d" % (os.getpid(), load()["mode"], workers), flush=True)
     heartbeat("idle")  # claim the single-supervisor lock before the first launch
-    doc = load()
-    for note in reconcile(doc):
+    with locked():
+        doc = load()
+        notes = reconcile(doc)
+    for note in notes:
         print(note, flush=True)
     while True:
         heartbeat("running" if procs else "idle")
         doc = load()
-        _reap(doc, procs)
+        _reap(procs)
         if is_paused() and not procs:
             print("paused: %s" % PAUSED.read_text(encoding="utf-8").strip().splitlines()[0], flush=True)
             if args.once:
@@ -866,14 +951,16 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: PLR0912 - the loop is t
                 return 0
             time.sleep(2)
             continue
-        for note in reconcile(doc):
+        with locked():
+            notes = reconcile(load())
+        for note in notes:
             print(note, flush=True)
         if not (args.once and started):
             started += _start_ready(doc, procs, cap, args.max_minutes)
         if args.once and started:
             while procs:
                 heartbeat("running")
-                _reap(load(), procs)
+                _reap(procs)
                 time.sleep(2)
             return 0
         if not procs and not pick(doc["entries"], doc["mode"], is_offline(), [], cap):

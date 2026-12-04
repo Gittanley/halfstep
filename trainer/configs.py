@@ -45,6 +45,14 @@ SMALL = _rung("small", 384, 6, 6, 1536, 512,
 REFERENCE = _rung("reference", 512, 8, 8, 2048, 512,
                   "the final quality number only", 1.5e-3, 8, 512)
 
+# The body of the borrowed-base flagship (SmolLM2-135M shape at the shipped 8192 vocabulary),
+# in the ladder for nothing: it exists so a T4 session can quote tok/s and peak VRAM at the size the
+# product route actually trains. Its lr and batch are the reference rung's, not measured here.
+SMOL135 = _rung("smol135", 576, 30, 9, 1536, 512,
+                "throughput and memory only: the flagship body size, no quality claim. Plain MHA and a "
+                "GELU FFN, because `cost_model.Cfg` cannot express the flagship's grouped K/V or SwiGLU, "
+                "so this is the body size, not the flagship's exact shape", 1.5e-3, 8, 512)
+
 LADDER = (MICRO, SMALL, REFERENCE)
 
 
@@ -59,7 +67,7 @@ def with_vocab(rung, vocab):
 
 
 def get(name):
-    for r in (*LADDER, TINY):
+    for r in (*LADDER, TINY, SMOL135):
         if r.name == name:
             return r
     names = ", ".join(r.name for r in (*LADDER, TINY))

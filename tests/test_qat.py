@@ -249,3 +249,55 @@ def test_a_wider_dead_zone_zeroes_more_of_the_row():
     # t = 0.5 must still be the exporter's rule, bit for bit
     codes, gamma = quantize_ternary(w.numpy())
     assert torch.equal(tight, torch.from_numpy(codes * gamma))
+
+
+def test_inference_caches_the_grid_and_invalidates_on_a_weight_change():
+    """Decoding recomputed every matrix's ternary grid once per byte: 81% of 69 ms/byte (2026-12-02
+    profile). Under no_grad the grid is cached per weight version, so the values must stay identical
+    and a weight change must invalidate the cache."""
+    torch.manual_seed(11)
+    ref = nn.Linear(8, 6, bias=True)
+    qat = QATLinear(ref)
+    x = torch.randn(2, 8)
+    with torch.no_grad():
+        first = qat(x)
+        second = qat(x)
+        assert torch.equal(first, second)
+        want = torch.nn.functional.linear(x, ternary_ste(ref.weight), ref.bias)
+        assert torch.equal(first, want), "the cached grid must be the same grid"
+        before = qat.quantised().clone()
+        # copy_ is what load_state_dict and every optimiser step do, and it bumps _version;
+        # `.data.add_` does not, which is why the cache is keyed on the version and not on identity.
+        ref.weight.copy_(ref.weight + 0.75)
+        after = qat.quantised().clone()
+        assert not torch.equal(before, after), "a weight change must rebuild the grid"
+        assert torch.equal(after, ternary_ste(ref.weight))
+    # training still sees a live graph through the straight-through path
+    with torch.enable_grad():
+        out = qat(x).sum()
+        out.backward()
+        assert ref.weight.grad is not None and torch.isfinite(ref.weight.grad).all()
+
+
+def test_activation_quantiser_passes_the_gradient_straight_through():
+    """The quantiser is an autograd Function with an identity backward, which is cheaper than
+    `q.detach() + (x - x.detach())`. Pinned on both granularities, on the degenerate all-zero row, and
+    on a row whose absmax sits below the 1e-8 scale floor: that floor is the only case where the
+    removed clamp could have bitten, so it is the case worth testing."""
+    from trainer.qat import ActQuant
+
+    torch.manual_seed(11)
+    for gran in ("token", "tensor"):
+        for tag, x in (
+            ("randn", torch.randn(8, 16)),
+            ("zeros", torch.zeros(8, 16)),
+            ("below the floor", torch.full((8, 16), 1e-9)),
+            ("one spike", torch.cat([torch.zeros(8, 15), torch.full((8, 1), 1e-6)], dim=1)),
+        ):
+            xin = x.clone().requires_grad_(True)
+            got = ActQuant(gran)(xin)
+            assert torch.isfinite(got).all(), "%s/%s produced a non-finite value" % (gran, tag)
+            got.sum().backward()
+            assert torch.equal(xin.grad, torch.ones_like(xin)), "STE must pass the gradient unchanged"
+            step = got.detach().abs().amax(dim=-1, keepdim=True) / 127.0
+            assert (got.detach() - xin.detach()).abs().max() <= float(step.max()) / 2 + 1e-9

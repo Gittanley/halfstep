@@ -101,6 +101,27 @@ def _bump(path, msg):
         print("version uploaded; poll: kaggle datasets status <id>", flush=True)
 
 
+def _refuse_push_error(out):
+    """The kaggle CLI exits 0 on a quota rejection, so rc is not proof of a push.
+
+    Measured 2026-12-04: `kernels push` printed "Kernel push error: Maximum weekly GPU quota of
+    30.00 hours reached." and returned 0, and the tool then printed its own success line. Nothing was
+    pushed. Every push site now reads the text, not just the return code.
+    """
+    text = ((out.stdout or "") + (out.stderr or "")).strip()
+    if "push error" not in text.lower():
+        return
+    reset = ""
+    if "quota" in text.lower():
+        # the quota table's GPU row carries the refresh time: `GPU 30.14h 0.00h 30.00h 2026-12-05T00:00:00+00:00`
+        q = kag(["quota"], check=False)
+        for line in ((q.stdout or "") + (q.stderr or "")).splitlines():
+            cells = line.split()
+            if len(cells) >= 5 and cells[0] == "GPU":
+                reset = "; the GPU quota refreshes at %s" % cells[4]
+    raise SystemExit("push refused: %s%s" % (" | ".join(text.splitlines()[-3:]), reset))
+
+
 def upload(args):
     user = username()
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -167,6 +188,7 @@ def _cfg_from_args(args):
         "g_ctrl": args.g_ctrl,
         "g_open": args.g_open,
         "lr": args.lr,
+        "pos_enc": args.pos_enc,
     }
 
 
@@ -184,6 +206,7 @@ def push(args):
         script = (kdir / "train.py").read_text()
         (kdir / "train.py").write_text(script.replace("__CONFIG__", repr(cfg)))
         out = kag(["kernels", "push", "-p", str(kdir)])
+        _refuse_push_error(out)
         print(out.stdout.strip() or out.stderr.strip())
     print("kernel %s/%s pushed; poll with: python -m kaggle.drive status" % (user, KERNEL_SLUG))
 
@@ -197,6 +220,7 @@ def push_probe(_args):
         meta = json.loads((kdir / "kernel-metadata.json").read_text().replace("__USER__", user))
         (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
         out = kag(["kernels", "push", "-p", str(kdir)])
+        _refuse_push_error(out)
         print(out.stdout.strip() or out.stderr.strip())
     print("probe pushed; poll with: python -m tools.kaggle_drive status-probe")
 
@@ -214,6 +238,7 @@ def push_kernel(args):
             meta["dataset_sources"][i] = src_id.replace("__USER__", user)
         (kdir / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         out = kag(["kernels", "push", "-p", str(kdir)])
+        _refuse_push_error(out)
         print(out.stdout.strip() or out.stderr.strip())
     print("%s pushed; check with: kaggle kernels status %s" % (meta["id"], meta["id"]))
 
@@ -288,6 +313,12 @@ def main():
         help="ternary code boundary bump: amplitude A, width S",
     )
     pu.add_argument("--thresh", type=float, default=0.5, help="ternary dead-zone threshold")
+    pu.add_argument(
+        "--pos-enc",
+        choices=("table", "rope", "alibi"),
+        default="table",
+        help="position encoding; alibi is measured -0.2819 nats at the reference rung and stores no table",
+    )
     pu.add_argument(
         "--amp",
         action="store_true",

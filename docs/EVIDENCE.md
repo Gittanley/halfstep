@@ -1,0 +1,58 @@
+# Evidence
+
+The work here is measuring how ternary weights behave, and turning each measurement into a change in the
+code: faster, smaller, or a number corrected. Every row below carries the command that produced it and the
+log that holds the run; `docs/MEASURED.md` is the full record -- 11,200 lines of dated protocols,
+append-only, one section per experiment -- and this page is the index into it. No number lives here that
+is not in there.
+
+Each row is on enwik8 English prose with ternary weights unless it says otherwise. Off that distribution it
+degrades: 4,000 B of markdown table rows from this page code at **3.69 bits/byte**, a chaotic digit file at
+**4.2834**. The nulls, the failed arms and the unrun targets are in `docs/MEASURED.md`, recorded as nulls
+rather than dropped.
+
+## 1. What is measured
+
+| what | number | command that produced it | log |
+|---|---|---|---|
+| prose compression, whole held-out file | 100,000,000 B -> 18,738,715 B = **1.4991 bits/byte** | `python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 --data data/shards_enwik8_test --n 100000000 --device cpu` | `logs/enwik8_100mb2.log` |
+| the same, weights included, on a 1e9-byte basis | **1.5117 bits/byte** (1.50 MiB packed weights = 0.0126) | as above, + `_tmp/enwik8_d384_30k.pt` packed size | MEASURED `## 2026-12-02 02:3x` |
+| decodable, not teacher-forced, 100 kB | 100,000 B -> 19,161 B = **1.5329 bits/byte**, round trip True | `... --data data/shards_enwik8_test --n 100000 --device cpu --exact --roundtrip --out _tmp/enwik8_exact100k.bin` | `logs/enwik8_exact100k_fast.log` |
+| decode speed, one core | **83.5 B/s** (1,198 s each way) | same run | as above |
+| short inputs are not penalised | 2,000 B -> 297 B = **1.1860**; 10,000 B -> 1,926 B = 1.5404 | `... --n 2000 --exact --roundtrip`, `--n 10000` | MEASURED `## 2026-12-02 17:2x` |
+| in a browser tab, offline, no upload, no per-file training | 519 B -> 115 B = **1.7649 bits/byte**, gzip 317 B = 4.886, round trip exact, 159 B/s | serve `web/`, open `compress.html`, paste, press the button | MEASURED `## 2026-12-02 18:2x` |
+| the same path from node | 4,000 held-out B -> 858 B = 1.7147, exact, 394 B/s | `node _tmp/check_roundtrip.mjs web/enwik8.bin web/hst.wasm <file>` | `logs/` same section |
+| the same decode as a native process, under 32 MiB | 100,001 held-out B -> 19,185 B = **1.5334 bits/byte** (681.7 B/s encode, 682.6 decode, peak working set **14,980 KiB**); 1,000,001 B -> 188,823 B = **1.5104** (674.8 / 678.3 B/s, peak **15,912 KiB**); round trip exact, 3 rounds byte-identical | build per `native/README.md`, then `native/hstcodec encode / decode --model native/enwik8_d384.bin` | MEASURED `## 2026-12-04 06:2x` |
+| model size, bytes on disk | 6,296,448 ternary params = **4.245 bits/param ~ 3.3 MB** fp32-free | `zoo/export.py` (packed 2-bit codes + one fp32 scale per row) | MEASURED `## 2026-11-2x` |
+| ternary against fp16, matched params and tokens | micro: 0.3651 vs 0.3481 nats (**+0.0170**), 28,776 vs 47,377 tok/s; tool EM 0.990 vs 0.920 at 5.3M | `--int` vs `--no-qat`, same shards/steps/seed | MEASURED `:4118-4215` |
+| ternary against fp16 at 29.6M | **+0.0096 nats** | the TinyStories ladder, both arms | MEASURED `## 2026-11-2x` |
+| tool calls on a 5.3M model | `EXPR:` evaluates to gold on **80/80**, tool EM **0.990** vs plain EM 0.010 | `python -m bench.symbolic_math` harness | MEASURED `:4118` |
+| deterministic reruns | two 200-step `tiny` runs **byte-identical** loss lines | `python -m trainer.train --rung tiny --steps 200 --device cpu` twice, `cmp` | MEASURED `## 2026-12-02` W5 |
+| kernel rewrites are free, proven not asserted | STE 1.065x at **+0.0000 nats** (40-step loss lines byte-identical) | `python _tmp/ste_ab.py` | MEASURED `## 2026-12-02 23:2x` |
+| the attention rewrite is exact | max abs difference **1.863e-09** over 21 (ctx, head_dim) shapes | `_tmp/attn_check.c` | same section |
+| the ternary rule has a cheaper exact form | `(r>=t)-(r<=-t)`: 19 retired instructions vs 71, **z3-unsat** to differ for all reals | `_tmp/qformula.py` (z3 + numpy grid + unicorn) | MEASURED `## 2026-12-02` row F14 |
+| the int32 accumulate cannot overflow at our shapes | 1,024-term row, `big > 2**31-1 or big < -2**31` -> **unsat** | `_tmp/proof_probe.py` | same |
+| MIDI model, on disk | 1,890,560 params, **0.45 MiB** packed ternary, 1.3696 bits/token vs order-3 Markov 2.905 | `python -m zoo.midi_model --steps 6000 --d 256 --layers 4 --save _tmp/midi_ternary.pt`, then `zoo/midi_render.py` | MEASURED `## 2026-12-02 16:0x` |
+| MIDI generation in the tab | 480 tokens in 0.5 s (921 tok/s), 1,200 in 0.6 s (2,058 tok/s); 0.53 MiB table fetched, nothing uploaded | `node _tmp/check_midi_gen.mjs`, `node _tmp/time_midi_gen.mjs` | MEASURED `## 2026-12-04 03:5x` |
+
+## 2. Check it yourself
+
+```bash
+python -m tools.check                                   # 11 gates, 858 tests, ~5.5 min
+python -m pytest tests -q -k "not bit_exact and not no_register_spill and not chunked_tokenisation and not reproduces_the_recorded"   # 160 s
+python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 \
+    --data data/shards_enwik8_test --n 2000 --device cpu --exact --roundtrip --out _tmp/check.bin
+node _tmp/midi_parse_test.mjs                           # both MIDI pieces, note counts and tick spans
+node _tmp/check_midi_gen.mjs                            # the generator card: sample, write, parse back, play
+```
+
+## 3. The pages
+
+| page | what it shows |
+|---|---|
+| `web/index.html` | 29.6M ternary model writing TinyStories, in the tab, no GPU |
+| `web/compress.html` | the compressor on text you paste, decompressed in the tab, no upload |
+| `web/midi.html` | two 1.9M-parameter ternary pieces, played from their `.mid` files by a small in-page synth; a third card samples new ones here |
+| `web/evidence.html` | this list, with the commands |
+
+Pages fetch their binaries; no weights are inlined in HTML, and nothing typed leaves the tab.

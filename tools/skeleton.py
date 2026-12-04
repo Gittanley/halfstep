@@ -19,18 +19,10 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CODE_DIRS = ("trainer", "bench", "tests", "tools")
-DOC_FILES = (
-    "README.md",
-    "AGENTS.md",
-    "docs/MEASURED.md",
-    "docs/PLAN.md",
-    "docs/GRAVEYARD.md",
-    "docs/PAPER.md",
-    "docs/MATH.md",
-    "docs/FUNCTIONS.md",
-    "docs/LITERATURE.md",
-)
-DOC_DIRS = ()  # one plan, docs/PLAN.md; superseded plan files are archived outside docs/
+DOC_FILES = ("README.md", "AGENTS.md")
+# everything in docs/ is published; INDEX.md and SKELETON.md are the generated pair, not inputs
+DOC_DIRS = ("docs",)
+DOC_SKIP_NAMES = ("INDEX.md", "SKELETON.md")
 CU_RE = re.compile(r"^(__global__|__device__|extern \"C\"|int|void|static)\b.*\(")
 CU_SKIP = re.compile(r"^\s*(//|/\*|\*)")
 
@@ -130,7 +122,7 @@ def build_index():
     ]
     files = [ROOT / f for f in DOC_FILES if (ROOT / f).exists()]
     for d in DOC_DIRS:
-        files += sorted((ROOT / d).glob("*.md"))
+        files += sorted(p for p in (ROOT / d).glob("*.md") if p.name not in DOC_SKIP_NAMES)
     for path in files:
         rel = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()

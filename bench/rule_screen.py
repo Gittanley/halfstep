@@ -168,10 +168,10 @@ def _write_artifact(model, path):
     return {"path": path, "bytes": pathlib.Path(path).stat().st_size}
 
 
-def _tag(rule, grad_c, boundary, g_target):
+def _tag(rule, grad_c, boundary, g_target, g_s=None):
     """A filename that keeps two arms of one run apart."""
     if g_target:
-        return f"{rule}_gctrl{g_target:g}"
+        return f"{rule}_gctrl{g_target:g}" if g_s is None else f"{rule}_gctrl{g_target:g}s{g_s:g}"
     if boundary:
         return f"{rule}_bnd{boundary[0]:g}s{boundary[1]:g}"
     return f"{rule}_c{grad_c:g}" if grad_c is not None else rule
@@ -222,11 +222,11 @@ def _arm_rows(args, rule, grad_c, boundary, thresh, eval_batches, dev, cache, g_
             sketch_k=args.sketch,
             acts=args.acts,
             g_target=g_target,
-            g_s=args.g_ctrl_s,
-            opt_name=args.opt,
+            opt=args.opt,
+            extra={"g_s": args.g_ctrl_s, "dev": str(args.device)},
             artifact=None
             if not args.artifact_dir
-            else f"{args.artifact_dir}/{_tag(rule, grad_c, boundary, g_target)}_s{s}.npz",
+            else f"{args.artifact_dir}/{_tag(rule, grad_c, boundary, g_target, args.g_ctrl_s)}_s{s}.npz",
         )
         if args.cache:
             control_cache.put(cache, sig, row, args.cache)

@@ -33,9 +33,16 @@ def _read_binary(blob, cfg, emb_bits):
     assert blob[:4] == b"HST2"
     ver, vocab, ctx, d, layers, heads, ffn = struct.unpack("<7i", blob[4:32])
     assert (vocab, ctx, d, layers, heads, ffn) == (cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn)
-    tied, swiglu, bits = struct.unpack("<3i", blob[32:44])
-    assert ver == 2 and bits == emb_bits
-    off = 44
+    # version 4 appends the norm flag; versions 3 and 4 share every other offset, so both must parse.
+    assert ver in (3, 4)
+    tied, swiglu, bits, alibi = struct.unpack("<4i", blob[32:48])
+    assert bits == emb_bits
+    assert bool(alibi) == (cfg.pos_enc == "alibi")
+    off = 48
+    if ver >= 4:
+        (rms,) = struct.unpack("<i", blob[48:52])
+        assert bool(rms) == (cfg.norm == "rms")
+        off = 52
     out = {}
     for layer in range(layers):
         for name in ("qkv", "proj", "w1", "w2"):
@@ -66,11 +73,12 @@ def _read_binary(blob, cfg, emb_bits):
     scale = np.frombuffer(blob[off : off + vocab * 4], dtype="<f4")
     off += vocab * 4
     out["emb.weight"] = torch.from_numpy(codes.reshape(vocab, d).astype(np.float32)) * torch.tensor(scale[:, None])
-    pos = np.frombuffer(blob[off : off + ctx * d], dtype=np.int8).reshape(ctx, d)
-    off += ctx * d
-    pscale = np.frombuffer(blob[off : off + ctx * 4], dtype="<f4")
-    off += ctx * 4
-    out["pos.weight"] = torch.from_numpy(pos.astype(np.float32)) * torch.tensor(pscale[:, None])
+    if cfg.pos_enc == "table":
+        pos = np.frombuffer(blob[off : off + ctx * d], dtype=np.int8).reshape(ctx, d)
+        off += ctx * d
+        pscale = np.frombuffer(blob[off : off + ctx * 4], dtype="<f4")
+        off += ctx * 4
+        out["pos.weight"] = torch.from_numpy(pos.astype(np.float32)) * torch.tensor(pscale[:, None])
     for layer in range(layers):
         for ln in ("ln1", "ln2"):
             for p in ("weight", "bias"):
@@ -109,6 +117,31 @@ def test_a_bitcos_artifact_exports_to_the_same_weights(tmp_path):
     got, _ = _read_binary(dst.read_bytes(), cfg, 8)
     for key, want in truth.state_dict().items():
         assert torch.allclose(got[key], want.float(), atol=1e-6), "%s differs from the artifact" % key
+
+
+def test_an_alibi_artifact_exports_without_a_position_table(tmp_path):
+    """ALiBi needs no table: the file must be smaller by exactly the table it no longer stores."""
+    import dataclasses
+
+    table_cfg = get("tiny").model
+    alibi_cfg = dataclasses.replace(table_cfg, pos_enc="alibi")
+    sizes = {}
+    for name, cfg in (("table", table_cfg), ("alibi", alibi_cfg)):
+        model = TinyLM(cfg)
+        art = tmp_path / ("%s.npz" % name)
+        save_compressed(model, art, emb_bits=8)
+        truth = TinyLM(cfg)
+        load_compressed(art, truth)
+        dst = tmp_path / ("%s.bin" % name)
+        with dst.open("wb") as f:
+            build(cfg, truth.state_dict(), stored_state(art), f, 8)
+        got, end = _read_binary(dst.read_bytes(), cfg, 8)
+        assert end == dst.stat().st_size
+        for key, want in truth.state_dict().items():
+            assert torch.allclose(got[key], want.float(), atol=1e-6), "%s differs" % key
+        assert ("pos.weight" in truth.state_dict()) is (name == "table")
+        sizes[name] = dst.stat().st_size
+    assert sizes["table"] - sizes["alibi"] == table_cfg.ctx * table_cfg.d + table_cfg.ctx * 4
 
 
 def test_an_artifact_without_a_stored_gamma_is_refused(tmp_path):

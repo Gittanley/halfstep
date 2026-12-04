@@ -155,35 +155,6 @@ def dist_stats(path, limit=None):
             "type_token_ratio": (len(vocab) / n_tokens) if n_tokens else 0.0}
 
 
-def bucket_report(path, k=5, m=8, cap=256, limit=None, stride=1, sample_buckets=10):
-    """How much of the corpus shares its bottom-k sketch with other docs.
-
-    The largest buckets are the informative part: a shingle inside thousands of docs is a
-    reused template, not a duplicated story. Reporting them separately prevents the two from
-    being conflated in one "duplicate rate" number."""
-    buckets = {}
-    n = 0
-    for i, text in enumerate(iter_docs(path, limit=limit, stride=stride)):
-        sig = bottom_k(text, k=k, m=m, cap=cap)
-        if not sig:
-            continue
-        n += 1
-        for h in sig:
-            buckets.setdefault(h, set()).add(i)
-    sizes = sorted((len(v) for v in buckets.values()), reverse=True)
-    shared = set()
-    for v in buckets.values():
-        if len(v) > 1:
-            shared.update(v)
-    return {"docs": n,
-            "buckets": len(buckets),
-            "docs_sharing_any_shingle": len(shared),
-            "share_fraction": len(shared) / n if n else 0.0,
-            "largest_buckets": sizes[:sample_buckets],
-            "buckets_gt_64": sum(1 for s in sizes if s > 64)}
-
-
-
 def write_deduped(path, out_path, normalised=False):
     """Write the deduplicated corpus, preserving document order of first appearance."""
     seen = set()

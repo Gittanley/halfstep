@@ -22,7 +22,6 @@ import pathlib
 import numpy as np
 
 GATE_PREDICT = 0.0100  # nats; a 2-knob surface on ~32 rows either beats this or it is not a surface
-GATE_LOCATE = 1  # the argmin must land on one of the measured top-2 points
 
 
 def load(path: str) -> tuple[np.ndarray, np.ndarray, list[str], list[dict]]:

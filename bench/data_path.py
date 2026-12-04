@@ -1,6 +1,6 @@
 """Where the non-GEMM time of a step goes: the loader, the copy, and the attention backend.
 
-Two items on the local-speed list were unpriced (`docs/REPORT.md` open items): the data path, which the
+Two items on the local-speed list were unpriced (the open items list): the data path, which the
 profiler could not see because it measures kernels only, and the SDPA backend choice, which was never
 compared on this card. Both are cheap to measure and neither has been.
 

@@ -905,3 +905,54 @@ perturbation.**
 Consequence for repair: code-space repair can only be driven by MEASURED acceptance (propose a group, score
 it, keep it only if the held-out loss falls), never by a gradient ranking. The continuous delta remains the
 only lever whose sign the gradient gets right, which is why `bench/patch_delta.py` pays and this does not.
+
+## 1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and the win is not an init prior
+
+`bench.method_screen` at the reference rung, from scratch, two seeds, held-out wt2, 1,332 steps and then
+3,000 steps (MEASURED 2026-11-30 05:1x / 12:0x; `logs/sched/method_screen-id141-*.log`,
+`logs/sched/method_screen-id148-*.log`):
+
+| arm | 1,332 steps | 3,000 steps |
+|---|---:|---:|
+| learned `pos.weight` (512x512, int8 at ship) | 5.2278 | 4.8124 |
+| RoPE (no table) | -0.2892 | not run |
+| ALiBi (no table) | **-0.3653** | **-0.2819** (se 0.0131) |
+
+A 20-step probe at the micro rung with identical seeds separates the two possible mechanisms: at step 1 all
+three arms read the same val within noise (table 8.9932, RoPE 8.9961, ALiBi 8.9993, `logs/alibi_init_probe.log`).
+So the lever is NOT an inductive-bias-at-initialisation effect; the gap is produced during training, which
+means it is about what the position table costs to FIT, not what it can represent.
+
+Prediction that follows, and is falsifiable: if the table is merely slow to fit, its deficit must SHRINK as
+the horizon lengthens (the table catches up), so at 60,000 micro steps the gap should be well under -0.28.
+Id 150 measures that. The corollary for the artifact is direct: ALiBi deletes `pos.weight` (0.25 MiB int8,
+the only non-ternary tensor besides the embedding) and buys nats at the same time, so the shipped artifact
+and the wasm kernel both get smaller and better if the long-horizon check holds.
+
+### 1.56 A position table is a fitting cost, not a representation limit
+
+The ALiBi row above separates two arms that are both table-free and one that is not, at the same seeds,
+rung and corpus. Their ordering is the law rather than a detail: **the table-free encodings carry the bulk of
+the gain (RoPE -0.2892 of ALiBi's -0.3653 at 1,332 steps, i.e. 79%), and the bias SHAPE adds the remaining
+0.0761**. So the lever is dominated by *not having 262,144 parameters whose only signal is position*, and only
+secondarily by the geometric decay ALiBi adds on top.
+
+Three consequences, each checkable:
+
+- **It cannot be an initialisation prior.** Step-1 val ties all three arms (8.9932 / 8.9961 / 8.9993), so the
+  advantage is created by training. A table that starts at zero must discover 512 rows of positional
+  addressing from the same 512-token windows the rest of the network is learning from; a slope costs 0
+  parameters and is correct at step 0.
+- **It should decay with horizon, unlike every other lever we own.** Lever gaps decay because a lever's
+  displacement of the weights settles (MATH 1.22); a fitting cost decays because the fit completes. Both
+  point the same way and neither predicts a decay to zero: -0.2819 at 3,000 steps already shows the 1,332-step
+  -0.3653 shrinking, so the mechanism has a visible direction. Id 150 (micro, 60k) fits the rate.
+- **The gap has a pre-registered value at the ship horizon.** Two measured points (1,332 steps -0.3653, 3,000
+  steps -0.2819, same rung, same corpus, same seeds) fit `gap(s) = 0.4831 s^-0.3192`, which predicts
+  **-0.0937 at 94,545 steps and -0.0751 at 189,090**. This is a two-point fit, so treat it as an order of
+  magnitude, but it makes the Kaggle run falsifiable: an alibi hero that lands better than 0.06 nats worse
+  than predicted refutes the fitting-cost model, and one that lands near zero refutes the mechanism.
+- **The bytes fall by exactly the table.** `ctx*d + 4*ctx` bytes = 262,144 + 2,048 = 258 KiB on the reference
+  rung, -3.7% of the shipped 6.826 MiB file, with no other change. Measured on the binary:
+  `tests/test_wasm_export.py::test_an_alibi_artifact_exports_without_a_position_table` asserts the size
+  difference is exactly that.

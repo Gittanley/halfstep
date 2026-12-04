@@ -11,6 +11,7 @@ def test_recovers_known_floor_and_rate():
     y = p_inf + a * np.exp(-rate * t)
     got_inf, got_a, got_rate, rms = fit(list(zip(t, y, strict=True)))
     assert abs(got_inf - p_inf) < 5e-4
+    assert abs(got_a - a) / a < 0.25  # the amplitude was unpacked and never asserted
     assert abs(got_rate - rate) / rate < 0.15
     assert rms < 1e-3  # grid resolution on rate, not model error
 

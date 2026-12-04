@@ -11,9 +11,13 @@
  */
 
 #include <stdint.h>
+#ifdef HST_NATIVE
+#include "hst_simd.h" /* the same six operations, on SSE2, so native/ can compile this file as is */
+typedef uint64_t usize;
+#else
 #include <wasm_simd128.h>
-
 typedef unsigned long usize;
+#endif
 
 #define MAX_LAYERS 24
 
@@ -28,6 +32,9 @@ static const uint8_t *model;
 static int n_vocab, n_ctx, n_d, n_layers, n_heads, n_ffn, tied, swiglu;
 /* embedding width: 8 = one int8 per entry, 4 = two nibbles per byte, low nibble first */
 static int emb_bits = 8, emb_top = 127;
+/* 0 = LayerNorm with bias, 1 = RMSNorm: the trainer's `norm="rms"` models store no bias at all */
+static int rms;
+#define MAX_HEADS_STATIC 16
 static tmat wqkv[MAX_LAYERS], wproj[MAX_LAYERS], w1[MAX_LAYERS], w2[MAX_LAYERS];
 static const uint8_t *emb;   /* rows as the file carries them */
 /* shortcut: one decode buffer sized for this model's vocab x d, checked against the header; a bigger
@@ -36,8 +43,10 @@ static const uint8_t *emb;   /* rows as the file carries them */
 static int8_t emb_decode[EMB_DECODE];
 static const int8_t *emb_i8; /* int8 rows: the file itself at 8 bits, the decoded copy at 4 */
 static const float *emb_scale;
-static const int8_t *pos;
+static const int8_t *pos;      /* NULL for an alibi model: the bias needs no table */
 static const float *pos_scale;
+static int alibi;              /* 1 = additive per-head distance bias, no table in the file */
+static float alibi_slope[MAX_HEADS_STATIC];
 static const float *ln1w[MAX_LAYERS], *ln1b[MAX_LAYERS], *ln2w[MAX_LAYERS], *ln2b[MAX_LAYERS];
 static const float *lnfw, *lnfb;
 
@@ -90,7 +99,8 @@ static uint32_t rd32(const uint8_t **p) {
 int hst_init(const uint8_t *p, int len) {
     if (len < 48 || p[0] != 'H' || p[1] != 'S' || p[2] != 'T' || p[3] != '2') return -1;
     const uint8_t *q = p + 4;
-    (void)rd32(&q); /* version */
+    int version = (int)rd32(&q);
+    if (version != 3 && version != 4) return -8; /* 3 = pos_enc field, 4 = the rms flag */
     n_vocab = (int)rd32(&q);
     n_ctx = (int)rd32(&q);
     n_d = (int)rd32(&q);
@@ -100,7 +110,10 @@ int hst_init(const uint8_t *p, int len) {
     tied = (int)rd32(&q);
     swiglu = (int)rd32(&q);
     emb_bits = (int)rd32(&q);
+    alibi = (int)rd32(&q);
+    rms = version >= 4 ? (int)rd32(&q) : 0;
     if (emb_bits != 8 && emb_bits != 4) return -5;
+    if (alibi && n_heads > MAX_HEADS_STATIC) return -9;
     emb_top = (1 << (emb_bits - 1)) - 1;
     if (emb_bits == 4 && (n_d % 8)) return -6;
     if (emb_bits == 4 && (long)n_vocab * n_d > EMB_DECODE) return -7;
@@ -147,10 +160,17 @@ int hst_init(const uint8_t *p, int len) {
     }
     emb_scale = (const float *)q;
     q += (usize)n_vocab * 4;
-    pos = (const int8_t *)q;
-    q += (usize)n_ctx * n_d;
-    pos_scale = (const float *)q;
-    q += (usize)n_ctx * 4;
+    if (alibi) {
+        /* ALiBi's own slopes, 2^(-8h/H) for head h = 1..H, the same sequence trainer/model.py builds */
+        for (int h = 0; h < n_heads; h++) alibi_slope[h] = fexp(-8.0f * (float)(h + 1) / (float)n_heads * 0.6931472f);
+        pos = 0;
+        pos_scale = 0;
+    } else {
+        pos = (const int8_t *)q;
+        q += (usize)n_ctx * n_d;
+        pos_scale = (const float *)q;
+        q += (usize)n_ctx * 4;
+    }
     for (int l = 0; l < n_layers; l++) {
         ln1w[l] = (const float *)q;
         q += (usize)n_d * 4;
@@ -218,6 +238,11 @@ static void layer_norm(const float *v, const float *w, const float *b, float *ou
         acc2 = wasm_f32x4_add(acc2, wasm_f32x4_mul(t, t));
     }
     float n = (float)d;
+    if (rms) { /* no mean, no bias, and the epsilon sits inside the sqrt of the mean square */
+        float inv = 1.0f / fsqrt(hsum(acc2) / n + 1e-5f);
+        for (i = 0; i < d; i++) out[i] = v[i] * inv * w[i];
+        return;
+    }
     float mean = hsum(acc) / n;
     float var = hsum(acc2) / n - mean * mean;
     float inv = 1.0f / fsqrt(var + 1e-5f);
@@ -239,6 +264,7 @@ static void attention(int layer, int head, float *out) {
         for (int i = 0; i + 4 <= hd; i += 4)
             acc = wasm_f32x4_add(acc, wasm_f32x4_mul(wasm_v128_load(&q[i]), wasm_v128_load(&k[(usize)t * n_d + head * hd + i])));
         float s = hsum(acc) / fsqrt((float)hd);
+        if (alibi) s -= alibi_slope[head] * (float)(cur_pos - t);
         sc[t] = s;
         if (s > best) best = s;
     }

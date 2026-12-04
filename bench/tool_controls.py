@@ -48,10 +48,6 @@ def synth(effect: str, n: int = N, k: int = K, seed: int = 0) -> tuple[np.ndarra
     return x, y
 
 
-def _ridge(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> np.ndarray:
-    return np.linalg.solve(x.T @ x + lam * np.eye(x.shape[1]), x.T @ y)
-
-
 def _loo(x: np.ndarray, y: np.ndarray, lam: float = 1.0) -> float:
     """Leave-one-out mean absolute error from the hat matrix, no refit per row."""
     h = x @ np.linalg.solve(x.T @ x + lam * np.eye(x.shape[1]), x.T)

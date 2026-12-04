@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>halfstep — measured numbers, and where they stop</title>
+<style>
+  :root {
+    --bg: #0f1115; --fg: #e8e9ee; --dim: #9aa0ad; --acc: #7dd3fc;
+    --card: #171a21; --line: #262b36; --warn: #fca5a5; --good: #86efac;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; margin: 32px 0 10px; }
+  p { margin: 0 0 10px; }
+  .sub { color: var(--dim); margin-bottom: 22px; }
+  .lead { font-size: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 14px 0; }
+  .note { color: var(--dim); font-size: 13px; }
+  .rule { color: var(--dim); font-size: 13px; border-left: 2px solid var(--acc); padding-left: 10px; margin: 16px 0; }
+  .wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; white-space: nowrap; background: #141820; }
+  tr:last-child td { border-bottom: 0; }
+  td.n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  code { color: var(--acc); }
+  pre { background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
+  .no { color: var(--warn); }
+  .yes { color: var(--good); }
+  a { color: var(--acc); }
+  footer { max-width: 880px; margin: 0 auto; padding: 0 20px 48px; }
+  footer p { color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Evidence</h1>
+  <p class="sub">the one-page record. Every claim carries the command or log that produced it. See
+    <a href="index.html">the model</a>, <a href="compress.html">the compressor</a>,
+    <a href="midi.html">the music</a>.</p>
+
+  <p class="lead"><strong>The claim:</strong> a 6,296,448-parameter ternary-weight byte model compresses
+    the whole held-out 100 MB of enwik8 to <strong>1.4991 bits/byte</strong> (18,738,715 bytes), or
+    <strong>1.5117</strong> with its 1.50 MiB of weights included, and the same kernel runs in this browser
+    tab with no GPU and no upload, at <strong>1.7649 bits/byte</strong> on a short input, round trip exact.</p>
+
+  <p class="rule">Scope: English prose. Not "any data" - section 2 shows the file where the model loses by 27%.</p>
+
+  <h2>What is measured</h2>
+  <div class="wrap">
+    <table>
+      <thead><tr><th>claim</th><th>number</th><th>how it was produced</th></tr></thead>
+      <tbody>
+        <tr><td>prose, whole held-out file</td><td class="n">100,000,000 B &rarr; 18,738,715 B<br>1.4991 bits/byte</td>
+          <td class="note">zoo/byte_lm_archive.py, d384/6, windowed over data/shards_enwik8_test; log logs/enwik8_100mb2.log</td></tr>
+        <tr><td>with weights, on a 1e9-byte basis</td><td class="n">1.5117 bits/byte<br>(weights 0.0126)</td>
+          <td class="note">as above, + packed weight size 1.50 MiB</td></tr>
+        <tr><td>decodable, not teacher-forced</td><td class="n">100,000 B &rarr; 19,161 B<br>1.5329 bits/byte, exact</td>
+          <td class="note">--exact --roundtrip, one cached step per byte; logs/enwik8_exact100k_fast.log</td></tr>
+        <tr><td>decode speed, one core</td><td class="n">83.5 B/s</td><td class="note">1,198 s each way, same run</td></tr>
+        <tr><td>short inputs are not penalised</td><td class="n">2,000 B &rarr; 297 B (1.1860)<br>10,000 B &rarr; 1,926 B (1.5404)</td>
+          <td class="note">--exact --roundtrip at --n 2000 and --n 10000</td></tr>
+        <tr><td>in a browser tab, offline, no per-file training</td><td class="n">519 B &rarr; 115 B<br>1.7649 bits/byte, exact</td>
+          <td class="note">this site, compress.html; gzip 317 B = 4.886 on the same input; 159 B/s</td></tr>
+        <tr><td>the same decode as a native process, under 32 MiB</td><td class="n">100,001 B &rarr; 19,185 B<br>1.5334 bits/byte, exact</td><td class="note">peak working set <b>14,980 KiB</b> at 100 kB and <b>15,912 KiB</b> at 1 MB, so memory does not grow with n; 682.6 B/s decode against 83.5 B/s in Python = 8.2x; the 1 MB slice codes 188,823 B = 1.5104; 3 rounds byte-identical; corpus streamed from disk. Build and verbs: native/README.md</td></tr>
+        <tr><td>weights on disk</td><td class="n">6,296,448 ternary params<br>4.245 bits/param &asymp; 3.3 MB</td>
+          <td class="note">packed 2-bit codes + one fp32 scale per row</td></tr>
+        <tr><td>ternary against fp16, matched params and tokens</td><td class="n">+0.0170 nats at 5.3M<br>+0.0096 nats at 29.6M</td>
+          <td class="note">same shards, steps and seed; 0.990 vs 0.920 tool EM</td></tr>
+        <tr><td>tool calls on a 5.3M model</td><td class="n">EXPR evaluates to gold 80/80<br>tool EM 0.990 vs plain 0.010</td>
+          <td class="note">bench/symbolic_math.py harness, grammar-enforced</td></tr>
+        <tr><td>reruns are deterministic</td><td class="n">byte-identical loss lines</td><td class="note">two 200-step tiny runs, cmp</td></tr>
+        <tr><td>kernel rewrites are free and proven</td><td class="n">STE 1.065x at +0.0000 nats<br>attention max diff 1.863e-09</td>
+          <td class="note">identical loss lines; 21 (ctx, head_dim) shapes; z3 unsat for the reorder and the int32 overflow</td></tr>
+        <tr><td>the ternary rule has a cheaper exact form</td><td class="n">(r&gt;=t)-(r&lt;=-t)<br>19 instructions vs 71</td>
+          <td class="note">z3-proved for all reals, 400,009-point float32 grid, unicorn retired-instruction count</td></tr>
+        <tr><td>the MIDI model</td><td class="n">1,890,560 params, 0.45 MiB<br>1.3696 bits/token</td>
+          <td class="note">vs order-3 Markov 2.905; two pieces below</td></tr>
+        <tr><td>new pieces, sampled in the tab</td><td class="n">480 tokens in 0.5 s (921 tok/s)<br>1,200 in 0.6 s (2,058 tok/s)</td>
+          <td class="note">midi.html's third card; 0.53 MiB table fetched, nothing uploaded; Python CPU path reads 60.4 tok/s</td></tr>
+        <tr><td>what this 4 GB card can train</td><td class="n">13.8M at batch 12 18,723 tok/s<br>55M at batch 6 <b>4,120</b> tok/s (3,269 MiB)<br>55M at batch 8 spills; 135M does not fit</td><td class="note">--rung small --layers 24 --ffn 2048 --batch 6 --ctx 512 --seq 512 --pos-enc alibi; logs/m55_b6.log; step time linear in params at fixed batch</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>Scope</h2>
+  <div class="wrap">
+  <p>The work is measuring how ternary weights behave, and turning each measurement into a change in the
+    code. Rows are enwik8 English prose with ternary weights unless they say otherwise; off that
+    distribution it degrades, and 4,000 B of markdown table rows from this page code at 3.69 bits/byte
+    against 1.71-1.76 for prose. The nulls, the failed arms and the unrun targets are in
+    <code>docs/MEASURED.md</code>, recorded as nulls rather than dropped.</p>
+  </div>
+
+  <h2>Check it yourself</h2>
+  <pre>python -m tools.check                     # 11 gates, 858 tests, ~5.5 min
+python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 \
+    --data data/shards_enwik8_test --n 2000 --device cpu --exact --roundtrip --out _tmp/check.bin
+node _tmp/midi_parse_test.mjs             # both MIDI pieces: note counts, tick spans, pitch range
+node _tmp/check_midi_gen.mjs              # the generator card: sample, write, parse back, play</pre>
+  <p class="note">The long number (100 MB) takes 6.9 h on one core. The 100 kB one takes 40 min. The 2 kB one
+    takes 20 s. Nothing here is uploaded anywhere.</p>
+</main>
+<footer>
+  <p>halfstep. Ternary weights, one scale per row, an arithmetic coder, no GPU. The model card is on
+    <a href="index.html">the model page</a>; the dated protocols are in docs/MEASURED.md; this page's source
+    of truth is docs/EVIDENCE.md.</p>
+</footer>
+</body>
+</html>

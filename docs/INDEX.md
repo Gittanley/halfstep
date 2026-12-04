@@ -19,7 +19,7 @@ authoritative for numbers.
   The ask  #:154
   Licence and provenance  #:163
 
-## AGENTS.md (384 lines, 25.3 KB)
+## AGENTS.md (387 lines, 25.6 KB)
   Ponytail  #:1
   Before you write  #:7
   The smallest complete change  #:11
@@ -54,390 +54,75 @@ authoritative for numbers.
   Verification cost: pick the tests that import what you touched  #:277
   Context budget: the repo does not fit in the window  #:290
   Local iteration speed (measured 2026-11-21; use these defaults)  #:310
-  Handoff: launch runs, read one number  #:341
-  Silent-flag rule (two arms were wasted learning it, 2026-11-28)  #:363
-  Queue writes race (four trainers on one GPU, 2026-11-28 15:19)  #:372
+  Handoff: launch runs, read one number  #:344
+  Silent-flag rule (two arms were wasted learning it, 2026-11-28)  #:366
+  Queue writes race (four trainers on one GPU, 2026-11-28 15:19)  #:375
 
-## docs/MEASURED.md (9361 lines, 592.3 KB)
-  Measured results: the training stack  #:1
-  Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:9
-  fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:25
-  1. Arithmetic ceilings  #:40
-  2. GEMMs in the integer stack  #:53
-  3. The reference run (the shipped model)  #:64
-  4. Configuration surface: exhausted  #:81
-  5. Training VRAM (`bench/ckpt_vram.py`)  #:104
-  6. Compression, measured as loss rather than as weight error (`bench/quant_eval_ref.py`)  #:119
-  7. Quality screens on the torch ladder  #:154
-  8. Method and capacity screens on smaller standard corpora  #:171
-  9. Bit-width frontier, host tax, and generation  #:232
-  Local iteration speed, measured  #:269
-  Is it a transformer LM, and is the attention actually used?  #:301
-  10. Process rules this session added  #:323
-  11. Not measured, and open  #:333
-  12. Post-ladder method results  #:358
-  Optimisers  #:363
-  Weight reuse in depth (ModelCfg.depth)  #:380
-  Does shrinking the model save total time? Yes  #:387
-  Bit-width frontier (T1.1)  #:402
-  Depth sharing across horizons  #:407
-  Tokenizer vocabulary  #:413
-  Near-duplicate rate  #:439
-  Compressing the tables (the tied embedding is 66% of the file)  #:456
-  The quantiser grid bug and what it invalidated  #:474
-  Other arms measured this segment  #:490
-  Evaluation suite (`bench/eval_suite.py`)  #:499
-  Depth sharing under the integer path: 1.29x faster and 171 MiB smaller  #:536
-  Two-GPU data parallelism (verified on CPU, not yet on two T4s)  #:567
-  Depth sharing at reference scale (TinyStories)  #:581
-  KV cache for generation: correct, and no speedup on this hardware  #:599
-  Attempts to make cached decoding faster: unstable, not a lever  #:624
-  Integer GEMM at the step's real shapes (CUDA transformer, stage A)  #:651
-  Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:691
-  Integer training step, wired (CUDA transformer, stage C)  #:721
-  The integer quantiser and the tied head (stage C, continued)  #:755
-  int8 head GEMM: the 20 ms becomes worth taking  #:789
-  Attention is already causal, and the integer pipe cannot help it  #:820
-  The boundary width, swept twice (T15.6a, 2026-11-24)  #:835
-  Batch 32 with gradient checkpointing: 16,527 tok/s  #:863
-  A packing bug that only gradient checkpointing exposed  #:884
-  The wide batch costs quality per token (it buys throughput per second)  #:892
-  Equal wall clock: the wide batch wins  #:912
-  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:929
-  Where the integer step's time actually goes (batch 32, checkpointing)  #:963
-  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:983
-  The forward GEMM tile is at its optimum; the shape is what costs  #:996
-  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:1017
-  SwiGLU under the integer path costs throughput  #:1042
-  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1058
-  Two more attempted levers, both measured null  #:1079
-  The tensor-core question (T4 only, gated by one probe)  #:1091
-  Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1115
-  Where the depth capacity lives: the FFN, not the attention  #:1136
-  Ternary error feedback: a null at the only resolution that was affordable  #:1157
-  Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1166
-  The combo config: 4 blocks, one shared attention  #:1205
-  Static-scale epilogue: nothing to win (idea E, closed)  #:1222
-  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1241
-  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1258
-  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1270
-  Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1292
-  Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1309
-  Artifact metrics in bits per byte (and a correction to the archived loss)  #:1327
-  Full artifact metrics (`bench/artifact_metrics.py`)  #:1350
-  The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1385
-  The whole stack as one equation, and where it says to spend the next GPU hour  #:1413
-  The loss as an attackable law: three terms pinned by three different measurements  #:1463
-  Derivable algorithm math, and the one case where derivation loses to training  #:1509
-  The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions  #:1543
-  Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever  #:1616
-  The ramp test, and the whole batch axis at one token budget  #:1650
-  Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1687
-  The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1718
-  The embedding table, mixed by a derivation rather than by a uniform bit count  #:1747
-  Where the allocation stops: the measured marginal curve  #:1785
-  The diagonal bound ranks these arms but cannot choose the fraction  #:1807
-  Can the online-softmax running max be removed? (`bench/attn_bound.py`)  #:1834
-  Cross entropy without the logit tensor (`trainer/loss.py`)  #:1871
-  The math testbed (`bench/mathlab.py`)  #:1894
-  Four more rules priced in the testbed  #:1914
-  Linear attention is priced by the norm of its feature argument, not by the head width  #:1927
-  Precision sweeps: what is free, at a fixed point  #:1950
-  The remaining arithmetic questions, priced 2026-11-23  #:1970
-  The dead ends, retested on the real weights  #:1997
-  The low rows are already at the right bit depth (2026-11-23)  #:2052
-  Re-exporting a loaded artifact was not idempotent (fixed)  #:2071
-  Where the 1,026 ms step actually goes (2026-11-23)  #:2081
-  Three more speed items measured, one kept for correctness (2026-11-23)  #:2118
-  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2186
-  Repetition at three passes: the compute law still holds (2026-11-23)  #:2214
-  The 8-bit optimizer state, now built  #:2231
-  combo retrain: dry run and export verified  #:2278
-  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2286
-  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2305
-  The packing floor is one measured number, and it is flat  #:2335
-  Lever 5 closed: the surrogate that ranks already exists and fails in the regime that needs it  #:2348
-  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2387
-  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2408
-  One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2431
-  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2467
-  Symbolic search on a measured target (T11.6, 2026-11-23)  #:2495
-  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2529
-  The step dumped as numpy math (2026-11-23)  #:2559
-  Replacing a function instead of rewriting it (2026-11-23)  #:2598
-  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2614
-  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2636
-  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2663
-  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2689
-  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2713
-  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2740
-  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2764
-  Can run metadata project nats? No, and the control says why (2026-11-24)  #:2787
-  An arm's own curve predicts its endpoint; its metadata does not (2026-11-24)  #:2823
-  The rule and the boundary surrogate at the reference rung (T15.6b, 2026-11-24)  #:2866
-  A surrogate can propose settings; the first proposal it made was wrong (2026-11-24)  #:2898
-  Merging trained blocks after the fact destroys the model (T17.1, 2026-11-24)  #:2944
-  The paired-delta proposer is a null; the curve-conditioned one is not (2026-11-24)  #:2965
-  Both gradient-side rules transfer to natural text (2026-11-24)  #:2988
-  Kaggle v18: 2 epochs at global batch 16 loses to 1 epoch at batch 8 (2026-11-24)  #:3010
-  The live proposer loop (`bench/proposer_loop.py`)  #:3032
-  DoLa early-exit contrast: dead on this model (`bench/dola.py`)  #:3074
-  Closed-loop controller falsifier (T14.10)  #:3094
-  RHO-1 token masking (SLM)  #:3114
-  Enriched diag features: raw width overfits, summaries win (T14.9)  #:3124
-  The update rule is exactly recoverable (replay of `data/ste_dump.npz`)  #:3145
-  Engine comparison on the same dump  #:3177
-  Time-varying boundary amplitude does not transfer to the small rung  #:3210
-  The searched update rule trains better at micro (T14.13)  #:3227
-  The chooser is a two-term extrapolation law (T14.14)  #:3265
-  The boundary bump is depth-invariant (T18.1)  #:3291
-  The flip-rate law (T18.2)  #:3314
-  The searched rule, in closed form (T18.3)  #:3334
-  The ternary dead zone: MSE says 0.9, val says 0.5 (T21.1)  #:3413
-  `aug` is not a quantisation effect (T21.2)  #:3435
-  Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3452
-  The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3484
-  The screening protocol, measured (methodology)  #:3500
-  Reusing the control: what reproducibility actually costs (methodology)  #:3523
-  Bounded in-run telemetry: a sketch instead of a stream (T22.1, built and measured)  #:3555
-  The curve law is a power law, not an exponential (M10.2, measured, CPU only)  #:3606
-  A3: the assumption-free reference -- the model is not a good compressor (measured)  #:3634
-  M10.1 result: the sketch is capability, not signal (measured, 18-run re-collect)  #:3658
-  Activation telemetry: the one channel that was genuinely missing (built)  #:3687
-  The telemetry block: trust census, confidence, update size, flip balance (built, not yet judged)  #:3701
-  A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)  #:3720
-  A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)  #:3733
-  M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)  #:3746
-  A4: the curve is a power law, but a fitted shape is a worse early read than the ridge (measured, closed)  #:3759
-  Telemetry (M10) at 12 arms: the channels rank the arms and carry nothing beyond the harness read  #:3773
-  A5 curvature probe: a one-step quadratic cannot see why the gradient term helps (closed)  #:3806
-  M6 selection check: half the valid set decides the same way as all of it (PASS)  #:3815
-  A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)  #:3819
-  The rule and the code boundary are separately additive, and together they are the largest micro win banked  #:3836
-  The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung  #:3840
-  The boundary width is a wikitext-2 result; on TinyStories the width does not matter  #:3863
-  The levers reach the real trainer and the Kaggle kernel  #:3881
-  The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3892
-  The stack does not fade with horizon at a fixed rung  #:3910
-  Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3929
-  T11.5: the deployed scales can be refit, and it is free (measured)  #:3955
-  Tokenizer vocabulary 4096 at equal steps (T2.4, measured)  #:3998
-  T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong  #:4018
-  GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:4032
-  GSM8K floor of the shipped artifact (T22.1, measured)  #:4048
-  The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4069
-  The fp32 control at the same size: ternary is not why the arithmetic fails  #:4121
-  GSM8K-shaped data: the tool grammar transfers inside the generator, never to human questions  #:4141
-  Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)  #:4178
-  The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)  #:4225
-  Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall  #:4253
-  Part III class B: four of the six derivable claims survive, two do not (measured)  #:4283
-  Every symbolic-regression engine class asks the same question and gets the same answer: our constants are not   #:4319
-  What each engine class can do here  #:4326
-  The RIES control is the decisive measurement  #:4350
-  The exhaustive enumerator finds approximations and no laws  #:4366
-  Reading  #:4399
-  Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)  #:4412
-  The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4450
-  A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)  #:4485
-  The recall curve of a candidate ranker is one-parameter in its head (measured)  #:4504
-  Scoring the candidates with the model: a 1.5x reranker, not a solver  #:4532
-  The low-rank delta patch passes its two missing controls  #:4573
-  The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation  #:4598
-  The quadratic model prices a given direction and cannot be optimised against  #:4629
-  Five structure finders on the 36 banked curves: two can see an effect, three cannot  #:4656
-  The correction: the curve DOES identify the arm, through one number  #:4693
-  How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar  #:4718
-  The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4752
-  The decoder metric that was supposed to catch compression damage has no resolution  #:4777
-  The level law cross-checks on a second, independent run database  #:4814
-  The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect  #:4822
-  The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence  #:4849
-  The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why  #:4862
-  The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4925
-  Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4953
-  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:4990
-  What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:5043
-  The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5079
-  The width rule is right where the model lives and 19% wide where it does not  #:5119
-  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5146
-  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5189
-  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5206
-  The run loop costs 1.7x more than the step it wraps  #:5260
-  A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V  #:5278
-  A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic  #:5326
-  K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5360
-  Does K3 stack with GQA (n_kv = 2)?  #:5387
-  Why int8 KV is free: the measured chain from quantiser to loss  #:5422
-  The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5456
-  After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5490
-  `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5507
-  The Kaggle deficit is present at the first checkpoint and constant, not a late plateau  #:5516
-  The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)  #:5547
-  Five structure finders on the telemetry database: the map does not generalise to an unseen rule  #:5585
-  No telemetry channel adds anything to the loss curve (the apparent exception is a weak baseline)  #:5637
-  The inverse problem was never posed: the databases do not store the knobs  #:5667
-  The banked design matrix cannot identify a knob: 2 rows per varied value against 11 needed  #:5694
-  A designed two-knob sweep prices one knob exactly and finds the other one dead  #:5735
-  The boundary surface is a plane in two knobs, and the width `s` is worth as much as the amplitude `a`  #:5762
-  Pooling the two 500-step tables gives the best estimate of the plane, and pooling across rules destroys it  #:5797
-  The plane's corner is falsified: at 700 steps the amplitude has an interior optimum near 0.9 and a cliff at 1.  #:5811
-  Why the amplitude has a cliff: the row normalisation turns it into a localised learning-rate multiplier `(1+a)  #:5833
-  The boundary lever is not one scalar: the amplification explains less than the two knobs  #:5863
-  The ternary boundary is one hump in one scalar, and full amplitude is a cliff  #:5894
-  `grad_c` is a dead knob under the rule that uses it  #:5927
-  The interior optimum survives a bigger rung, and one arm pair settles it  #:5936
-  Power is a property of the effect shape, not of the tool  #:5945
-  The blind spot was not hiding anything  #:5976
-  Cutting corners on the ternary hot path: two are free, and the square root is not one of them  #:5996
-  The boundary cliff is a collapse, not too much churn  #:6019
-  The Newton-Schulz coefficients are tuned for a step count, and the stock five-step chain is not the tight pola  #:6045
-  Muon's overhead is MACs at the exact shape of the model, and no cheap polar exists  #:6076
-  The threshold mass grows linearly in step count, so the amplification decays on a schedule  #:6097
-  2026-11-27 00:22 -- rank-2 table delta against the free scale refit: NULL  #:6124
-  2026-11-27 00:32 -- the zero-byte scale refit is a pure value change, checked on the bytes  #:6133
-  2026-11-27 00:34 -- per-row amplification spread, and why the "cold row" channel is not the collapse  #:6146
-  2026-11-27 00:37 -- holding `G` beats fixing `a`: -0.0196 +- 0.0053 nats (3 seeds, paired)  #:6157
-  2026-11-27 00:55 - Muon coefficient frontier measured with no GPU (`bench/ns_poly.py`)  #:6181
-  2026-11-27 00:50 - the boundary lever is not a short-training artifact (two points, no control)  #:6199
-  2026-11-27 01:18 - the boundary lever is a speed lever: gap(s) = c * s^-alpha  #:6207
-  2026-11-27 01:35 -- Newton-Schulz is launch-bound: 0.45 TFLOP/s of a 1.88 TFLOP/s card  #:6228
-  2026-11-27 01:44 -- Muon2: every arm loses at equal wall clock; the loss is the Newton-Schulz overhead  #:6245
-  2026-11-27 02:05 -- the holding controller has a horizon in p (ceiling G <= (1+a_max)/(1-a_max+2 a_max p))  #:6269
-  2026-11-27 03:00 -- the boundary safety is a RUNG property, not a corpus property: a=0.95 does NOT diverge at   #:6284
-  2026-11-27 03:21 -- Muon reaches adam parity once the chain is batched and the embedding is spared  #:6305
-  2026-11-27 03:57 -- the rule and the boundary substitute MORE, not less, when the boundary is pushed hard  #:6325
-  2026-11-27 04:22 -- the controller's live-mass fix is neutral at the micro rung (and the cache can no longer h  #:6353
-  2026-11-27 05:23 -- the G knob is monotone at 700 steps, and the lnG law underestimates it  #:6368
-  2026-11-28 08:24 -- the boundary lever does NOT decay: -0.0988 nats at 60k steps, 33% fewer steps to target  #:6387
-  2026-11-28 12:45 -- Muon IS the small-rung optimizer: -0.5016 nats at equal steps (not yet at equal wall clock  #:6415
-  2026-11-28 13:12 -- Muon wins at equal WALL CLOCK too, and the exchange law predicts the size  #:6439
-  2026-11-28 13:30 -- CORRECTION: the Muon small-rung numbers were a mismatched-budget pair  #:6459
-  2026-11-28 13:52 -- Muon verdict at the small rung, and law 1.30 lands on its prediction  #:6480
-  2026-11-28 14:06 -- Muon and the boundary lever do not stack, and they anti-stack  #:6507
-  2026-11-28 14:08 -- the data path: cold memmap costs 25% of a step, and both call sites were paying it  #:6536
-  2026-11-28 14:12 -- why Muon cannot use the bump: the bump IS a direction, and Muon keeps 15% of it  #:6564
-  2026-11-28 14:10 -- SDPA backend A/B at the reference shape (id 11): the default is already the fast one  #:6591
-  2026-11-28 14:13 -- FALSIFIED (my own prediction, one hour old): the bump's gap is immediate, not delayed  #:6606
-  2026-11-28 14:15 -- the boundary lever's gain is linear in (G-1), and p drift is why it decays  #:6631
-  2026-11-28 14:26 -- the dead zone is not a lever: t = 0.5 is the exact MSE optimum for this exporter  #:6662
-  2026-11-28 14:38 -- the loss curve is a power law inside its regime, and it prices a lever in steps  #:6689
-  2026-11-28 14:35 -- where the diagonal Fisher bound is allowed to be used  #:6736
-  2026-11-28 14:42 -- the Muon/boundary anti-stack widens with the horizon  #:6765
-  2026-11-28 14:48 -- `b` is where you read the curve, not a property of the arm  #:6786
-  2026-11-28 14:56 -- no regimes: a change-point method finds breaks in curves that have none  #:6815
-  2026-11-28 15:02 -- the loss curve is predictable; the lever's gap is not  #:6841
-  2026-11-28 15:14 -- the curve is fitted, not identified: eval noise is 0.28 nats  #:6865
-  2026-11-28 15:32 -- two different noise floors, and the 0.2765 above was neither  #:6887
-  2026-11-28 15:48 -- what a MiB of artifact costs: 0.01 nats, so bytes are the cheap lever  #:6912
-  2026-11-28 16:05 -- `--int` silently disables `--qat` and the boundary lever (an arm class was invalid)  #:6942
-  2026-11-28 15:30 -- every lever priced at equal wall clock: the boundary is ~5% of step time, `a=1.0` is not  #:6965
-  2026-11-28 16:45 -- the boundary lever decays with the WEIGHT STATE, not with the step count  #:7005
-  2026-11-28 16:52 -- Muon at the reference rung: the equal-wall-clock edge is rung-independent  #:7032
-  2026-11-28 17:04 -- symbol regression prefers the wrong law in-sample: the power law is the extrapolator  #:7059
-  2026-11-28 17:10 -- the bump mass is a fast transient, not a slow drift; and on a trained state the optimum G   #:7077
-  2026-11-28 17:2x -- an endpoint-anchored log-log plot is NOT a test of a power law  #:7117
-  2026-11-28 17:4x -- the boundary lever's real size: a 28x step for the threshold weights, set by the least-bum  #:7143
-  2026-11-28 17:5x -- VRAM is four terms, and the boundary lever costs one fp32 copy of the weights  #:7175
-  2026-11-28 18:0x -- warm-start boundary sweep complete: the trained state wants the SMALLEST amplitude, and G   #:7200
-  2026-11-28 18:1x -- the whole toolbox on this repo's own curves: what 26 tools actually said  #:7230
-  2026-11-28 18:2x -- the controller at the reference rung, and the cliff formula gets a real p(t) trace  #:7265
-  2026-11-28 18:3x -- the step time has TWO terms, and the attention T^2 term is not measurable here  #:7295
-  2026-11-28 18:3x -- the bump mass is a fast transient, not a slow drift; and the cliff formula is a  #:7321
-  2026-11-28 17:55 -- gain(G) saturates, and the steady-state bump mass scales as G^-0.87  #:7342
-  2026-11-28 18:05 -- post-hoc quantisation damage does NOT grow with tokens seen (Kumar 2024 does not transfer   #:7369
-  2026-11-28 18:12 -- the bump mass has TWO signs of drift, and the floor belongs to the controller  #:7400
-  2026-11-28 18:15 -- Muon ships: -0.3796 nats at equal steps, -0.2089 at equal wall clock, reference rung  #:7433
-  2026-11-28 18:16 -- the Muon x boundary anti-stack holds at the reference rung, and it is bigger there  #:7454
-  2026-11-28 18:20 -- the GCtrl(2) falsifier confirms the saturating hyperbola  #:7469
-  2026-11-28 18:26 -- base-3 radix packing on the real codes: 1.9% of the block payload, as row 0.25 predicted  #:7486
-  2026-11-28 18:2x -- Muon ships from a warm start too: -0.1107 nats at 700 reference steps  #:7510
-  2026-11-28 19:15 -- a fixed `a` is not a control: the warm fixed-a sweep is a CLIFF sweep  #:7525
-  2026-11-28 19:20 -- three Part-6 speculations tested on CPU: all three falsified  #:7567
-  2026-11-28 19:35 -- the code stream sits at 99.94% of the ternary entropy ceiling, all run long  #:7601
-  2026-11-28 19:37 -- the p_inf exponent is -0.914 +- 0.04, and exponent 1 is rejected  #:7624
-  2026-11-28 19:45 -- Muon's edge is a HORIZON effect, not a rung effect (corrects the "grows with size" line)  #:7637
-  2026-11-28 19:52 -- the boundary lever's decay time constant is ~3-4.5k steps, and it is NOT Adam's beta2  #:7661
-  2026-11-28 20:0x -- real gradients live outside the Newton-Schulz grid: 47-63% of the update energy is below i  #:7678
-  2026-11-28 20:1x -- the bump's direction change and the orthogonaliser's view of it, on the a x rung grid  #:7707
-  2026-11-28 20:2x -- no product of Fisher mass and corpus frequency reproduces the mixed-precision curve  #:7737
-  2026-11-28 20:3x -- the shipped artifact's inference speed, measured on CPU (P1.8)  #:7761
-  2026-11-28 20:2x -- no product of Fisher mass and corpus frequency reproduces the mixed-precision curve  #:7777
-  2026-11-28 20:4x -- shape selection on the recorded curves: the power law beats four richer forms  #:7803
-  2026-11-28 20:10 -- the shipped 1.5-nat artifact cost 12.05 h, and the 602 ms row was Muon, not QAT  #:7823
-  2026-11-28 20:26 -- Kaggle probe, measured: our int8 GEMM is 1.4% of the T4's tensor peak  #:7845
-  2026-11-28 20:28 -- the throughput table, and why tok/s must never cross a rung  #:7877
-  2026-11-28 20:34 -- two gradient levers compose through one damage term: kappa = 3.17 under Muon, 0.96 under A  #:7900
-  2026-11-28 21:1x -- generation speed settled: the "900 tok/s compiled" path does not exist on this box, a hand  #:7932
-  2026-11-28 21:4x -- the one-launch predictor: the hero endpoint is known before the run, and every lever is wo  #:7988
-  2026-11-28 22:0x -- two stack changes landed from the novel rows: the open-loop controller (S7) and the step m  #:8036
-  2026-11-28 22:4x -- the two quantiser variants from the reference sheets are below the seed floor  #:8079
-  2026-11-28 22:5x -- masking the STEP restores the boundary lever under Muon: -0.3211 nats  #:8101
-  2026-11-28 22:5x -- the open-loop controller matches the closed loop and spends 1.5% less time  #:8133
-  2026-11-28 22:5x -- muP's 1/sqrt(d) init at 700 steps: worse, and the reason is the starting loss  #:8144
-  2026-11-28 23:0x -- the gradient noise scale, measured: 3.4 at micro init, 21.7 at reference step 90k  #:8153
-  2026-11-28 23:1x -- the ternary STE gradient is 45% noisier than fp32 at the same state, and still 3x under th  #:8181
-  2026-11-28 23:2x -- speculative decoding with a prompt-lookup draft: 1.8x on CPU, token-identical  #:8201
-  2026-11-28 23:4x -- Muon's warm-start edge is TRANSIENT: it leads by 0.11 nats at step 1250 and is behind at s  #:8230
-  2026-11-28 23:5x -- where the boundary lever pays: a 2x2 of optimizer x side, and the null cell is exact  #:8260
-  2026-11-28 23:5x -- the boundary lever's reach is lr/gamma, so a pinned amplitude decays with the schedule  #:8283
-  2026-11-29 00:3x -- a synthetic sandbox for the boundary controllers, and its scope limit  #:8338
-  2026-11-29 00:4x -- the shipped step mask is amplifier-only, and the amplifier is the half that does nothing (  #:8374
-  2026-11-29 00:4x -- every lever in NATS PER GPU-HOUR, and training longer is 20-40x more expensive (CPU)  #:8406
-  2026-11-29 01:0x -- the ternary scale is trained, not fitted: least-squares gamma costs +1.92 nats (CPU)  #:8444
-  2026-11-29 01:1x -- step-mask amplitude/width/NS-steps are all exhausted at the shipped setting (reference run  #:8475
-  2026-11-29 01:2x -- PRE-REGISTERED predictions for the controller race (ids 88-93), before any result  #:8504
-  2026-11-29 01:3x -- controller race at init-700: the mask's amplitude schedule does not matter (ids 95-98)  #:8534
-  2026-11-29 02:0x -- CORRECTED: fp16 + 2x T4 reaches 67,742 tok/s (7.6x local), and a bigger batch is WORSE  #:8558
-  2026-11-29 05:4x -- CORRECTED: the step mask is worth nothing on top of Muon, at either horizon  #:8606
-  2026-11-29 14:0x -- Kaggle hero: 1.4286 in 3.16 h, and the artifact is the ternary form, not the masters  #:8650
-  2026-11-29 14:4x -- the Kaggle hero artifact, repaired: 1.4224 -> 1.4091 in 26 min of CPU  #:8675
-  2026-11-29 16:2x -- the repair ladder on the Kaggle artifact, and why the patch cannot be paid in codes  #:8696
-  2026-11-29 16:4x -- CORRECTION: the default optimiser is AdamW, so the init-3000 grid was read against the wro  #:8716
-  2026-11-29 17:0x -- Muon's edge DECAYS TO A TIE by 60k steps (micro rung, two 60k runs)  #:8767
-  2026-11-29 17:1x -- PRE-REGISTERED (no run paid yet): what id 137 must show  #:8794
-  2026-11-29 17:3x -- My own algorithm closed: a factorised embedding cannot beat 8-bit codes  #:8810
-  2026-11-29 17:5x -- First ship candidate that dominates on BOTH axes: hero + 4-bit emb, 1.4272 at 6.81 MiB  #:8826
-  2026-11-29 17:5x -- Kaggle kernel v35 launched: the hero recipe + GCtrl16  #:8849
-  2026-11-29 17:5x -- The Muon LR ladder is saturated, and GCtrl16 beats Muon 6x at equal wall clock  #:8867
-  2026-11-29 18:2x -- Logit temperature is already optimal (null), and the RAM bug that cost the box  #:8894
-  2026-11-29 18:3x -- Ship frontier on the primary protocol, and the patch has an optimum  #:8916
-  2026-11-29 19:4x -- Architecture family screened at micro: the learned position table is the weak part  #:8936
-  2026-11-29 21:2x -- The controller inverts at long horizon, and where it inverts is predictable  #:8969
-  2026-11-29 23:5x -- The demo page's number is 1.505 nats, and its own prose drifts to 2.4-3.3 nats  #:9010
-  2026-11-30 00:1x -- Better held-out nats make free-running prose WORSE, and the sampler ceiling  #:9049
-  2026-11-30 01:2x -- Ternary soup fails twice, and averaging dequantised values is the worse rule  #:9103
-  2026-11-30 02:0x -- Repairing the v35 hero: the free scale passes, the paid patch fails, prose does not move  #:9124
-  2026-11-30 02:2x -- Six step-mask controller variants at warm-3000: every one is a null  #:9157
-  2026-11-30 02:3x -- `--g-ctrl` costs 1.04x per step, and WDDM's "compute apps" list is not a process list  #:9181
-  2026-11-30 02:3x -- Kaggle kernel v36 launched: the v35 recipe at a TWO-epoch horizon  #:9200
-  2026-11-30 02:4x -- PRE-REGISTERED predictions for ids 142-144 (no results yet)  #:9222
-  2026-11-30 03:3x -- Id 140 verdict: the GCtrl16 pulse is net negative at 60k, but the off-switch recovers 60%   #:9238
-  2026-11-30 04:1x -- 4-bit embedding ships into the wasm demo: parity 6.7e-06, same 9.5 ms/token, page 14.2 ->   #:9260
-  2026-11-30 04:2x -- Id 145: the open-loop mass schedule keeps 92% of the closed-loop gain without measuring an  #:9294
-  2026-11-30 04:4x -- the browser model was running at 0.63x scale: every demo prose number before this block is  #:9315
+## docs/ARENA.md (598 lines, 41.8 KB)
+  The arena: a life simulation with no reward function  #:1
+  Why there is no reward  #:6
+  Rules of the world  #:21
+  The first rung has to be solvable  #:31
+  The bots  #:46
+  Perception: one rule for both sides  #:57
+  Evolution  #:88
+  Files  #:102
+  Before a long run: preflight and the stall abort  #:145
+  Playing  #:170
+  The economy as fractions of `DAMAGE`, and what each change did  #:183
+  Two search changes, and where the population got to  #:217
+  Pickups are gone: the only income is what the duel pays  #:242
+  Tactical maps: mirrored cover in terrain zones  #:258
+  v2 plan (agreed with the user, not built)  #:294
+  v2 item 3, built: a vision retina and self-chosen camouflage  #:324
+  v2 additions I would make: fear with a body, and what it costs to have one  #:366
+  Fear, and the three things it may do  #:375
+  Breathing: the cope mechanic, and why it is not decoration  #:392
+  Semi-realistic ballistics, kept to closed forms  #:410
+  What this buys in 5v5, without touching a reward  #:426
+  Cost, and the falsifier for each piece  #:434
+  The first evolution that had camouflage: it did not learn it, and the reason is measurable  #:450
+  Two plumbing defects behind that verdict, found and fixed  #:493
+  Is the gate reachable? The scripted ladder, measured  #:509
+  Where the behaviour actually is: nobody closes the distance  #:536
+  The reaction-delay hypothesis, measured and falsified  #:560
+  Concealment is unpaid, measured (2026-12-01 17:4x, `arena/probe_conceal.py`)  #:581
 
-## docs/PLAN.md (626 lines, 53.2 KB)
-  The plan  #:1
-  Part 1 — Done and measured  #:27
-  1.1 Harness and integrity  #:31
-  1.2 Speed: the step is one line  #:58
-  1.3 The levers, in nats  #:74
-  1.4 Optimizer verdict  #:127
-  1.5 Bytes, VRAM, quantisation  #:145
-  1.6 Curves and uncertainty  #:163
-  1.7 Formula ledger and tool verdicts  #:175
-  1.8 Closed by measurement in the other direction  #:194
-  Part 2 — Measurements, Tier 0 (no GPU)  #:200
-  Part 3 — Measurements, Tier 1 (GPU, ≤ 30 min each)  #:242
-  Part 4 — Cheap (CPU under ~2 h, or GPU under ~1 h with a written gate)  #:281
-  Own proposals (2026-11-28 18:40) — the formulas and algorithms I want that no paper supplied  #:320
-  Part 5 — Backed by measurement or theory (hours, or quota; quote the price and the gate before starting)  #:409
-  Part 6 — Speculative  #:457
-  Speculation fuelled by the recorded data (2026-11-28 18:45)  #:472
-  Part 7 — Refusals (measured negative — do not restart)  #:553
-  Part 8 — Gates to copy into every new arm  #:595
-  Our own algorithms, and what each one returned (2026-11-29 17:0x)  #:606
+## docs/BUILDLOG.md (27 lines, 1.7 KB)
+  Build-time calibration  #:1
+
+## docs/CONTINUITY.md (82 lines, 5.1 KB)
+  Continuity: what keeps working when the agent does not  #:1
+  1. The threat, stated without euphemism  #:8
+  2. What is already defused  #:17
+  3. What is not defused  #:34
+  4. The standing rules that make the next agent better than a random one  #:45
+  5. The grant pack: what a reviewer reads in ten minutes  #:54
+  6. The cold-start queue (usable with no chat history)  #:67
+  7. What this file does not do  #:78
+
+## docs/DEMO.md (138 lines, 9.3 KB)
+  The browser demo: a ternary 30M model in one WebAssembly thread  #:1
+  The second page: compress text in the tab (`web/compress.html`)  #:17
+  Measured behaviour (headless Chrome, one thread)  #:27
+  Why the tokenizer is in JavaScript, and why it had to be BPE  #:44
+  Reproducing the export  #:60
+  Three bugs that cost a debugging round each (kept as warnings)  #:73
+  One-click page and the public copy  #:82
+  2026-11-29 23:5x -- what the page's loss number means, and the two fixes behind the prose  #:92
+  2026-11-30 00:1x -- which artifact the demo ships, and why the prose stops at 40 tokens  #:104
+  2026-11-30 04:4x -- every prose number above this line was measured on a 0.63x model  #:120
+
+## docs/EVIDENCE.md (58 lines, 5.9 KB)
+  Evidence  #:1
+  1. What is measured  #:14
+  2. Check it yourself  #:38
+  3. The pages  #:49
+
+## docs/FUNCTION_PRICES.md (41 lines, 2.5 KB)
+  Elementary-function prices (PLAN X.7)  #:1
+  What the measured row says  #:16
+  Reproduce  #:35
 
 ## docs/GRAVEYARD.md (157 lines, 15.7 KB)
   Graveyard: every closed path, the number that closed it, and where a second angle exists  #:1
@@ -450,29 +135,47 @@ authoritative for numbers.
   7. Meta: supervisors, symbolic search, tooling  #:119
   8. Second angles worth an actual run (ranked, with cost)  #:139
 
-## docs/PAPER.md (447 lines, 23.5 KB)
-  Distilling a ternary training rule  #:1
-  Abstract  #:11
-  1. Scope and what this is not  #:49
-  2. Setup  #:66
-  3. Method: distilling the update  #:91
-  3.1 The dump  #:93
-  3.2 The fit  #:100
-  3.3 The law as an optimiser, with controls  #:116
-  3.4 The boundary surrogate  #:144
-  3.5 Composition  #:204
-  3.6 The same four arms at the reference rung  #:218
-  3.6 Overhead, and what removes it  #:247
-  4. Second result: log-domain Adam on sparse gradients  #:272
-  5. Third result: depth sharing is asymmetric  #:296
-  6. What we did not establish, and why it matters  #:318
-  7. Related work  #:353
-  8. Reproduction  #:363
-  9. Artifact  #:378
-  9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
-  9.2 What the quadratic instrument can and cannot do  #:432
+## docs/HANDOFF_ARENA.md (107 lines, 6.8 KB)
+  Handoff — arena lane, 2026-12-01 22:3x  #:1
+  What the arena is now  #:6
+  The problem being worked on  #:14
+  Bootstrap (new, `arena/bootstrap.py`)  #:27
+  fp32 head laws (user authorised fp32/16 "where needed")  #:38
+  Bugs found this session  #:48
+  Next step (start here)  #:60
+  Diagnostics kept (throwaway, `_tmp/arena/`)  #:73
+  Open objectives carried from before this lane  #:80
+  Lanes at 2026-12-01 23:0x (asked: GPU queue, CPU work, what next)  #:87
 
-## docs/MATH.md (907 lines, 104.1 KB)
+## docs/LINEUP.md (200 lines, 14.8 KB)
+  The ternary line-up: what we point the same stack at, and the number each one has to produce  #:1
+  Tier A: cheap enough to finish in one sitting (do these first)  #:17
+  Measured and rejected (the rows that lost)  #:28
+  Tier A measured so far  #:35
+  Tier B: real but gated on data we do not have yet  #:90
+  Why the MIDI dump is the flagship  #:99
+  The one I add, and why it is the coolest thing here  #:114
+  Order of work  #:131
+  The compression row, measured (the one that beats a published number)  #:139
+  The dump, measured (2026-12-01 13:2x)  #:172
+  The second dump, inventoried (2026-12-01 14:5x, not used)  #:192
+
+## docs/LITERATURE.md (211 lines, 18.2 KB)
+  Literature: what was read, what it changed  #:1
+  1. What the exporter actually is (and is not)  #:10
+  2. Optimizers  #:40
+  3. Scaling and precision  #:56
+  4. Architecture and KV  #:79
+  5. Kernels  #:96
+  Sources fetched in this session  #:106
+  Not verified in this session — do not quote as read  #:117
+  What the reading changed in the repo  #:125
+  Pass 2 (2026-11-28 18:2x): 9 sources fetched, 20 deferred  #:139
+  What pass 2 changed in the code  #:164
+  Novelty audit (2026-11-28 22:0x) -- which recorded rows are re-derivations  #:175
+  Pass 3 — the ternary gap vs model size (2026-12-01, read)  #:195
+
+## docs/MATH.md (958 lines, 107.8 KB)
   MATH.md -- every formula this project produced, sorted by what it is worth  #:1
   Tier 0 -- useful  #:16
   Tier 1 -- trivia, and the seeds of better questions  #:58
@@ -517,23 +220,598 @@ authoritative for numbers.
   1.52  A mass controller's gain is the time it spends ABOVE its own equilibrium mass; below it, it charges chur  #:787
   1.53  Ternary checkpoints cannot be souped, and the averaging rule fails by destroying the dead zone  #:833
   1.54  The STE gradient cannot rank code flips: its top 4,000 picks cost +5.9 nats and it predicted -72.9  #:861
+  1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
+  1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/FUNCTIONS.md (41 lines, 2.5 KB)
-  Elementary-function prices (PLAN X.7)  #:1
-  What the measured row says  #:16
-  Reproduce  #:35
+## docs/MEASURED.md (11337 lines, 719.7 KB)
+  Measured results: the training stack  #:1
+  2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
+  2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
+  Sparse FFN in torch: the sparsity costs 3.6-12x per active FLOP  #:49
+  fp16 autocast on the reference rung: a capacity lever, not a speed lever  #:65
+  1. Arithmetic ceilings  #:80
+  2. GEMMs in the integer stack  #:93
+  3. The reference run (the shipped model)  #:104
+  4. Configuration surface: exhausted  #:121
+  5. Training VRAM (`bench/ckpt_vram.py`)  #:144
+  6. Compression, measured as loss rather than as weight error (`bench/quant_eval_ref.py`)  #:159
+  7. Quality screens on the torch ladder  #:194
+  8. Method and capacity screens on smaller standard corpora  #:211
+  9. Bit-width frontier, host tax, and generation  #:272
+  Local iteration speed, measured  #:309
+  Is it a transformer LM, and is the attention actually used?  #:341
+  10. Process rules this session added  #:363
+  11. Not measured, and open  #:373
+  12. Post-ladder method results  #:398
+  Optimisers  #:403
+  Weight reuse in depth (ModelCfg.depth)  #:420
+  Does shrinking the model save total time? Yes  #:427
+  Bit-width frontier (T1.1)  #:442
+  Depth sharing across horizons  #:447
+  Tokenizer vocabulary  #:453
+  Near-duplicate rate  #:479
+  Compressing the tables (the tied embedding is 66% of the file)  #:496
+  The quantiser grid bug and what it invalidated  #:514
+  Other arms measured this segment  #:530
+  Evaluation suite (`bench/eval_suite.py`)  #:539
+  Depth sharing under the integer path: 1.29x faster and 171 MiB smaller  #:576
+  Two-GPU data parallelism (verified on CPU, not yet on two T4s)  #:607
+  Depth sharing at reference scale (TinyStories)  #:621
+  KV cache for generation: correct, and no speedup on this hardware  #:639
+  Attempts to make cached decoding faster: unstable, not a lever  #:664
+  Integer GEMM at the step's real shapes (CUDA transformer, stage A)  #:691
+  Integer GEMM behind torch autograd (CUDA transformer, stage B)  #:731
+  Integer training step, wired (CUDA transformer, stage C)  #:761
+  The integer quantiser and the tied head (stage C, continued)  #:795
+  int8 head GEMM: the 20 ms becomes worth taking  #:829
+  Attention is already causal, and the integer pipe cannot help it  #:860
+  The boundary width, swept twice (T15.6a, 2026-11-24)  #:875
+  Batch 32 with gradient checkpointing: 16,527 tok/s  #:903
+  A packing bug that only gradient checkpointing exposed  #:924
+  The wide batch costs quality per token (it buys throughput per second)  #:932
+  Equal wall clock: the wide batch wins  #:952
+  Fused attention: the forward has no headroom, the backward does but this kernel cannot reach it  #:969
+  Where the integer step's time actually goes (batch 32, checkpointing)  #:1003
+  int_dw pays at batch 32, though it measured 1.02x at batch 8  #:1023
+  The forward GEMM tile is at its optimum; the shape is what costs  #:1036
+  The MLP shape: SwiGLU at 2/3 width, measured at two rungs  #:1057
+  SwiGLU under the integer path costs throughput  #:1082
+  The quantiser kernels were scalar; vectorising them is worth 1.4% of the step  #:1098
+  Two more attempted levers, both measured null  #:1119
+  The tensor-core question (T4 only, gated by one probe)  #:1131
+  Additive codebook embedding: worse than scalar quantisation at equal bytes  #:1155
+  Where the depth capacity lives: the FFN, not the attention  #:1176
+  Ternary error feedback: a null at the only resolution that was affordable  #:1197
+  Exact Hadamard rotation (idea K) and static activation scales (idea E)  #:1206
+  The combo config: 4 blocks, one shared attention  #:1245
+  Static-scale epilogue: nothing to win (idea E, closed)  #:1262
+  Ternary zero-byte skipping: 1.19% of the GEMM, and a 4-bit code is impossible (idea 1, rejected)  #:1281
+  Multi-token prediction and master-weight precision: arithmetic only, no run  #:1298
+  8-bit Adam state: breaks Adam at every scale tried (idea 4, rejected as specified)  #:1310
+  Multi-token prediction at micro: the auxiliary head pulls the trunk backwards  #:1332
+  Tensor-core probe on a real T4: 1.1% of peak with a naive kernel (gate failed)  #:1349
+  Artifact metrics in bits per byte (and a correction to the archived loss)  #:1367
+  Full artifact metrics (`bench/artifact_metrics.py`)  #:1390
+  The two-T4 Kaggle run: pipeline proven, batch starved (loop4, integer path)  #:1425
+  The whole stack as one equation, and where it says to spend the next GPU hour  #:1453
+  The loss as an attackable law: three terms pinned by three different measurements  #:1503
+  Derivable algorithm math, and the one case where derivation loses to training  #:1549
+  The diagonal Fisher bound: arithmetic for quantisation, blind to coherent directions  #:1583
+  Gradient noise scale: the batch knee moves, so a batch schedule is the untested lever  #:1656
+  The ramp test, and the whole batch axis at one token budget  #:1690
+  Falsifier F2: a second pass is worth far more than either fitted data exponent says  #:1727
+  The arm a GPU-hour budget actually has to choose: 12M twice against 24M fresh  #:1758
+  The embedding table, mixed by a derivation rather than by a uniform bit count  #:1787
+  Where the allocation stops: the measured marginal curve  #:1825
+  The diagonal bound ranks these arms but cannot choose the fraction  #:1847
+  Can the online-softmax running max be removed? (`bench/attn_bound.py`)  #:1874
+  Cross entropy without the logit tensor (`trainer/loss.py`)  #:1911
+  The math testbed (`bench/mathlab.py`)  #:1934
+  Four more rules priced in the testbed  #:1954
+  Linear attention is priced by the norm of its feature argument, not by the head width  #:1967
+  Precision sweeps: what is free, at a fixed point  #:1990
+  The remaining arithmetic questions, priced 2026-11-23  #:2010
+  The dead ends, retested on the real weights  #:2037
+  The low rows are already at the right bit depth (2026-11-23)  #:2092
+  Re-exporting a loaded artifact was not idempotent (fixed)  #:2111
+  Where the 1,026 ms step actually goes (2026-11-23)  #:2121
+  Three more speed items measured, one kept for correctness (2026-11-23)  #:2158
+  Two speed items priced and closed: the loader and the SDPA backend (2026-11-23)  #:2226
+  Repetition at three passes: the compute law still holds (2026-11-23)  #:2254
+  The 8-bit optimizer state, now built  #:2271
+  combo retrain: dry run and export verified  #:2318
+  Adam8 on the real model: -20% VRAM for +26% step time (2026-11-23)  #:2326
+  Every ternary packing scheme, priced on the shipped codes (2026-11-23)  #:2345
+  The packing floor is one measured number, and it is flat  #:2375
+  Lever 5 closed: the surrogate that ranks already exists and fails in the regime that needs it  #:2388
+  dp4a inside the chunked head (T9.2, 2026-11-23)  #:2427
+  A dp4a attention kernel, priced before writing it (T9.5, 2026-11-23)  #:2448
+  One command, one protocol, one JSON: `bench/score.py` (2026-11-23)  #:2471
+  The 4-bit embedding grid, tested against the optimal one (2026-11-23)  #:2507
+  Symbolic search on a measured target (T11.6, 2026-11-23)  #:2535
+  Three closed forms for embedding damage, all wrong (2026-11-23)  #:2569
+  The step dumped as numpy math (2026-11-23)  #:2599
+  Replacing a function instead of rewriting it (2026-11-23)  #:2638
+  The exp replacement and the head block, both closed by measurement (2026-11-23)  #:2654
+  The combined rule's overhead is 8.9%, not 17%, and torch.compile more than removes it (2026-11-23)  #:2676
+  The two gradient tricks stack: -28.9% steps, and it is almost exactly additive (2026-11-23)  #:2703
+  The boundary-aware STE surrogate pays, and it is a redistribution not a step cut (T15.6, 2026-11-23)  #:2729
+  The update rule is visible to symbolic search (T14.3 feasibility, 2026-11-23)  #:2753
+  Four searched update rules, trained with (T14.3 screen, 2026-11-23)  #:2780
+  The gradient-augmented rule is not a learning-rate artefact, and its coefficient is flat (2026-11-23)  #:2804
+  Can run metadata project nats? No, and the control says why (2026-11-24)  #:2827
+  An arm's own curve predicts its endpoint; its metadata does not (2026-11-24)  #:2863
+  The rule and the boundary surrogate at the reference rung (T15.6b, 2026-11-24)  #:2906
+  A surrogate can propose settings; the first proposal it made was wrong (2026-11-24)  #:2938
+  Merging trained blocks after the fact destroys the model (T17.1, 2026-11-24)  #:2984
+  The paired-delta proposer is a null; the curve-conditioned one is not (2026-11-24)  #:3005
+  Both gradient-side rules transfer to natural text (2026-11-24)  #:3028
+  Kaggle v18: 2 epochs at global batch 16 loses to 1 epoch at batch 8 (2026-11-24)  #:3050
+  The live proposer loop (`bench/proposer_loop.py`)  #:3072
+  DoLa early-exit contrast: dead on this model (`bench/dola.py`)  #:3114
+  Closed-loop controller falsifier (T14.10)  #:3134
+  RHO-1 token masking (SLM)  #:3154
+  Enriched diag features: raw width overfits, summaries win (T14.9)  #:3164
+  The update rule is exactly recoverable (replay of `data/ste_dump.npz`)  #:3185
+  Engine comparison on the same dump  #:3217
+  Time-varying boundary amplitude does not transfer to the small rung  #:3250
+  The searched update rule trains better at micro (T14.13)  #:3267
+  The chooser is a two-term extrapolation law (T14.14)  #:3305
+  The boundary bump is depth-invariant (T18.1)  #:3331
+  The flip-rate law (T18.2)  #:3354
+  The searched rule, in closed form (T18.3)  #:3374
+  The ternary dead zone: MSE says 0.9, val says 0.5 (T21.1)  #:3453
+  `aug` is not a quantisation effect (T21.2)  #:3475
+  Ternary PTQ of a real fp16 checkpoint (P21.5, Pythia-160M)  #:3492
+  The best possible ternary solver is bought for 1.2x PPL, not 5,300x  #:3524
+  The screening protocol, measured (methodology)  #:3540
+  Reusing the control: what reproducibility actually costs (methodology)  #:3563
+  Bounded in-run telemetry: a sketch instead of a stream (T22.1, built and measured)  #:3595
+  The curve law is a power law, not an exponential (M10.2, measured, CPU only)  #:3646
+  A3: the assumption-free reference -- the model is not a good compressor (measured)  #:3674
+  M10.1 result: the sketch is capability, not signal (measured, 18-run re-collect)  #:3698
+  Activation telemetry: the one channel that was genuinely missing (built)  #:3727
+  The telemetry block: trust census, confidence, update size, flip balance (built, not yet judged)  #:3741
+  A2: the ensemble spread is a usable error bar only on the summarised features (measured, CPU)  #:3760
+  A3: the assumption-free reference -- the model is 3.2x better per byte than xz (measured)  #:3773
+  M1: curvature is orthogonal to weight magnitude, which is why MSE-optimal scales lose (measured, closed)  #:3786
+  A4: the curve is a power law, but a fitted shape is a worse early read than the ridge (measured, closed)  #:3799
+  Telemetry (M10) at 12 arms: the channels rank the arms and carry nothing beyond the harness read  #:3813
+  A5 curvature probe: a one-step quadratic cannot see why the gradient term helps (closed)  #:3846
+  M6 selection check: half the valid set decides the same way as all of it (PASS)  #:3855
+  A6 / A7: the schedule decay is a null and the square root is the right normaliser (both closed)  #:3859
+  The rule and the code boundary are separately additive, and together they are the largest micro win banked  #:3876
+  The gradient rule and a tight ternary code boundary stack, and the stack replicates at the small rung  #:3880
+  The boundary width is a wikitext-2 result; on TinyStories the width does not matter  #:3903
+  The levers reach the real trainer and the Kaggle kernel  #:3921
+  The artifact is a domain compressor, not a general one (out-of-domain, T13.13)  #:3932
+  The stack does not fade with horizon at a fixed rung  #:3950
+  Capability baseline: the shipped artifact on lm-eval (P19.1)  #:3969
+  T11.5: the deployed scales can be refit, and it is free (measured)  #:3995
+  Tokenizer vocabulary 4096 at equal steps (T2.4, measured)  #:4038
+  T11.5 follow-ups: the scale refit is not a temperature fix and the diagonal bound gets the sign wrong  #:4058
+  GQA (n_kv=2) on TinyStories: the second corpus agrees (T12.6)  #:4072
+  GSM8K floor of the shipped artifact (T22.1, measured)  #:4088
+  The arithmetic arm: expressions right, arithmetic wrong, a calculator closes it (T22.1/T22.2, measured)  #:4109
+  The fp32 control at the same size: ternary is not why the arithmetic fails  #:4161
+  GSM8K-shaped data: the tool grammar transfers inside the generator, never to human questions  #:4181
+  Distil the problem to math: the grammar transfers, the mapping does not (T22.4, measured)  #:4218
+  The combo model on Kaggle: a 54% param cut costs +0.419 nats (measured)  #:4265
+  Is the language-to-expression map learnable at 13M params? The data, not the model, is the wall  #:4293
+  Part III class B: four of the six derivable claims survive, two do not (measured)  #:4323
+  Every symbolic-regression engine class asks the same question and gets the same answer: our constants are not   #:4359
+  What each engine class can do here  #:4366
+  The RIES control is the decisive measurement  #:4390
+  The exhaustive enumerator finds approximations and no laws  #:4406
+  Reading  #:4439
+  Candidate enumeration does not shrink the problem, it renames it (T22.11, measured)  #:4452
+  The candidate ranker: a cheap heuristic keeps 13% of golds in the top 8 of 4,000 (T22.11, measured)  #:4490
+  A fitted constant cannot be replaced by a statistic narrower than its plateau (measured)  #:4525
+  The recall curve of a candidate ranker is one-parameter in its head (measured)  #:4544
+  Scoring the candidates with the model: a 1.5x reranker, not a solver  #:4572
+  The low-rank delta patch passes its two missing controls  #:4613
+  The scale-refit gain is priced exactly by an HVP, and the diagonal bound is not its approximation  #:4638
+  The quadratic model prices a given direction and cannot be optimised against  #:4669
+  Five structure finders on the 36 banked curves: two can see an effect, three cannot  #:4696
+  The correction: the curve DOES identify the arm, through one number  #:4733
+  How many tokens a decision needs: the paired evaluation is 47x finer than the per-file error bar  #:4758
+  The low-rank delta: 86% of the gain is one direction, and rank 2 is the sweet spot  #:4792
+  The decoder metric that was supposed to catch compression damage has no resolution  #:4817
+  The level law cross-checks on a second, independent run database  #:4854
+  The Kaggle reference run is 0.27 nats worse than the local one, and the recipe is not the suspect  #:4862
+  The exporter trusted `isinstance(Linear)`, so a QAT-wrapped model shipped fp16 in silence  #:4889
+  The Kaggle run is 0.27 nats worse than the local one, and the doubled global batch is why  #:4902
+  The last zero-byte lever: the ternary codes cannot be refitted, the grid is 23x too coarse  #:4965
+  Real GSM8K solutions are seven nodes deep, and value search explodes at the depth where it would help  #:4993
+  The memory a step costs is three counted terms, and they say the 147M endpoint fits only at batch 4  #:5030
+  What a step's GPU time is made of: 2,855 launches, and no host gap at all  #:5083
+  The quantiser's error is 1/L rounding plus clipping, and that is why a fitted square root passed  #:5119
+  The width rule is right where the model lives and 19% wide where it does not  #:5159
+  More tokens buy nats on a curve with a known exponent, and the LR anneal is worth more than any lever  #:5186
+  T3.1, closed: the shipped run's 429 ms/step is determinism plus a sustained run, not loop overhead  #:5229
+  A step's time is one line in two counted terms, and the integer recipe halves the endpoint's cost  #:5246
+  The run loop costs 1.7x more than the step it wraps  #:5300
+  A8/A9: the ledger gains joules, and the KV cache is low-rank in K but not in V  #:5318
+  A10 closed: drift under a relative weight perturbation is a size effect, not a ternary diagnostic  #:5366
+  K3 closed: an int8 KV cache is free, 4 bits costs 0.0027 nats, 3 bits does not close  #:5400
+  Does K3 stack with GQA (n_kv = 2)?  #:5427
+  Why int8 KV is free: the measured chain from quantiser to loss  #:5462
+  The optimizer was 74 ms of a 281 ms step; one kernel took it to 2 ms  #:5496
+  After the optimiser kernel the step has two walls, GPU and CPU, at the same height  #:5530
+  `--compile` is 1.53x slower on the int path and changes the loss it reaches  #:5547
+  The Kaggle deficit is present at the first checkpoint and constant, not a late plateau  #:5556
+  The fused rule kernel was innocent; the int8 HEAD cache went stale behind it (fixed)  #:5587
+  Five structure finders on the telemetry database: the map does not generalise to an unseen rule  #:5625
+  No telemetry channel adds anything to the loss curve (the apparent exception is a weak baseline)  #:5677
+  The inverse problem was never posed: the databases do not store the knobs  #:5707
+  The banked design matrix cannot identify a knob: 2 rows per varied value against 11 needed  #:5734
+  A designed two-knob sweep prices one knob exactly and finds the other one dead  #:5775
+  The boundary surface is a plane in two knobs, and the width `s` is worth as much as the amplitude `a`  #:5802
+  Pooling the two 500-step tables gives the best estimate of the plane, and pooling across rules destroys it  #:5837
+  The plane's corner is falsified: at 700 steps the amplitude has an interior optimum near 0.9 and a cliff at 1.  #:5851
+  Why the amplitude has a cliff: the row normalisation turns it into a localised learning-rate multiplier `(1+a)  #:5873
+  The boundary lever is not one scalar: the amplification explains less than the two knobs  #:5903
+  The ternary boundary is one hump in one scalar, and full amplitude is a cliff  #:5934
+  `grad_c` is a dead knob under the rule that uses it  #:5967
+  The interior optimum survives a bigger rung, and one arm pair settles it  #:5976
+  Power is a property of the effect shape, not of the tool  #:5985
+  The blind spot was not hiding anything  #:6016
+  Cutting corners on the ternary hot path: two are free, and the square root is not one of them  #:6036
+  The boundary cliff is a collapse, not too much churn  #:6059
+  The Newton-Schulz coefficients are tuned for a step count, and the stock five-step chain is not the tight pola  #:6085
+  Muon's overhead is MACs at the exact shape of the model, and no cheap polar exists  #:6116
+  The threshold mass grows linearly in step count, so the amplification decays on a schedule  #:6137
+  2026-11-27 00:22 -- rank-2 table delta against the free scale refit: NULL  #:6164
+  2026-11-27 00:32 -- the zero-byte scale refit is a pure value change, checked on the bytes  #:6173
+  2026-11-27 00:34 -- per-row amplification spread, and why the "cold row" channel is not the collapse  #:6186
+  2026-11-27 00:37 -- holding `G` beats fixing `a`: -0.0196 +- 0.0053 nats (3 seeds, paired)  #:6197
+  2026-11-27 00:55 - Muon coefficient frontier measured with no GPU (`bench/ns_poly.py`)  #:6221
+  2026-11-27 00:50 - the boundary lever is not a short-training artifact (two points, no control)  #:6239
+  2026-11-27 01:18 - the boundary lever is a speed lever: gap(s) = c * s^-alpha  #:6247
+  2026-11-27 01:35 -- Newton-Schulz is launch-bound: 0.45 TFLOP/s of a 1.88 TFLOP/s card  #:6268
+  2026-11-27 01:44 -- Muon2: every arm loses at equal wall clock; the loss is the Newton-Schulz overhead  #:6285
+  2026-11-27 02:05 -- the holding controller has a horizon in p (ceiling G <= (1+a_max)/(1-a_max+2 a_max p))  #:6309
+  2026-11-27 03:00 -- the boundary safety is a RUNG property, not a corpus property: a=0.95 does NOT diverge at   #:6324
+  2026-11-27 03:21 -- Muon reaches adam parity once the chain is batched and the embedding is spared  #:6345
+  2026-11-27 03:57 -- the rule and the boundary substitute MORE, not less, when the boundary is pushed hard  #:6365
+  2026-11-27 04:22 -- the controller's live-mass fix is neutral at the micro rung (and the cache can no longer h  #:6393
+  2026-11-27 05:23 -- the G knob is monotone at 700 steps, and the lnG law underestimates it  #:6408
+  2026-11-28 08:24 -- the boundary lever does NOT decay: -0.0988 nats at 60k steps, 33% fewer steps to target  #:6427
+  2026-11-28 12:45 -- Muon IS the small-rung optimizer: -0.5016 nats at equal steps (not yet at equal wall clock  #:6455
+  2026-11-28 13:12 -- Muon wins at equal WALL CLOCK too, and the exchange law predicts the size  #:6479
+  2026-11-28 13:30 -- CORRECTION: the Muon small-rung numbers were a mismatched-budget pair  #:6499
+  2026-11-28 13:52 -- Muon verdict at the small rung, and law 1.30 lands on its prediction  #:6520
+  2026-11-28 14:06 -- Muon and the boundary lever do not stack, and they anti-stack  #:6547
+  2026-11-28 14:08 -- the data path: cold memmap costs 25% of a step, and both call sites were paying it  #:6576
+  2026-11-28 14:12 -- why Muon cannot use the bump: the bump IS a direction, and Muon keeps 15% of it  #:6604
+  2026-11-28 14:10 -- SDPA backend A/B at the reference shape (id 11): the default is already the fast one  #:6631
+  2026-11-28 14:13 -- FALSIFIED (my own prediction, one hour old): the bump's gap is immediate, not delayed  #:6646
+  2026-11-28 14:15 -- the boundary lever's gain is linear in (G-1), and p drift is why it decays  #:6671
+  2026-11-28 14:26 -- the dead zone is not a lever: t = 0.5 is the exact MSE optimum for this exporter  #:6702
+  2026-11-28 14:38 -- the loss curve is a power law inside its regime, and it prices a lever in steps  #:6729
+  2026-11-28 14:35 -- where the diagonal Fisher bound is allowed to be used  #:6776
+  2026-11-28 14:42 -- the Muon/boundary anti-stack widens with the horizon  #:6805
+  2026-11-28 14:48 -- `b` is where you read the curve, not a property of the arm  #:6826
+  2026-11-28 14:56 -- no regimes: a change-point method finds breaks in curves that have none  #:6855
+  2026-11-28 15:02 -- the loss curve is predictable; the lever's gap is not  #:6881
+  2026-11-28 15:14 -- the curve is fitted, not identified: eval noise is 0.28 nats  #:6905
+  2026-11-28 15:32 -- two different noise floors, and the 0.2765 above was neither  #:6927
+  2026-11-28 15:48 -- what a MiB of artifact costs: 0.01 nats, so bytes are the cheap lever  #:6952
+  2026-11-28 16:05 -- `--int` silently disables `--qat` and the boundary lever (an arm class was invalid)  #:6982
+  2026-11-28 15:30 -- every lever priced at equal wall clock: the boundary is ~5% of step time, `a=1.0` is not  #:7005
+  2026-11-28 16:45 -- the boundary lever decays with the WEIGHT STATE, not with the step count  #:7045
+  2026-11-28 16:52 -- Muon at the reference rung: the equal-wall-clock edge is rung-independent  #:7072
+  2026-11-28 17:04 -- symbol regression prefers the wrong law in-sample: the power law is the extrapolator  #:7099
+  2026-11-28 17:10 -- the bump mass is a fast transient, not a slow drift; and on a trained state the optimum G   #:7117
+  2026-11-28 17:2x -- an endpoint-anchored log-log plot is NOT a test of a power law  #:7157
+  2026-11-28 17:4x -- the boundary lever's real size: a 28x step for the threshold weights, set by the least-bum  #:7183
+  2026-11-28 17:5x -- VRAM is four terms, and the boundary lever costs one fp32 copy of the weights  #:7215
+  2026-11-28 18:0x -- warm-start boundary sweep complete: the trained state wants the SMALLEST amplitude, and G   #:7240
+  2026-11-28 18:1x -- the whole toolbox on this repo's own curves: what 26 tools actually said  #:7270
+  2026-11-28 18:2x -- the controller at the reference rung, and the cliff formula gets a real p(t) trace  #:7305
+  2026-11-28 18:3x -- the step time has TWO terms, and the attention T^2 term is not measurable here  #:7335
+  2026-11-28 18:3x -- the bump mass is a fast transient, not a slow drift; and the cliff formula is a  #:7361
+  2026-11-28 17:55 -- gain(G) saturates, and the steady-state bump mass scales as G^-0.87  #:7382
+  2026-11-28 18:05 -- post-hoc quantisation damage does NOT grow with tokens seen (Kumar 2024 does not transfer   #:7409
+  2026-11-28 18:12 -- the bump mass has TWO signs of drift, and the floor belongs to the controller  #:7440
+  2026-11-28 18:15 -- Muon ships: -0.3796 nats at equal steps, -0.2089 at equal wall clock, reference rung  #:7473
+  2026-11-28 18:16 -- the Muon x boundary anti-stack holds at the reference rung, and it is bigger there  #:7494
+  2026-11-28 18:20 -- the GCtrl(2) falsifier confirms the saturating hyperbola  #:7509
+  2026-11-28 18:26 -- base-3 radix packing on the real codes: 1.9% of the block payload, as row 0.25 predicted  #:7526
+  2026-11-28 18:2x -- Muon ships from a warm start too: -0.1107 nats at 700 reference steps  #:7550
+  2026-11-28 19:15 -- a fixed `a` is not a control: the warm fixed-a sweep is a CLIFF sweep  #:7565
+  2026-11-28 19:20 -- three Part-6 speculations tested on CPU: all three falsified  #:7607
+  2026-11-28 19:35 -- the code stream sits at 99.94% of the ternary entropy ceiling, all run long  #:7641
+  2026-11-28 19:37 -- the p_inf exponent is -0.914 +- 0.04, and exponent 1 is rejected  #:7664
+  2026-11-28 19:45 -- Muon's edge is a HORIZON effect, not a rung effect (corrects the "grows with size" line)  #:7677
+  2026-11-28 19:52 -- the boundary lever's decay time constant is ~3-4.5k steps, and it is NOT Adam's beta2  #:7701
+  2026-11-28 20:0x -- real gradients live outside the Newton-Schulz grid: 47-63% of the update energy is below i  #:7718
+  2026-11-28 20:1x -- the bump's direction change and the orthogonaliser's view of it, on the a x rung grid  #:7747
+  2026-11-28 20:2x -- no product of Fisher mass and corpus frequency reproduces the mixed-precision curve  #:7777
+  2026-11-28 20:3x -- the shipped artifact's inference speed, measured on CPU (P1.8)  #:7801
+  2026-11-28 20:2x -- no product of Fisher mass and corpus frequency reproduces the mixed-precision curve  #:7817
+  2026-11-28 20:4x -- shape selection on the recorded curves: the power law beats four richer forms  #:7843
+  2026-11-28 20:10 -- the shipped 1.5-nat artifact cost 12.05 h, and the 602 ms row was Muon, not QAT  #:7863
+  2026-11-28 20:26 -- Kaggle probe, measured: our int8 GEMM is 1.4% of the T4's tensor peak  #:7885
+  2026-11-28 20:28 -- the throughput table, and why tok/s must never cross a rung  #:7917
+  2026-11-28 20:34 -- two gradient levers compose through one damage term: kappa = 3.17 under Muon, 0.96 under A  #:7940
+  2026-11-28 21:1x -- generation speed settled: the "900 tok/s compiled" path does not exist on this box, a hand  #:7972
+  2026-11-28 21:4x -- the one-launch predictor: the hero endpoint is known before the run, and every lever is wo  #:8028
+  2026-11-28 22:0x -- two stack changes landed from the novel rows: the open-loop controller (S7) and the step m  #:8076
+  2026-11-28 22:4x -- the two quantiser variants from the reference sheets are below the seed floor  #:8119
+  2026-11-28 22:5x -- masking the STEP restores the boundary lever under Muon: -0.3211 nats  #:8141
+  2026-11-28 22:5x -- the open-loop controller matches the closed loop and spends 1.5% less time  #:8173
+  2026-11-28 22:5x -- muP's 1/sqrt(d) init at 700 steps: worse, and the reason is the starting loss  #:8184
+  2026-11-28 23:0x -- the gradient noise scale, measured: 3.4 at micro init, 21.7 at reference step 90k  #:8193
+  2026-11-28 23:1x -- the ternary STE gradient is 45% noisier than fp32 at the same state, and still 3x under th  #:8221
+  2026-11-28 23:2x -- speculative decoding with a prompt-lookup draft: 1.8x on CPU, token-identical  #:8241
+  2026-11-28 23:4x -- Muon's warm-start edge is TRANSIENT: it leads by 0.11 nats at step 1250 and is behind at s  #:8270
+  2026-11-28 23:5x -- where the boundary lever pays: a 2x2 of optimizer x side, and the null cell is exact  #:8300
+  2026-11-28 23:5x -- the boundary lever's reach is lr/gamma, so a pinned amplitude decays with the schedule  #:8323
+  2026-11-29 00:3x -- a synthetic sandbox for the boundary controllers, and its scope limit  #:8378
+  2026-11-29 00:4x -- the shipped step mask is amplifier-only, and the amplifier is the half that does nothing (  #:8414
+  2026-11-29 00:4x -- every lever in NATS PER GPU-HOUR, and training longer is 20-40x more expensive (CPU)  #:8446
+  2026-11-29 01:0x -- the ternary scale is trained, not fitted: least-squares gamma costs +1.92 nats (CPU)  #:8484
+  2026-11-29 01:1x -- step-mask amplitude/width/NS-steps are all exhausted at the shipped setting (reference run  #:8515
+  2026-11-29 01:2x -- PRE-REGISTERED predictions for the controller race (ids 88-93), before any result  #:8544
+  2026-11-29 01:3x -- controller race at init-700: the mask's amplitude schedule does not matter (ids 95-98)  #:8574
+  2026-11-29 02:0x -- CORRECTED: fp16 + 2x T4 reaches 67,742 tok/s (7.6x local), and a bigger batch is WORSE  #:8598
+  2026-11-29 05:4x -- CORRECTED: the step mask is worth nothing on top of Muon, at either horizon  #:8646
+  2026-11-29 14:0x -- Kaggle hero: 1.4286 in 3.16 h, and the artifact is the ternary form, not the masters  #:8690
+  2026-11-29 14:4x -- the Kaggle hero artifact, repaired: 1.4224 -> 1.4091 in 26 min of CPU  #:8715
+  2026-11-29 16:2x -- the repair ladder on the Kaggle artifact, and why the patch cannot be paid in codes  #:8736
+  2026-11-29 16:4x -- CORRECTION: the default optimiser is AdamW, so the init-3000 grid was read against the wro  #:8756
+  2026-11-29 17:0x -- Muon's edge DECAYS TO A TIE by 60k steps (micro rung, two 60k runs)  #:8807
+  2026-11-29 17:1x -- PRE-REGISTERED (no run paid yet): what id 137 must show  #:8834
+  2026-11-29 17:3x -- My own algorithm closed: a factorised embedding cannot beat 8-bit codes  #:8850
+  2026-11-29 17:5x -- First ship candidate that dominates on BOTH axes: hero + 4-bit emb, 1.4272 at 6.81 MiB  #:8866
+  2026-11-29 17:5x -- Kaggle kernel v35 launched: the hero recipe + GCtrl16  #:8889
+  2026-11-29 17:5x -- The Muon LR ladder is saturated, and GCtrl16 beats Muon 6x at equal wall clock  #:8907
+  2026-11-29 18:2x -- Logit temperature is already optimal (null), and the RAM bug that cost the box  #:8934
+  2026-11-29 18:3x -- Ship frontier on the primary protocol, and the patch has an optimum  #:8956
+  2026-11-29 19:4x -- Architecture family screened at micro: the learned position table is the weak part  #:8976
+  2026-11-29 21:2x -- The controller inverts at long horizon, and where it inverts is predictable  #:9009
+  2026-11-29 23:5x -- The demo page's number is 1.505 nats, and its own prose drifts to 2.4-3.3 nats  #:9050
+  2026-11-30 00:1x -- Better held-out nats make free-running prose WORSE, and the sampler ceiling  #:9089
+  2026-11-30 01:2x -- Ternary soup fails twice, and averaging dequantised values is the worse rule  #:9143
+  2026-11-30 02:0x -- Repairing the v35 hero: the free scale passes, the paid patch fails, prose does not move  #:9164
+  2026-11-30 02:2x -- Six step-mask controller variants at warm-3000: every one is a null  #:9197
+  2026-11-30 02:3x -- `--g-ctrl` costs 1.04x per step, and WDDM's "compute apps" list is not a process list  #:9221
+  2026-11-30 02:3x -- Kaggle kernel v36 launched: the v35 recipe at a TWO-epoch horizon  #:9240
+  2026-11-30 02:4x -- PRE-REGISTERED predictions for ids 142-144 (no results yet)  #:9262
+  2026-11-30 03:3x -- Id 140 verdict: the GCtrl16 pulse is net negative at 60k, but the off-switch recovers 60%   #:9278
+  2026-11-30 04:1x -- 4-bit embedding ships into the wasm demo: parity 6.7e-06, same 9.5 ms/token, page 14.2 ->   #:9300
+  2026-11-30 04:2x -- Id 145: the open-loop mass schedule keeps 92% of the closed-loop gain without measuring an  #:9334
+  2026-11-30 04:4x -- the browser model was running at 0.63x scale: every demo prose number before this block is  #:9355
+  2026-11-30 05:0x -- two queue verdicts: GQA wins, Muon loses the long horizon  #:9403
+  2026-11-30 05:1x -- position encoding is the largest lever found so far (id 141)  #:9418
+  2026-11-30 12:0x -- ALiBi holds at 3,000 steps (21 sigma); a=0.95 at the cliff edge  #:9435
+  2026-11-30 12:3x -- Kaggle v36 scored: two epochs buy 0.016 nats, not the 0.13 the token law predicts  #:9451
+  2026-11-30 12:4x -- ALiBi and GCtrl16 stack, but keep 72% of the sum of parts (id 149)  #:9470
+  2026-11-30 12:5x -- the wasm kernel and the artifact format now carry ALiBi (format version 3)  #:9488
+  2026-11-30 14:1x -- ALiBi transfers to the TinyStories shards (id 151), 21 sigma  #:9508
+  2026-11-30 15:5x -- learned ALiBi slopes (id 152): -0.0187, just under the 0.02 gate  #:9527
+  2026-11-30 18:5x -- learned ALiBi slopes beat fixed slopes at 3,000 steps (id 153)  #:9546
+  2026-11-30 20:1x -- ALiBi at the small rung (id 154), and what the micro failure was  #:9562
+  2026-12-01 00:3x -- learned slopes do not transfer to the shipped corpus (id 156)  #:9578
+  2026-12-01 01:1x -- ALiBi at the small rung, and GQA-2 at the reference rung (ids 154, 157)  #:9594
+  2026-12-01 03:2x -- Zoo item 1: a ternary MLP on MNIST, and what ternary actually costs  #:9619
+  2026-12-01 05:1x -- Hutter Prize clock: how big a ternary predictor fits on one core  #:9643
+  05:2x -- same bench, median of three (first table was one cold run)  #:9675
+  2026-12-01 05:2x -- first REAL archive bytes from the ternary byte LM, and the mixing null  #:9690
+  2026-12-01 06:2x -- zoo: a ternary net recovers the arena's motion law, and the MIDI bar  #:9718
+  2026-12-01 07:5x -- S0: 10x the training takes the archive to 1.4518 bpc, past the small-RAM record  #:9751
+  2026-12-01 08:0x -- PAQ-class contexts still add 0.4%: the mixing null is not a short-context artefact  #:9785
+  2026-12-01 08:2x -- the ternary forward is a preconditioner, not a handicap (PLAN T1, claim C3)  #:9808
+  2026-12-01 08:2x -- dynamic evaluation and PAQ-class mixing compose to -0.025 bits/byte  #:9833
+  2026-12-01 09:3x -- S1 is nearly a null: the arithmetic coder loses only 0.0091 bits/byte  #:9856
+  2026-12-01 09:4x -- 1-bit CIFAR: 85.91% in 258.8 KiB, against 86.53% for fp32 at 14.6x the bytes  #:9873
+  2026-12-01 10:0x -- repeating the same tokens: the epoch curve, 1/2/4/8 passes at the small rung  #:9891
+  2026-12-01 10:5x -- the shape law (T5): at equal parameters, shape is a null at this horizon  #:9913
+  2026-12-01 11:3x -- the MNIST page read a stale digit, not a wrong one  #:9931
+  2026-12-01 11:4x -- the ternary composer: -1.338 bits/token against the best Markov bar  #:9962
+  2026-12-01 12:2x -- C3 at a converged horizon: the fp32 gap does not close, it widens  #:9983
+  2026-12-01 15:5x -- C3 ladder: the fp32 gap grows with size (ids 178/184/185)  #:10007
+  2026-12-01 16:3x -- the shipped artifact, one card (every number measured)  #:10028
+  2026-12-01 17:0x -- KV quantisation, the cache is nearly free at 8 and 4 bits (bench/kv_quant.py)  #:10055
+  2026-12-02 02:3x -- the S0 archive on the WHOLE 100 MB file: 1.4991 bits/byte, 17.87 MiB  #:10071
+  2026-12-02 05:2x -- stealing the frontier's recipes: match model, SSE, word model, and WHERE the bits are  #:10109
+  2026-12-02 07:4x -- W4 speed card, W5 determinism row, W6 class table (Part 11 items 11.4-11.6)  #:10151
+  2026-12-02 07:5x -- the three carried GPU rows, recorded (queue ids 177, 181, 186)  #:10203
+  2026-12-02 11:2x -- T2: the step curve at `small`, and where the LR decay does the work  #:10229
+  2026-12-02 10:5x -- W3: the 100 kB decodable number (not an estimate)  #:10262
+  2026-12-02 14:5x -- T4: the context sweep at isotokens, and a null with a surprise in it  #:10277
+  2026-12-02 15:3x -- W1 feasibility: the decoder was 81% re-quantisation, and the AVX2 ceiling  #:10301
+  Correction an hour later: the matvec ceiling is not the model's ceiling  #:10339
+  2026-12-02 15:2x -- T4 control: the learned position table costs 1.39 nats, it is not the schedule  #:10362
+  2026-12-02 15:2x -- W3 re-measured after the QAT cache fix  #:10386
+  2026-12-02 16:0x -- the MIDI model's card (measured on the artifact, not estimated)  #:10396
+  2026-12-02 17:1x -- the scope test: our enwik8 model on a chaotic digit file  #:10435
+  2026-12-02 17:2x -- small inputs: what a pasted paragraph actually costs  #:10470
+  2026-12-02 18:2x -- W2: the compressor runs in a browser tab  #:10488
+  2026-12-02 19:4x -- P12.2: the 32k tokenizer buys 25% fewer tokens and 57 points of entity coverage  #:10515
+  2026-12-02 20:0x -- what this box can reach, and what the flagship's data costs  #:10550
+  2026-12-02 21:3x -- the optimiser zoo against one real objective: four nulls, two proofs, one broken wheel  #:10571
+  2026-12-02 22:1x -- fewer instructions for the same MACs: one accumulator was a serial chain  #:10602
+  2026-12-02 22:2x -- the same test on attention: unrolling is a null, transposing K is not  #:10627
+  2026-12-02 22:5x -- the quality-for-speed curve, searched (pymoo NSGA-II), and the price of it  #:10658
+  2026-12-02 23:2x -- the straight-through estimator was three passes of pure overhead  #:10702
+  2026-12-02 23:5x -- a package-judged search over the ternary code formula: 3.74x fewer instructions, and why t  #:10731
+  2026-12-03 00:1x -- less work on the head: position-subsampled training, and the price of it  #:10763
+  2026-12-03 00:5x -- less work in the FFN: 21% faster at the same held-out loss  #:10798
+  2026-12-03 03:4x -- where the FFN width crossover is: between 2,000 and 8,000 steps  #:10823
+  2026-12-03 04:2x -- structure against width at matched MACs: the low-rank FFN loses, and it is not close  #:10842
+  2026-12-03 05:0x -- epoch 1 against epoch 2, with the order finally defined  #:10874
+  2026-12-03 05:4x -- factorising attention: the last third of the body, and it is also a loss  #:10914
+  2026-12-03 05:5x -- the price list of doing less work, every row in one place  #:10947
+  2026-12-03 18:2x -- deleting two of six layers is the cheapest speed on the board  #:10968
+  2026-12-03 19:0x -- the whole depth curve: capacity has a nearly constant price per parameter  #:11002
+  2026-12-04 00:1x -- where the learning rate actually peaks, and the rung default is 0.018 nats off it  #:11038
+  2026-12-04 01:0x -- the last LR arm: 6L peaks at 0.7e-3 as well  #:11087
+  2026-12-04 02:0x -- what 4 GB actually trains: the parameter-batch wall, measured  #:11107
+  2026-12-04 03:5x -- the MIDI model samples in the tab  #:11156
+  2026-12-04 06:2x -- W1 native decoder: 15.9 MiB peak working set, 1.5104 bits/byte on 1 MB  #:11184
+  2026-12-04 08:0x -- the in-suite compiler flake: `cc1.exe` dies, gcc says nothing  #:11241
+  2026-12-04 09:0x -- native/rope.h: sin/cos at 6.0e-08, the rotation at 7.5e-09 against its own frequencies  #:11284
+  2026-12-04 09:1x -- CLAIMS.md became EVIDENCE.md; the page renamed with it  #:11315
 
-## docs/LITERATURE.md (193 lines, 15.8 KB)
-  Literature: what was read, what it changed  #:1
-  1. What the exporter actually is (and is not)  #:10
-  2. Optimizers  #:40
-  3. Scaling and precision  #:56
-  4. Architecture and KV  #:79
-  5. Kernels  #:96
-  Sources fetched in this session  #:106
-  Not verified in this session — do not quote as read  #:117
-  What the reading changed in the repo  #:125
-  Pass 2 (2026-11-28 18:2x, m05524 list): 9 sources fetched, 20 deferred  #:139
-  What pass 2 changed in the code  #:164
-  Novelty audit (2026-11-28 22:0x) -- which recorded rows are re-derivations  #:175
+## docs/METERS.md (340 lines, 16.4 KB)
+  GPU arithmetic throughput meters, five tiers each way  #:1
+  Build & run  #:40
+  Results on this machine (GTX 1650 SUPER, cc 7.5, 20 SMs, 1280 cores)  #:61
+  Integer results (same machine, OC off, ~1877 MHz)  #:92
+  It is an issue limit, not an ILP or register limit  #:106
+  Which tier 2 exists and which does not  #:123
+  Same question, but for the CPU (`cpu_ops.cpp`)  #:142
+  Answer for the CPU  #:172
+  CPU vs GPU: which is for what (`latency.cu`, `chase.cu`, `cpu_latency.cpp`, `cpu_chase.cpp`)  #:200
+  The headline: 18.6 T-ops/s by using two pipes at once  #:234
+  Per-tier notes  #:258
+  Tier 1 does not beat tier 0  #:260
+  Tier 2: tensor cores on this GPU are 5x SLOWER than plain FP32  #:266
+  Tier 3: packed FP16 is the best single-pipe option  #:279
+  fp16 facts the verifications caught (all real fp16 behaviour)  #:284
+  Measurement gotchas that changed the numbers  #:293
+  Answer to the original question  #:307
+  What would be needed to go higher  #:333
+
+## docs/OPERATORS.md (90 lines, 10.6 KB)
+  OPERATORS -- the operator ledger and the end-to-end step  #:1
+  Per-operator ledger, in execution order  #:11
+  The end-to-end step, two trees  #:50
+  What the fidelity test pins, and what it does not  #:77
+
+## docs/PAPER.md (447 lines, 23.5 KB)
+  Distilling a ternary training rule  #:1
+  Abstract  #:11
+  1. Scope and what this is not  #:49
+  2. Setup  #:66
+  3. Method: distilling the update  #:91
+  3.1 The dump  #:93
+  3.2 The fit  #:100
+  3.3 The law as an optimiser, with controls  #:116
+  3.4 The boundary surrogate  #:144
+  3.5 Composition  #:204
+  3.6 The same four arms at the reference rung  #:218
+  3.6 Overhead, and what removes it  #:247
+  4. Second result: log-domain Adam on sparse gradients  #:272
+  5. Third result: depth sharing is asymmetric  #:296
+  6. What we did not establish, and why it matters  #:318
+  7. Related work  #:353
+  8. Reproduction  #:363
+  9. Artifact  #:378
+  9.1 Post-hoc repair of the artifact, priced at the same protocol  #:409
+  9.2 What the quadratic instrument can and cannot do  #:432
+
+## docs/PLAN.md (1101 lines, 88.6 KB)
+  The plan  #:1
+  Part 1 — Done and measured  #:27
+  1.1 Harness and integrity  #:31
+  1.2 Speed: the step is one line  #:58
+  1.3 The levers, in nats  #:74
+  1.4 Optimizer verdict  #:127
+  1.5 Bytes, VRAM, quantisation  #:145
+  1.6 Curves and uncertainty  #:163
+  1.7 Formula ledger and tool verdicts  #:175
+  1.8 Closed by measurement in the other direction  #:194
+  Part 2 — Measurements, Tier 0 (no GPU)  #:200
+  Part 3 — Measurements, Tier 1 (GPU, ≤ 30 min each)  #:242
+  Part 4 — Cheap (CPU under ~2 h, or GPU under ~1 h with a written gate)  #:304
+  Own proposals (2026-11-28 18:40) — the formulas and algorithms I want that no paper supplied  #:343
+  Part 5 — Backed by measurement or theory (hours, or quota; quote the price and the gate before starting)  #:432
+  Part 6 — Speculative  #:480
+  Speculation fuelled by the recorded data (2026-11-28 18:45)  #:495
+  Part 7 — Refusals (measured negative — do not restart)  #:576
+  Part 8 — Gates to copy into every new arm  #:618
+  Our own algorithms, and what each one returned (2026-11-29 17:0x)  #:629
+  Part 9 — The compression lane (added 2026-12-01, not started)  #:653
+  9.1 The two benches, as verified on their own pages  #:659
+  9.2 What is measured so far  #:673
+  9.3 Where there is a vacant row, and where there is not  #:685
+  9.4 The stages, cheapest gate first (each stage can kill the next)  #:710
+  9.5 Refusals recorded for this lane  #:726
+  Part 10 — Proving ternary is not a toy (added 2026-12-01, not started)  #:736
+  10.1 The three claims and the evidence each needs  #:742
+  10.2 The levers, cheapest gate first  #:755
+  10.3 1B, stated honestly  #:773
+  10.4 The release, when C2 and C3 are on the page  #:786
+  Part 11 — The <=32 MB class, proven (added 2026-12-02)  #:804
+  11.0 What the class number actually is  #:810
+  11.1 W1 — native decoder (2-3 weeks, the load-bearing win)  #:826
+  11.2 W2 — the in-tab demo (days, shares W1's build)  #:841
+  11.3 W3 — the decodable `--exact` number (hours)  #:848
+  11.4 W4 — speed card (DONE 2026-12-02, `docs/MEASURED.md` 07:4x)  #:869
+  11.5 W5 — determinism row (DONE 2026-12-02)  #:884
+  11.6 W6 — the class comparison table (DONE 2026-12-02, cited)  #:890
+  11.7 Order and the non-negotiable  #:908
+  Part 12 -- Training 2.0: the playbook run (2026-12-02)  #:916
+  12.0 The decision this part records  #:922
+  12.1 P12.1 -- eval truth (1-2 days, first, not negotiable)  #:931
+  12.2 P12.2 -- tokenizer 32k (2-3 days)  #:938
+  12.3 P12.3 -- document masking (3 arms, ~6 h)  #:950
+  12.4 P12.4 -- arch and HP ablations (8-15 arms per Kaggle week)  #:963
+  12.5 P12.5 -- the tool grammar on a borrowed base (2-3 days, the product thesis)  #:970
+  12.6 P12.6 -- ternarise (QAT, ~9 h)  #:977
+  12.7 P12.7 -- RoPE + grouped K/V in the kernel (1-2 days)  #:986
+  12.8 P12.8 -- the research arm: 130M ternary from birth (19 Kaggle weeks, corrected 2026-12-04)  #:992
+  12.9 P12.9 -- publish (1 week)  #:1001
+  12.10 Refusals recorded for this part  #:1006
+  12.11 Order  #:1018
+  12.12 -- the borrowed base: the loader, the deciding arm, and the corrected clock (added 2026-12-04)  #:1025
+  12.13 -- P12.7 in the kernel: the contract, written before the C (added 2026-12-04)  #:1065
+
+## docs/PLAYBOOK.md (254 lines, 15.0 KB)
+  The halfstep training playbook  #:1
+  0. The training compass, at our scale  #:16
+  1. The budget, and the ablation rule  #:36
+  2. Rules of engagement  #:65
+  3. Stage P0 -- harness truth (1-2 days, gate: |delta| <= 2 points)  #:88
+  4. Stage P1 -- tokenizer (2-3 days, gate: gate the next 100M tokens of work)  #:102
+  5. Stage P2 -- architecture, only what we can measure  #:116
+  6. Stage P3 -- hyperparameters  #:134
+  7. Stage P4 -- data, where our own negative results live  #:148
+  8. Stage P5 -- the marathon (Kaggle)  #:171
+  9. Stage P6 -- mid-training  #:184
+  10. Stage P7 -- post-training is the tool grammar, not a chat vibe  #:191
+  11. Stage P8 -- ternarisation  #:210
+  12. Stage P9 -- export and ship  #:225
+  13. What we deliberately do not do  #:232
+  14. The gate table, one screen  #:242
+
+## docs/REFERENCE_SHEET.md (94 lines, 11.7 KB)
+  Reference sheets: what they claim, and where this repo stands  #:1
+  Sheet 1 -- init, residual scaling, muP, backprop identities, schedules, roofline  #:16
+  Sheet 2 -- scaling/quantisation noise, distillation, occupancy, training health  #:36
+  Sheet 3 -- VRAM, decode math, numeric limits, LoRA/WHT  #:54
+  Sheet 4 -- ternary quantiser variants, ternary training stability  #:71
+  What this audit changed  #:85
+
+## docs/RUNBOOK.md (203 lines, 11.7 KB)
+  Runbook: how to continue this repo without breaking it  #:1
+  The loop  #:12
+  Rules that exist because they were broken  #:41
+  Jobs on the board  #:56
+  Adding a job  #:72
+  Kaggle: the long runs, 30 GPU-hours a week  #:92
+  When something goes wrong  #:133
+  What not to do  #:146
+  Launching the levers retrain by hand (the CLI push queues forever)  #:154
+  Proving the hand launch before spending quota  #:177
+  The two hand-launchable configs  #:190
+
+## docs/RUNLOG.md (15 lines, 1.0 KB)
+  Run log  #:1
+
+## docs/SHIP.md (159 lines, 10.2 KB)
+  The artifact ship decision (morning brief)  #:1
+  SHIPPED 2026-11-30: `artifacts/v35_emb4.npz` is now `model_ref_codes.npz`  #:3
+  Recommendation  #:39
+  To ship  #:48
+  The bytes/nats frontier (measured pieces, 2026-11-28 19:55)  #:60
+  A second lineage: the Kaggle hero (measured 2026-11-29)  #:87
+  2026-11-29 19:4x -- the combined artifact dominates the shipped one on both axes  #:119
+  2026-11-30 03:5x -- the v35 lineage on the 512-batch protocol, and a smaller v35  #:133
+
+## docs/START_HERE.md (60 lines, 4.2 KB)
+  START HERE (one screen, for any agent, including a tired one)  #:1
 
