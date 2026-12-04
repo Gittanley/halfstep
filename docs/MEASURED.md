@@ -11966,3 +11966,21 @@ A trap worth more than the result: measuring eager in the SAME process as a comp
 3,603 ms/step against 400 ms in a fresh process, because torch's graph memory pool degrades the ordinary
 allocator path afterwards. Any graph A/B must use two processes, or the eager arm looks 9x worse than it
 is.
+
+## 2026-12-04 23:0x -- training the tied embedding through its 4-bit grid: free at 2,000 steps
+
+`--qat-emb4` (T10.1) trains the tied embedding through the same 4-bit absmax grid it ships in, which
+halves the embedding payload. It had never been measured. Two arms, identical except the flag:
+
+    python -m trainer.train --rung small --shards data/shards_enwik8         --eval-shards data/shards_enwik8_valid --batch 12 --seq 512 --ctx 512         --pos-enc alibi --lr 0.7e-3 --steps 2000 --qat acts [--qat-emb4]         --eval-every 500 --eval-batches 20
+
+| arm | final held-out | wall | tok/s | peak |
+|---|---|---|---|---|
+| control (embedding in fp32 masters) | **1.3782** | 721.1 s | 17,042 | 2,061 MiB |
+| `--qat-emb4` | 1.3816 | 729.7 s | 16,840 | 2,069 MiB |
+
+Delta **+0.0034 nats**, two orders of magnitude inside the 0.16-0.20 paired sd, and the wall difference is
+1.012x. So it is free at this length. The honest limit: 2,000 steps barely trains an embedding, so this
+says the grid does not hurt early, not that it is free at 30,000 -- and on this 256-token vocabulary the
+payload saved is 49 KB of 1.75 MB, while on a 49,152-token flagship the same flag saves ~14 MB of ~28 MB,
+which is the regime the flag exists for. The 30,000-step arm stays unmeasured.
