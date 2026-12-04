@@ -206,7 +206,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (11986 lines, 765.1 KB)
+## docs/MEASURED.md (12004 lines, 766.4 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -656,6 +656,7 @@ authoritative for numbers.
   2026-12-04 22:3x -- the flagship body size on this card: it fits at batch 2, and costs 106 days per 20 G token  #:11910
   2026-12-04 22:4x -- CUDA graphs on the training step: capture works, the win is a null, and the int path canno  #:11936
   2026-12-04 23:0x -- training the tied embedding through its 4-bit grid: free at 2,000 steps  #:11970
+  2026-12-05 00:5x -- the coder's lemmas are now proved, and the renorm bound is tight  #:11988
 
 ## docs/NUMBERS.md (70 lines, 9.9 KB)
   Numbers  #:1
@@ -765,6 +766,12 @@ authoritative for numbers.
   12. Stage P9 -- export and ship  #:225
   13. What we deliberately do not do  #:232
   14. The gate table, one screen  #:242
+
+## docs/PROOFS.md (72 lines, 4.0 KB)
+  PROOFS -- what is proved about the code, not measured  #:1
+  The arithmetic coder  #:13
+  Integer accumulation  #:55
+  What these proofs do not cover  #:61
 
 ## docs/REFERENCE_SHEET.md (94 lines, 11.7 KB)
   Reference sheets: what they claim, and where this repo stands  #:1

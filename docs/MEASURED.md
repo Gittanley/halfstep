@@ -11984,3 +11984,21 @@ Delta **+0.0034 nats**, two orders of magnitude inside the 0.16-0.20 paired sd, 
 says the grid does not hurt early, not that it is free at 30,000 -- and on this 256-token vocabulary the
 payload saved is 49 KB of 1.75 MB, while on a 49,152-token flagship the same flag saves ~14 MB of ~28 MB,
 which is the regime the flag exists for. The 30,000-step arm stays unmeasured.
+
+## 2026-12-05 00:5x -- the coder's lemmas are now proved, and the renorm bound is tight
+
+New `proofs/range_coder.py` (`python -m proofs.range_coder`) proves the three facts the arithmetic coder
+rests on, instead of only round-tripping real files: L1 a symbol's sub-interval cannot collapse (stated as
+the floor-division consequence -- a symbolic divisor in SMT is an uninterpreted function and a proof over
+one is worthless), L2 one E1/E2/E3 step doubles the range exactly in 32-bit arithmetic, L3a the loop exits
+with rng above a quarter, L3b at most **15** renormalisation iterations per symbol since a write leaves
+raw >= 2**15-1. Plus R, an exhaustive round trip over all 120 streams of length <= 4 from a three-symbol
+model through the shipped `zoo.ac.Encoder`/`Decoder`, and I, the int32 accumulation bound
+(127*127*4096 = 66,060,288 < 2**31-1).
+
+Measured companion: coding 10,183 bytes of real text with the shipped encoder, the largest renormalisation
+run actually taken is **14** against the proved bound of 15. Ten of the sixteen senses are used; the bound
+is tight enough to be about this code.
+
+Statements and their scope live in `docs/PROOFS.md`; `tests/test_range_coder_proofs.py` re-runs the module
+so a lemma that stops proving fails the gate.

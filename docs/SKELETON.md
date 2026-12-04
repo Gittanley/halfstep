@@ -3984,6 +3984,9 @@ that needs the body.
   def test_the_least_squares_scale_is_the_mse_minimiser_and_keeps_the_codes()  #:27  
   def test_the_least_squares_scale_leaves_zero_rows_alone()  #:38  
 
+# tests/test_range_coder_proofs.py (17 lines)
+  def test_every_lemma_still_proves()  #:9  
+
 # tests/test_refit_codes.py (45 lines)
   def test_codes_and_gamma_reconstruct_a_sparse_row(): # What the artifact stores: gamma already carries the row mean, zeros included, so the same row # has one nonzero code in three. Recovering codes from the weight must not move them.  #:6  
   def test_ranked_flips_orders_the_budget_by_gradient_and_moves_against_it()  #:15  
