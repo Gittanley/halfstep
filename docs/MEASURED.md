@@ -12119,3 +12119,24 @@ projection keeps the compute-only law, and depth beats width at this scale and b
 
 Not claimed: anything about width at 10x more tokens (this is a 8.2M-token read on one seed, and the wide
 arm's step time was never separated from its 3.6x parameter count).
+
+## 2026-12-05 13:40-18:30 -- the flagship body runs on 2xT4 (and a Kaggle queue trap)
+
+Question: does the 135M-class body (`--rung smol135`, 97,686,144 params) fit and run on the two T4s
+the free clock provides, at what speed, and at what VRAM.
+
+Protocol: `python -m tools.kaggle_drive push --rung smol135 --gpus 2 --amp` (fp16 AMP, `--no-deterministic`),
+kernel version 41, `--steps 20 --log-every 10`. Kernel log read back with
+`python -m kaggle kernels logs ratormouse/floatops-tinystories-qat`.
+
+- 97,686,144 params, world 2, batch 8 per worker (8,192 tokens/step), device cuda:0/cuda:1.
+- **20 steps in 11.4 s -> 14,314 tok/s**, peak VRAM **4,541 MiB**.
+- That number is warm-up dominated (step 0 is the compile/warm alloc); it is a floor, not a rate.
+  The 400-step reading that the `f135-tok` gate needs (>= 18,000 tok/s, < 15,000 MiB) was pushed as
+  version 42 and spent **100+ minutes QUEUED** without starting, so it is NOT measured yet.
+
+Trap: a queued session costs no GPU quota (quota stayed at 3.78 h through the whole wait) but it also
+produces nothing, and `status` reports QUEUED indefinitely. Two pushes earlier in the day cost
+**3.75 GPU-h** with no usable number: version 38 died after 8 s on `code dataset is stale: it carries
+'a0fd486e57d6', this push was built for 'c4cec3d004af'` (fixed by `upload --code-only` then re-push),
+and the accounting of the rest is not attributable from the logs -- do not read a mount of hours as a run.
