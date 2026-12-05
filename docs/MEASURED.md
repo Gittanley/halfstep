@@ -12040,3 +12040,62 @@ artefact and stays in `_tmp`; the `.tex` is tracked.
 
 Gates after the wave: `python -m tools.skeleton` regenerated, `python -m ruff check .` clean,
 `PYTHONPATH=. python -m tools.check --full` -> VERDICT PASS.
+## 2026-12-05 01:3x -- a real run with no `--steps` trained 100 steps and recorded it as the full arm
+
+`python -m tools.jobs run emb4-8k --yes` launched at 01:17 and printed
+
+    stage done rc=0 in 0.8 min
+    stage done rc=0 in 0.8 min
+
+for a two-arm job quoted at 289.4 min, then wrote a RUNLOG row reading `ran` for it. Both stages ran the
+bench's own default step count and stopped after 100 steps (`logs/emb4-8k-20261205-011541.log`:
+`100 steps in 37.6 s -> 16338 tok/s`, `final val 2.4648` control and `2.4557` arm, saved
+`_tmp/emb4_8k_arm.pt`). Nothing crashed, so the gate would have compared two 100-step models.
+
+Cause: `tools/jobs.py::Job.cmd` deletes the `--steps <n>` pair when the CLI passes no step count, on the
+stated reasoning that the bench's own default is better than passing 0. That is right for a `--dry` form
+whose `dry_argv` supplies `--steps 20`, and wrong for a real run: the stage carries the `{steps}`
+placeholder precisely because it has no honest step count of its own. The earlier arms hid this because
+they were launched with an explicit `--steps` on the CLI.
+
+Fix (same class as the silent-flag rule in `trainer/train.py::_refuse_silent_flags`): `cmd_run` now
+refuses a real run when `steps is None` and any stage contains `{steps}`,
+
+    not started: this job's stages carry {steps}; pass --steps N. A real run with no --steps drops the
+    flag, the bench trains its own default, and the gate reads it as the full arm.
+
+and the bogus RUNLOG row plus the four 100-step logs and both checkpoints were deleted rather than kept
+as a result. Live proof: bare `--yes` now refuses with that line; `--yes --steps 8000` prints both
+stages with `--steps 8000` and runs. `PYTHONPATH=. python -m pytest tests/test_sched.py
+tests/test_skeleton.py -q` -> 32 passed; `python -m ruff check .` clean.
+
+Not checked: that every other registered job survives the guard -- `fp-decide2k`/`fp-decide4k`/
+`qat-decide*`/`emb4-8k` carry `{steps}` and now all need a CLI `--steps`, which is the intent but is
+a change in how they are launched.
+## 2026-12-05 03:0x -- the 4-bit tied embedding at 8,000 steps: +0.0034 nats, the same as at 2,000
+
+At 2,000 steps the 4-bit tied embedding measured +0.0034 nats against its own control
+(`## 2026-12-04 23:0x`), which is inside this box's noise, so the price was unmeasured rather than zero.
+The record #3 artifact carries its embedding at 8 bits today; at 4 bits the block halves, which at a
+256-token vocabulary is 49,152 of 1.75 MB and at a 49,152-token vocabulary is about 14 MB of 28 MB.
+This job buys the horizon that decides it. Both sides measured, because the 30,000-step control on file
+(0.9798) ran at the rung default 2.0e-3 and cannot price a 0.7e-3 arm.
+
+    python -m trainer.train --rung small --shards data/shards_enwik8 --eval-shards
+      data/shards_enwik8_valid --steps 8000 --log-every 1000 --eval-every 1000 --eval-batches 20
+      --device cuda --ctx 512 --seq 512 --batch 12 --pos-enc alibi --qat acts --lr 0.7e-3
+      [--qat-emb4]                                                    # logs/emb4-8k-20261205-012402.log
+
+| arm | held-out nats | wall | tok/s |
+|---|---|---|---|
+| control, embedding fp32 | **1.1356** | 2,891.2 s | 17,001 |
+| 4-bit tied embedding | **1.1390** | 2,973 s | 16,534 |
+
+X = arm - control = **+0.0034 nats**, identical to the 2,000-step reading (+0.0034) and two orders below
+the 0.16-0.20 paired sd this box resolves. The gate was X <= 0.01 keeps the 4-bit embedding, X >= 0.03
+means the price grows with horizon: verdict **keep**, and the grid now costs +1.2% of the step at most
+(729.7 s vs 721.1 s at 2,000 steps), which is why `tools/sched.py::EMB4_FACTOR` is 1.012.
+
+Not claimed: that the price is exactly zero at 30,000 steps, or on a 49,152-token vocabulary, where the
+embedding is a 14x larger share of the parameters. The honest reading is that 8,000 steps cannot see a
+price below about 0.01 nats, and the price did not appear at either 2,000 or 8,000.
