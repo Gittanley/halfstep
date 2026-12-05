@@ -12140,3 +12140,17 @@ produces nothing, and `status` reports QUEUED indefinitely. Two pushes earlier i
 **3.75 GPU-h** with no usable number: version 38 died after 8 s on `code dataset is stale: it carries
 'a0fd486e57d6', this push was built for 'c4cec3d004af'` (fixed by `upload --code-only` then re-push),
 and the accounting of the rest is not attributable from the logs -- do not read a mount of hours as a run.
+
+## 2026-12-05 21:0x -- the flagship body fits THIS card at batch 2
+
+Question: the 4 GB wall section said 135M fp32+AdamW needs ~2.16 GB before activations and therefore
+does not fit, rent-or-Kaggle. That was an estimate for a batch it never named. Measure the body itself.
+
+Protocol: `python -m trainer.train --rung smol135 --shards data/shards_enwik8 --steps 12 --batch 2
+--seq 512 --device cuda --no-deterministic --log-every 6 --eval-every 0`, one process, GTX 1650 SUPER.
+
+- **batch 2: 12 steps in 6.4 s -> 1,919 tok/s, peak VRAM 2,549 MiB.** Fits with 1.5 GiB to spare.
+- So the corrected statement is "fits at batch 2, not at batch 4" -- not "does not fit". The wall is the
+  batch a run needs, exactly as the earlier section says for every other rung.
+- 12 steps include warm-up, so 1,919 tok/s is a floor; the 2xT4 reading of the same body is 14,314 tok/s
+  (version 41, 20 steps, also warm-up dominated).
