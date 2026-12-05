@@ -12099,3 +12099,23 @@ means the price grows with horizon: verdict **keep**, and the grid now costs +1.
 Not claimed: that the price is exactly zero at 30,000 steps, or on a 49,152-token vocabulary, where the
 embedding is a 14x larger share of the parameters. The honest reading is that 8,000 steps cannot see a
 price below about 0.01 nats, and the price did not appear at either 2,000 or 8,000.
+## 2026-12-05 06:1x -- F1: the wide model's +0.18 penalty does NOT fall at 8.2M tokens, it grows
+
+T8.1's falsifier. At 2.0M tokens a width-for-depth substitution in the reference rung cost +0.18 nats, and
+the open hope was that the penalty was a variance effect that washes out by 8.2M tokens. It did not:
+
+    python -m bench.capacity_screen --rungs reference --wide --tokens 8.2e6 --seeds 1
+                                                    # logs/f1-variance-20261205-052148.log
+
+| arm | params | held-out nats at 8.2M tokens | wall | tok/s |
+|---|---|---|---|---|
+| reference (d 640, 6L) | 29.6M | **4.9926** | 864 s | 9,542 |
+| wide66M (wider, shallower) | ~66M | **5.2279** | ~3,100 s | ~10,800 |
+
+Paired penalty **+0.2353 nats** against the +0.18 measured at 2.0M tokens, i.e. the gap widened by a third
+as tokens grew, while the wide arm also burned 3.6x the wall clock. Gate was <= +0.05; verdict FAIL.
+Consequence, in writing: the variance term does not come back into `bench/scaling.py`, every ceiling
+projection keeps the compute-only law, and depth beats width at this scale and budget.
+
+Not claimed: anything about width at 10x more tokens (this is a 8.2M-token read on one seed, and the wide
+arm's step time was never separated from its 3.6x parameter count).

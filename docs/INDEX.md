@@ -206,7 +206,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (12101 lines, 772.9 KB)
+## docs/MEASURED.md (12121 lines, 774.2 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -660,6 +660,7 @@ authoritative for numbers.
   2026-12-05 01:0x -- the same integer facts in Lean 4, and the packing lemmas  #:12006
   2026-12-05 01:3x -- a real run with no `--steps` trained 100 steps and recorded it as the full arm  #:12043
   2026-12-05 03:0x -- the 4-bit tied embedding at 8,000 steps: +0.0034 nats, the same as at 2,000  #:12075
+  2026-12-05 06:1x -- F1: the wide model's +0.18 penalty does NOT fall at 8.2M tokens, it grows  #:12102
 
 ## docs/NUMBERS.md (70 lines, 10.0 KB)
   Numbers  #:1
@@ -799,7 +800,7 @@ authoritative for numbers.
   Proving the hand launch before spending quota  #:179
   The two hand-launchable configs  #:192
 
-## docs/RUNLOG.md (21 lines, 1.5 KB)
+## docs/RUNLOG.md (25 lines, 1.9 KB)
   Run log  #:1
 
 ## docs/SHIP.md (164 lines, 10.4 KB)

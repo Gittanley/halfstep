@@ -769,19 +769,19 @@ JOBS: dict[str, Job] = {
                 "--rung",
                 "smol135",
                 "--steps",
-                "60",
+                "400",
                 "--gpus",
                 "2",
                 "--amp",
                 "--log-every",
-                "10",
+                "50",
                 "--export",
                 "none",
                 "--save-every",
                 "2000",
             ]
         ],
-        tokens_per_seed=60 * 8 * 512,
+        tokens_per_seed=400 * 8 * 512,  # 400 steps: 60 was inside warmup and could not separate steady state
         rate=20_000.0,
         gate="record tok/s and peak VRAM at 97,615,872 params; the arm counts as measured only if it beats "
         "18,000 tok/s on 2xT4 (the 29.6M rung's 67,742 scaled by 29.6/97.6) and peak VRAM stays under "
