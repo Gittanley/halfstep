@@ -12177,3 +12177,16 @@ carried an older `CODE_STAMP` than the push; version 42 then spent ~6 h QUEUED b
 it was queued `status` said QUEUED every time, so the run looked like a hang. Two rules: upload
 `--code-only` and `push` in one command chain, and read `kaggle kernels logs` at the first
 ERROR/COMPLETE instead of polling status.
+
+## 2026-12-05 21:4x -- CORRECTION: a 2xT4 Kaggle session bills as ONE GPU-hour
+
+The section above divided twice. Kaggle bills wall clock per session, and a session that holds two T4s
+still costs one GPU-hour per hour -- the quota column climbed 0.03 h for the 2-minute, 2-GPU v41 run and
+0.00 h through the whole 6 h queue, which is what that looks like from the outside.
+
+- 400 steps in 168.5 s = 19,445 tok/s over both GPUs, and **168.5 s of quota**, not 337.
+- 20 G tokens at 19,445 tok/s = **285.7 h wall = 285.7 GPU-hours = 9.5 weeks of the 30 h/week quota.**
+- The paying unit for a plan is therefore the wall clock of the session, with the second T4 free.
+
+Everything else in the section above stands: PASS on both halves of the gate, 4,541 MiB peak, 0.86 of
+parameter scaling, loss 9.1223 -> 2.6977.
