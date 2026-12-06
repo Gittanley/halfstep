@@ -12154,3 +12154,26 @@ Protocol: `python -m trainer.train --rung smol135 --shards data/shards_enwik8 --
   batch a run needs, exactly as the earlier section says for every other rung.
 - 12 steps include warm-up, so 1,919 tok/s is a floor; the 2xT4 reading of the same body is 14,314 tok/s
   (version 41, 20 steps, also warm-up dominated).
+
+## 2026-12-05 21:31 -- f135-tok VERDICT: the flagship body runs the free clock at 19,445 tok/s
+
+Gate (declared in `tools/jobs.py` before the run): >= 18,000 tok/s on 2xT4 with peak VRAM < 15,000 MiB.
+
+Protocol: kernel version 42, `python -m tools.kaggle_drive push --rung smol135 --steps 400 --gpus 2 --amp
+--log-every 50 --export none --save-every 2000`, read back with `kaggle kernels logs`.
+97,686,144 params, world 2, batch 8 per worker = 8,192 tokens/step, fp16 AMP, `--no-deterministic`.
+
+- **400 steps in 168.5 s -> 19,445 tok/s**, peak VRAM **4,541 MiB**, loss 9.1223 -> 2.6977.
+- Verdict **PASS** on both halves of the gate (19,445 >= 18,000; 4,541 < 15,000).
+- Per GPU that is 9,722 tok/s against 37,314 for the 29.6M rung on one T4. The 3.30x parameter increase
+  costs 3.84x throughput, so the big body buys 0.86 of the tok/s that pure parameter scaling predicts:
+  ~14% efficiency loss at 30 layers, all of it batch-size (8 here, 8 there) and depth, not memory.
+- The honest consequence for the product: 20 G tokens at 19,445 tok/s is 285.7 h of wall clock on two
+  GPUs = **571 GPU-hours = 19 weeks of the 30 h/week free quota**. The earlier "82 GPU-hours on 2xT4"
+  projection in `docs/NUMBERS.md` was 7x optimistic and is now replaced with the measured number.
+
+Trap that cost the day (recorded so it is not repeated): version 38 failed in 8 s because the code dataset
+carried an older `CODE_STAMP` than the push; version 42 then spent ~6 h QUEUED before running, and while
+it was queued `status` said QUEUED every time, so the run looked like a hang. Two rules: upload
+`--code-only` and `push` in one command chain, and read `kaggle kernels logs` at the first
+ERROR/COMPLETE instead of polling status.
