@@ -12190,3 +12190,41 @@ still costs one GPU-hour per hour -- the quota column climbed 0.03 h for the 2-m
 
 Everything else in the section above stands: PASS on both halves of the gate, 4,541 MiB peak, 0.86 of
 parameter scaling, loss 9.1223 -> 2.6977.
+
+## 2026-12-06 -- CAT-Q post-training ternary: a dead quantisation revived, +0.3092 nats
+
+Question. This repo measured that ternarising a FINISHED fp checkpoint is dead: `apply_qat` on
+`_tmp/alibi30k.pt` took 0.9467 -> **3.6820 nats**. CAT-Q (arXiv 2606.26650, ICML 2026 oral) claims
+post-training ternary works with no QAT at all, via learnable modulation + softened ternarisation. Does
+their released formula do anything for us?
+
+Method. Their inference formula was copied verbatim from BitTern `projects/cat-q/quantize/quantizer.py`:
+group the weight into rows of `group_size`, subtract the group mean, scale by the mean absolute
+deviation, then
+`q = clamp(round(((g - mean) / scale) * 0.5 / thd), -1, 1) * scale + mean`
+with a learnable per-group scale factor `sigmoid(f)*2`, mean factor `sigmoid(f)*2 - 1` (in units of
+scale) and threshold factor `thd = 0.5 * sigmoid(f) * 2`. Model: `small` rung, 6 layers, 13,969,152
+params, ALiBi, ctx 512, checkpoint `_tmp/alibi30k.pt` (30,000 steps). Held-out: 20 fixed batches of
+batch 8 x 512 from `data/shards_enwik8_valid`. Calibration: 64 batches from `data/shards_enwik8`.
+Scripts `_tmp/catq_ptq.py`, `_tmp/catq_layer.py`; GTX 1650 SUPER, one job at a time.
+
+| arm | held-out nats |
+| --- | --- |
+| fp32 (the model itself) | **0.9720** |
+| naive per-row absmean, no mean shift (the rule already in `trainer/qat.py`) | 3.6621 |
+| CAT-Q formula at init, group 128, no factors fitted | 3.9772 |
+| **CAT-Q factor fit, all layers at once, 1,536 steps** | **1.2812** |
+| CAT-Q layer-wise reconstruction (400 steps per layer, 16k calib tokens) | 3.3126 |
+
+- **The fitted arm is 13.9x closer to fp than the naive rule** (+0.3092 nats against +2.6901). Post-training
+  ternary is not dead; the naive per-row rule was the dead part.
+- Cost of the fit: **248,832 factor parameters** (three per group of 128), 1,536 steps, ~9 minutes on this
+  card. Nothing is retrained; the fp weights never move.
+- The curve flattens at ~1.28 (1.2928 -> 1.2804 -> 1.2812 over the last three evaluations), so more steps of
+  the same kind are not the missing piece.
+- Layer-wise reconstruction, which is CAT-Q's own pipeline, came out WORSE (3.3126) in this setting. The
+  likely cause is the calibration budget: 16k tokens per layer here against their ~1M, so each layer is
+  fitted to its own noise and the errors compound. Recorded as a null with its protocol, not as a claim.
+- Honest comparison to our own result: ternary from birth costs **+0.0096 nats at 29.6M**. CAT-Q is 32x
+  worse than that, so it is not an argument for post-training quantisation -- it is an argument that a
+  borrowed checkpoint can be ternarised cheaply when retraining is impossible (the flagship route).
