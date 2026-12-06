@@ -12228,3 +12228,21 @@ Scripts `_tmp/catq_ptq.py`, `_tmp/catq_layer.py`; GTX 1650 SUPER, one job at a t
 - Honest comparison to our own result: ternary from birth costs **+0.0096 nats at 29.6M**. CAT-Q is 32x
   worse than that, so it is not an argument for post-training quantisation -- it is an argument that a
   borrowed checkpoint can be ternarised cheaply when retraining is impossible (the flagship route).
+
+## 2026-12-06 -- improving CAT-Q: 4x calibration, and a 400-step repair
+
+Same protocol as the section above (small rung, 13,969,152 params, 20 fixed held-out batches).
+
+| arm | calibration | steps | held-out nats | vs fp |
+| --- | --- | --- | --- | --- |
+| CAT-Q factors only (first run) | 262k tokens | 1,536 | 1.2812 | +0.3092 |
+| A: factors, 4x the calibration | 1,048,576 tokens | 1,536 | **1.2658** | +0.2938 |
+| B: A then repair of the fp masters | 1,048,576 tokens | 1,536 + 400 | **1.2052** | +0.2332 |
+| C: group 64 instead of 128 | not run | -- | -- | -- |
+
+- Four times the calibration data is worth **0.0154 nats**; it is real but small, and it costs nothing.
+- 400 repair steps at lr 1e-4 with the CAT-Q quantiser in place are worth **0.0606 nats** in ~2.5 minutes
+  of GPU. That arm is no longer post-training -- it trains the fp masters -- so it is quoted as
+  "CAT-Q + repair", which is honest QAT-lite against BitNet's 100B tokens.
+- Both levers point the same way: the residual gap to fp is a *weight-space* problem that a small amount of
+  optimisation fixes, not a quantiser-formula problem. QAT from birth (+0.0096) remains the ceiling.
