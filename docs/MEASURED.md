@@ -12246,3 +12246,24 @@ Same protocol as the section above (small rung, 13,969,152 params, 20 fixed held
   "CAT-Q + repair", which is honest QAT-lite against BitNet's 100B tokens.
 - Both levers point the same way: the residual gap to fp is a *weight-space* problem that a small amount of
   optimisation fixes, not a quantiser-formula problem. QAT from birth (+0.0096) remains the ceiling.
+
+## 2026-12-06 -- CAT-Q group size and the repair phase, on the borrowed base's own scale
+
+Continues the two CAT-Q sections above. Same protocol; arm C changes one knob, group 128 -> 64 (twice
+the factor parameters, 497,664 instead of 248,832).
+
+| arm | group | calibration | steps | held-out nats | vs fp |
+| --- | --- | --- | --- | --- | --- |
+| factors only | 128 | 1,048,576 tokens | 1,536 | 1.2658 | +0.2938 |
+| + 400 repair steps | 128 | 1,048,576 | 1,536 + 400 | 1.2052 | +0.2332 |
+| **factors + 400 repair steps** | **64** | 1,048,576 | 1,536 + 400 | **1.1594** | **+0.1874** |
+
+- Group 64 is worth **0.046 nats** over group 128 at the same step budget. The gap to fp is now
+  +0.1874, one third of what the naive rule was.
+- The borrowed-base run started with the same recipe (`_tmp/catq_smol.py`, SmolLM2-135M, 134,515,008
+  params loaded into TinyLM by `bench/llama_load.py`, fp held-out on wikitext2-test **2.9531 nats** =
+  19.2 perplexity over 20 fixed batches of 2 x 512). One alignment bug found on the way: logits[t]
+  predicts token t+1, so the loss is CE(logits, y) with y = w[1:], not CE(logits[:, :-1], y[:, 1:]).
+- Local step cost is the honest wall: **14 s/step** at batch 2, ctx 512, fp32 with the CAT-Q factors in
+  the backward (73 tok/s). The 512 + 200 step run is ~2.8 h and runs detached; its verdict lands in the
+  next section.
