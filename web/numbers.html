@@ -95,7 +95,8 @@
         <tr><td>the grid&#39;s price at 4,000 steps, matched</td><td>fp control <b>0.9674</b> vs ternary 1.0180 = <b>+0.0506</b> nats (was +0.0560 at 2,000); it shrinks 0.0054 per doubling while the fp control gains 0.0081, so most of the 4k arm&#39;s gain was the longer cosine</td><td><code>PYTHONPATH=. python -m tools.jobs run fp-decide4k --steps 4000 --seeds 1 --yes</code></td></tr>
 <tr><td>the ternary rule has a cheaper exact form</td><td class="n">(r&gt;=t)-(r&lt;=-t)<br>19 instructions vs 71</td>
           <td class="note">z3-proved for all reals, 400,009-point float32 grid, unicorn retired-instruction count</td></tr>
-        <tr><td>the MIDI model</td><td class="n">1,890,560 params, 0.45 MiB<br>1.3696 bits/token</td>
+        <tr><td>CAT-Q moved to SmolLM2-135M</td><td><b>does not transfer</b>: fp 3.1733 &rarr; ternary init 16.0862 &rarr; best post-training <b>5.3185 nats</b> (+2.15 from fp; our 14M model was +0.19); layer-wise reconstruction a complete null (final = init to 4 digits)</td><td><code>kaggle/catq_smol/catq_smol_layer.py</code> on 2xT4</td></tr>
+<tr><td>the MIDI model</td><td class="n">1,890,560 params, 0.45 MiB<br>1.3696 bits/token</td>
           <td class="note">vs order-3 Markov 2.905; two pieces below</td></tr>
         <tr><td>new pieces, sampled in the tab</td><td class="n">480 tokens in 0.5 s (921 tok/s)<br>1,200 in 0.6 s (2,058 tok/s)</td>
           <td class="note">midi.html's third card; 0.53 MiB table fetched, nothing uploaded; Python CPU path reads 60.4 tok/s</td></tr>

@@ -33,6 +33,7 @@ rather than dropped.
 | ternary against fp16, matched params and tokens | micro: 0.3651 vs 0.3481 nats (**+0.0170**), 28,776 vs 47,377 tok/s; tool EM 0.990 vs 0.920 at 5.3M | `--int` vs `--no-qat`, same shards/steps/seed | MEASURED `:4118-4215` |
 | ternary against fp16 at 29.6M | **+0.0096 nats** | the TinyStories ladder, both arms | MEASURED `## 2026-11-2x` |
 | post-training ternary on a finished checkpoint (CAT-Q) | fp 0.9720 -> **1.2812 nats** (+0.3092) with 248,832 fitted factors; the naive per-row rule that preceded it was 3.6621 | `python -u _tmp/catq_ptq.py` | MEASURED `## 2026-12-06 -- CAT-Q post-training ternary` |
+| CAT-Q moved to SmolLM2-135M | **does not transfer**: fp 3.1733 -> ternary init 16.0862 -> best post-training **5.3185 nats** (+2.15 from fp; the 14M model was +0.19); layer-wise reconstruction a complete null (final = init to 4 digits) | `kaggle/catq_smol/catq_smol_layer.py` on 2xT4 | MEASURED `## 2026-12-09` |
 | tool calls on a 5.3M model | `EXPR:` evaluates to gold on **80/80**, tool EM **0.990** vs plain EM 0.010 | `python -m bench.symbolic_math` harness | MEASURED `:4118` |
 | deterministic reruns | two 200-step `tiny` runs **byte-identical** loss lines | `python -m trainer.train --rung tiny --steps 200 --device cpu` twice, `cmp` | MEASURED `## 2026-12-02` W5 |
 | kernel rewrites are free, proven not asserted | STE 1.065x at **+0.0000 nats** (40-step loss lines byte-identical) | `python _tmp/ste_ab.py` | MEASURED `## 2026-12-02 23:2x` |

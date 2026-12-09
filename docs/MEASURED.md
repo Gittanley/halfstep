@@ -12267,3 +12267,37 @@ the factor parameters, 497,664 instead of 248,832).
 - Local step cost is the honest wall: **14 s/step** at batch 2, ctx 512, fp32 with the CAT-Q factors in
   the backward (73 tok/s). The 512 + 200 step run is ~2.8 h and runs detached; its verdict lands in the
   next section.
+
+## 2026-12-09 -- CAT-Q does NOT transfer to SmolLM2-135M by post-training (Kaggle 2xT4)
+
+Question: the CAT-Q recipe that ternarised our 14M model at +0.1874 nats -- does it survive on a
+borrowed 135M checkpoint (SmolLM2-135M, 134,515,008 params, loaded into TinyLM by
+`bench/llama_load.py`)? All runs on Kaggle T4 x2 (bills as ONE GPU-hour), `kaggle/catq_smol/`.
+
+| arm | held-out (nats) | cost |
+|---|---|---|
+| fp32, Kaggle eval data | 3.1733 | -- |
+| ternary at init, no fitting | 16.0862 | seconds |
+| layer-wise MSE reconstruction, 300 steps/layer, 1,048,576 calib tokens | 16.0862 | ~0.5 GPU-h |
+| joint end-loss fit: 4,096 steps lr 5e-3 + 512 repair lr 1e-4, group 64 | **5.3185** | ~1.2 GPU-h |
+
+Reading the table:
+
+- Layer-wise reconstruction is a COMPLETE null: the final number equals the init number to four
+  digits. Fitting each layer's factors by MSE against fp outputs left the model exactly as broken
+  as the raw ternary init. The cause chain: the init hole (16.4 nats local / 16.1 Kaggle) is made
+  of per-group outliers that Llama-family weights carry; the first ternarised layers feed garbage
+  activations onward, and each later MSE fit then reproduces garbage.
+- The joint end-loss fit is the only signal that recovers anything: 16.09 -> 5.32, and the curve
+  was still descending ~0.15 nats per 512 steps when the budget ended (train 4.44 vs held-out
+  5.38, so this is a method limit, not overfitting). Reaching even 4.0 would need tens of thousands
+  more steps -- and 5.32 nats is ~200 perplexity, unusable text.
+- Compare the 14M model, same recipe: fp 0.9720 -> 1.1594 (+0.1874). At 135M: +2.1452, 11x worse.
+  Our 14M checkpoint is tame (short training, no outlier channels); a 2T-token Llama checkpoint is
+  not. This is consistent with what the field does: TernaryQuench ships Qwen3.8-27B ternary after
+  **55 H200-hours of recovery training**, not 512 repair steps.
+
+Verdict: cheap post-training ternarisation of SmolLM2-135M is DEAD on this budget. The artifact
+route needs real recovery training (QAT from birth on a borrowed base, or a long fine-tune under
+the quantiser) -- i.e., the P12.5 path, not CAT-Q. Recorded honestly as the negative the
+price list promised.

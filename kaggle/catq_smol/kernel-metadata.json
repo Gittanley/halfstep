@@ -1,0 +1,17 @@
+{
+  "id": "__USER__/floatops-catq-smol",
+  "title": "floatops-catq-smol",
+  "code_file": "catq_smol_layer.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "dataset_sources": [
+    "ratormouse/floatops-code"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": [],
+  "enable_tpu": "false"
+}
