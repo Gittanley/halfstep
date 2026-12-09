@@ -178,3 +178,29 @@ def test_lowrank_attention_matches_the_dense_block_it_replaces():
     assert torch.allclose(got, want, atol=1e-6), (got - want).abs().max()
     # 6*r*d against the dense 4*d*d: equal at r = 2d/3, which is the matched point the arm runs at
     assert sum(m.weight.numel() for m in (lr.qa, lr.qb, lr.pa, lr.pb)) == 6 * 24 * 32
+
+
+def test_warm_start_refuses_a_geometry_mismatch(tmp_path):
+    """2026-12-09: --pos-enc's default (alibi) silently rebuilt a rope-trained warm start as an alibi
+    model; both Kaggle arms then trained on a broken forward and a GPU-hour was wasted. The
+    checkpoint's cfg is the truth about the weights, so the mismatch must be a refused run."""
+    from dataclasses import asdict
+
+    import torch
+
+    from trainer.configs import get
+
+    rung = get("tiny")
+    warm = tmp_path / "w.pt"
+    blob = asdict(rung.model)
+
+    args = _parser().parse_args(
+        ["--rung", "tiny", "--steps", "3", "--shards", "x", "--pos-enc", "table", "--warm-start", str(warm)]
+    )
+    torch.save({"model": {}, "step": 0, "cfg": blob}, warm)
+    _build_model(args, rung, "cpu")  # matching geometry: not refused
+
+    blob["pos_enc"] = "rope"
+    torch.save({"model": {}, "step": 0, "cfg": blob}, warm)
+    with pytest.raises(SystemExit, match=r"pos_enc.*rope"):
+        _build_model(args, rung, "cpu")

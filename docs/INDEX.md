@@ -206,7 +206,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (12121 lines, 774.2 KB)
+## docs/MEASURED.md (12303 lines, 774.4 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -661,12 +661,20 @@ authoritative for numbers.
   2026-12-05 01:3x -- a real run with no `--steps` trained 100 steps and recorded it as the full arm  #:12043
   2026-12-05 03:0x -- the 4-bit tied embedding at 8,000 steps: +0.0034 nats, the same as at 2,000  #:12075
   2026-12-05 06:1x -- F1: the wide model's +0.18 penalty does NOT fall at 8.2M tokens, it grows  #:12102
+  2026-12-05 13:40-18:30 -- the flagship body runs on 2xT4 (and a Kaggle queue trap)  #:12123
+  2026-12-05 21:0x -- the flagship body fits THIS card at batch 2  #:12144
+  2026-12-05 21:31 -- f135-tok VERDICT: the flagship body runs the free clock at 19,445 tok/s  #:12158
+  2026-12-05 21:4x -- CORRECTION: a 2xT4 Kaggle session bills as ONE GPU-hour  #:12181
+  2026-12-06 -- CAT-Q post-training ternary: a dead quantisation revived, +0.3092 nats  #:12194
+  2026-12-06 -- improving CAT-Q: 4x calibration, and a 400-step repair  #:12232
+  2026-12-06 -- CAT-Q group size and the repair phase, on the borrowed base's own scale  #:12250
+  2026-12-09 -- CAT-Q does NOT transfer to SmolLM2-135M by post-training (Kaggle 2xT4)  #:12271
 
-## docs/NUMBERS.md (70 lines, 10.0 KB)
+## docs/NUMBERS.md (72 lines, 10.6 KB)
   Numbers  #:1
   1. What is measured  #:14
-  2. Check it yourself  #:50
-  3. The pages  #:61
+  2. Check it yourself  #:52
+  3. The pages  #:63
 
 ## docs/OPERATORS.md (90 lines, 10.6 KB)
   OPERATORS -- the operator ledger and the end-to-end step  #:1

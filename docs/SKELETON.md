@@ -15,18 +15,19 @@ that needs the body.
     @staticmethod def backward(ctx, do)  #:55  
   def attn(q, k, v)  #:68  Autograd wrapper: fused forward, torch backward for now.
 
-# trainer/configs.py (88 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
-  @dataclass(frozen=True) class Rung  #:22  
-  def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:30  
-  TINY = ...  #:39
-  MICRO = ...  #:40
-  SMALL = ...  #:43
-  REFERENCE = ...  #:45
-  SMOL135 = ...  #:51
-  LADDER = ...  #:56
-  def with_vocab(rung, vocab)  #:59  Same rung with a different tokenizer vocabulary. The embedding and the tied head are the
-  def get(name)  #:69  
-  def regime(rung)  #:77  Parameter and MAC shares. These are the numbers that decide transfer.
+# trainer/configs.py (135 lines) -- trainer/configs.py -- the named rungs of the ladder, in one place.
+  @dataclass(frozen=True) class Rung  #:23  
+  def _rung(name, d, layers, heads, ffn, ctx, trust, lr, batch, seq)  #:31  
+  TINY = ...  #:40
+  MICRO = ...  #:41
+  SMALL = ...  #:53
+  REFERENCE = ...  #:54
+  SMOL135 = ...  #:59
+  SMOL135B = ...  #:78
+  LADDER = ...  #:100
+  def with_vocab(rung, vocab)  #:103  Same rung with a different tokenizer vocabulary. The embedding and the tied head are the
+  def get(name)  #:114  
+  def regime(rung)  #:122  Parameter and MAC shares. These are the numbers that decide transfer.
 
 # trainer/cost_model.py (194 lines) -- trainer/cost_model.py -- exact MAC accounting for one training step.
   @dataclass(frozen=True) class Cfg  #:16  
@@ -618,23 +619,26 @@ that needs the body.
     def __init__( self, params, rule="adam", lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.1, c=None, b=None, total=None )  #:89  
     @torch.no_grad() def step(self, closure=None)  #:114  
 
-# trainer/train.py (810 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
+# trainer/train.py (856 lines) -- trainer/train.py -- the runnable entry point for a rung of the ladder.
   def _build_eval(args, rung, train_cfg=None)  #:36  Fixed held-out batches, or None when eval is off.
   def _make_on_step(args, model, opt, ev, dev, train_cfg, source, ctrl=None)  #:49  Per-step logging plus periodic held-out eval and checkpointing.
   def _add_model_flags(ap)  #:75  Flags that change the model or its numerics, kept out of main() to stay readable.
-  def _build_model(args, rung, dev)  #:201  Rung config, with the FFN optionally replaced by routed experts.
-  def _report(hist, dt, rung, dev, world=1, cfg=None)  #:247  Throughput, peak memory and the loss span, printed once per run.
-  def _train_cfg(rung, args, dev)  #:259  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
-  def _compile(model, on)  #:278  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
-  def _opt_name(name)  #:284  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
-  def _parser()  #:291  Every flag in one place; main() stays under the linter's statement limit.
-  _RDZV_PORT = ...  #:466
-  def _ddp_worker(rank, world, argv)  #:469  One Windows worker: mp.spawn cannot pass the process group, only the environment.
-  def _ddp_cmd(gpus, argv)  #:477  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
-  def _init_dist(gpus, cuda, argv=None)  #:493  (rank, world, local) and the process group. --gpus N relaunches the whole command under
-  def _device(args, world, local)  #:520  
-  def _refuse_silent_flags(args, start, rung=None): # noqa: PLR0912, PLR0915  #:528  Flags whose effect is invisible unless another flag is set: refuse them instead of running the wrong arm.
-  def main(argv=None): # noqa: PLR0915, PLR0912 -- the extra statements are the flags that refuse to run wrong arms  #:687  
+  _GEOMETRY = ...  #:201
+  def _fmt_cfg(fields, cfg) -> str  #:223  Render the given ModelCfg fields from a cfg object or its asdict.
+  def _check_warm_geometry(args, cfg) -> None  #:229  Refuse a warm start whose checkpoint geometry disagrees with the flags.
+  def _build_model(args, rung, dev)  #:248  Rung config, with the FFN optionally replaced by routed experts.
+  def _report(hist, dt, rung, dev, world=1, cfg=None)  #:295  Throughput, peak memory and the loss span, printed once per run.
+  def _train_cfg(rung, args, dev)  #:307  Rung config plus the command line's overrides. The LR schedule is defined against --steps, so
+  def _compile(model, on)  #:326  Compile the training path only: checkpoints, parameter counting and evaluation stay on the eager
+  def _opt_name(name)  #:332  Argparse type: the classifiers are fixed but `rule_*` names come from trainer/steopt.py.
+  def _parser()  #:339  Every flag in one place; main() stays under the linter's statement limit.
+  _RDZV_PORT = ...  #:514
+  def _ddp_worker(rank, world, argv)  #:517  One Windows worker: mp.spawn cannot pass the process group, only the environment.
+  def _ddp_cmd(gpus, argv)  #:525  Child command line for torchrun. argv is the caller's list, not sys.argv: a Kaggle kernel calls
+  def _init_dist(gpus, cuda, argv=None)  #:541  (rank, world, local) and the process group. --gpus N relaunches the whole command under
+  def _device(args, world, local)  #:568  
+  def _refuse_silent_flags(args, start, rung=None): # noqa: PLR0912, PLR0915  #:576  Flags whose effect is invisible unless another flag is set: refuse them instead of running the wrong arm.
+  def main(argv=None): # noqa: PLR0915, PLR0912 -- the extra statements are the flags that refuse to run wrong arms  #:733  
 
 # bench/__init__.py (0 lines)
 
@@ -4252,7 +4256,7 @@ that needs the body.
   def test_leave_one_out_flags_a_point_that_leaves_the_law()  #:23  
   def test_three_points_do_not_identify_the_law()  #:33  
 
-# tests/test_train_flags.py (180 lines)
+# tests/test_train_flags.py (206 lines)
   def args(*extra)  #:8  
   def test_boundary_without_qat_is_refused()  #:12  
   def test_qat_or_boundary_on_the_int_path_is_refused()  #:17  
@@ -4268,6 +4272,7 @@ that needs the body.
   def test_ce_stride_slices_positions_before_the_head_and_still_aligns_targets()  #:109  
   def test_lowrank_ffn_is_exactly_a_rank_r_dense_ffn_after_merging()  #:135  
   def test_lowrank_attention_matches_the_dense_block_it_replaces()  #:157  
+  def test_warm_start_refuses_a_geometry_mismatch(tmp_path)  #:183  
 
 # tests/test_train_once.py (31 lines)
   def test_the_hero_budget_is_one_epoch_at_the_pinned_parameter_count()  #:6  

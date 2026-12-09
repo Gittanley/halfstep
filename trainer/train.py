@@ -198,6 +198,53 @@ def _add_model_flags(ap):
     )
 
 
+_GEOMETRY = (
+    # fields that change what the WEIGHTS mean; a warm start onto a different geometry is a silent
+    # broken forward (the 2026-12-09 --pos-enc incident). ctx and training-only fields stay free.
+    "vocab",
+    "d",
+    "layers",
+    "heads",
+    "ffn",
+    "tied",
+    "share_attn",
+    "share_mlp",
+    "n_kv",
+    "n_experts",
+    "swiglu",
+    "norm",
+    "norm_eps",
+    "pos_enc",
+    "rope_theta",
+    "rot",
+)
+
+
+def _fmt_cfg(fields, cfg) -> str:
+    """Render the given ModelCfg fields from a cfg object or its asdict."""
+    vals = [cfg[f] if isinstance(cfg, dict) else getattr(cfg, f) for f in fields]
+    return " ".join("%s=%r" % (f, v) for f, v in zip(fields, vals, strict=True))
+
+
+def _check_warm_geometry(args, cfg) -> None:
+    """Refuse a warm start whose checkpoint geometry disagrees with the flags.
+
+    2026-12-09: the --pos-enc default (alibi) silently rebuilt a rope-trained warm start as an
+    alibi model; both Kaggle arms then trained on a broken forward and a GPU-hour was wasted.
+    The checkpoint's cfg is the truth about the weights, so a mismatch is a refused run, not a
+    warning.
+    """
+    if not args.warm_start:
+        return
+    blob_cfg = torch.load(args.warm_start, map_location="cpu", weights_only=True)["cfg"]
+    bad = {f: (blob_cfg[f], getattr(cfg, f)) for f in _GEOMETRY if f in blob_cfg and blob_cfg[f] != getattr(cfg, f)}
+    if bad:
+        raise SystemExit(
+            "warm start %s was trained with %s; the flags would build %s. Pass the matching flags "
+            "or drop the ones that disagree." % (args.warm_start, _fmt_cfg(bad, blob_cfg), _fmt_cfg(bad, cfg))
+        )
+
+
 def _build_model(args, rung, dev):
     """Rung config, with the FFN optionally replaced by routed experts."""
     cfg = rung.model
@@ -236,6 +283,7 @@ def _build_model(args, rung, dev):
         cfg = dataclasses.replace(cfg, init_std=args.init_std)
     if args.subln:
         cfg = dataclasses.replace(cfg, subln=True)
+    _check_warm_geometry(args, cfg)
     model = TinyLM(cfg).to(dev)
     if cfg.rot:
         from trainer.rotate import rotate_model  # noqa: PLC0415  (only when asked for)
@@ -555,9 +603,7 @@ def _refuse_silent_flags(args, start, rung=None):  # noqa: PLR0912, PLR0915
     if args.ce_stride < 1:
         raise SystemExit("--ce-stride must be >= 1 (1 = every position, the default)")
     if args.ce_stride > 1 and getattr(args, "int_gemm", False):
-        raise SystemExit(
-            "--ce-stride with --int-gemm is not wired: the integer head packs a fixed [B,T] tile"
-        )
+        raise SystemExit("--ce-stride with --int-gemm is not wired: the integer head packs a fixed [B,T] tile")
     if args.step_mask_reach_cap != 9.0 and not args.step_mask_reach:
         raise SystemExit(
             "--step-mask-reach-cap bounds --step-mask-reach, which is not given: the cap would change nothing."
