@@ -1,0 +1,2 @@
+# the OpenTimestamps proof is checked against these exact bytes
+proofs/*.tsv -text

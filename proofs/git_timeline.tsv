@@ -1,0 +1,320 @@
+e360dd088e21b9844930ab9929baeb0adf1ccd24 2026-12-09T12:24:05+03:00 2026-12-09T12:24:05+03:00 train: refuse a warm start whose geometry the flags would change
+c95f6cc9ab03a7be550f7f0493e46bb3c0cc107f 2026-12-09T09:00:10+03:00 2026-12-09T09:00:10+03:00 train: refuse a warm start whose geometry the flags would change
+6a35bcd21c867fad20dc8597771adc77cfbe24c2 2026-12-09T04:56:49+03:00 2026-12-09T04:56:49+03:00 WIP on master: 8a202b0 catq on smol135m: layerwise is a null, joint post-training stalls at 5.32 nats -- the negative
+23740ec8d11db6bdcb0826fb7c47b77841fa917c 2026-12-09T04:56:49+03:00 2026-12-09T04:56:49+03:00 index on master: 8a202b0 catq on smol135m: layerwise is a null, joint post-training stalls at 5.32 nats -- the negative
+8a202b08200d66a3fd82fdd5a9855bd88690ca26 2026-12-09T04:56:17+03:00 2026-12-09T04:56:17+03:00 catq on smol135m: layerwise is a null, joint post-training stalls at 5.32 nats -- the negative
+dfd495619c7b10b44236e48db63c9140ba2732d3 2026-12-08T06:17:09+03:00 2026-12-08T06:17:09+03:00 measured: CAT-Q group 64 + repair reaches +0.1874 nats; 135M ternarisation started (14 s/step local)
+415350c269aca7297a4475f7eec57886c3c61577 2026-12-06T17:16:15+03:00 2026-12-06T17:16:15+03:00 measured: 4x calibration is worth 0.0154 nats, 400 repair steps 0.0606 -- CAT-Q + repair reaches +0.2332
+4d714f857e6711ef6d389843e5c3be55344fd9c6 2026-12-06T16:45:14+03:00 2026-12-06T16:45:14+03:00 numbers: add the CAT-Q post-training row
+4f090c0c56db1cbe1322d9056b6b3f8b2352f0f1 2026-12-06T16:44:55+03:00 2026-12-06T16:44:55+03:00 measured: CAT-Q post-training ternary cuts 3.6621 nats to 1.2812 on our checkpoint (+0.3092 from fp)
+a0992a8bc7388cc6edbb212b6d3565c69847d464 2026-12-06T16:14:19+03:00 2026-12-06T16:14:19+03:00 fix: a 2xT4 Kaggle session bills one GPU-hour, so 20 G flagship tokens is 9.5 quota weeks not 19
+27dffdbcad2831d4628e8bf17de80618ff93b5ad 2026-12-06T16:11:46+03:00 2026-12-06T16:11:46+03:00 measured: f135-tok PASS -- the flagship body runs 2xT4 at 19,445 tok/s, 4,541 MiB; 20 G tokens is 19 quota weeks
+b462b534f02595a218b41af641e363340f4b89da 2026-12-05T20:46:28+03:00 2026-12-05T20:46:28+03:00 measured: the 97.7M body fits this 4 GB card at batch 2 (2,549 MiB, 1,919 tok/s)
+216f2404a39330c5497804e0262f5d04c6e0faf1 2026-12-05T18:29:26+03:00 2026-12-05T18:29:26+03:00 measured: the smol135 body fits 2xT4 at 4.5 GiB; 14,314 tok/s over 20 warm-up steps; the 400-step reading is still queued
+564db8624b3b154069e9886cee7a5e56c03a37aa 2026-12-05T07:14:44+03:00 2026-12-05T07:14:44+03:00 measured: F1's wide penalty grows to +0.2353 nats at 8.2M tokens; depth beats width
+8928c3547af988be00a1e690409d3d0c0b05d6cc 2026-12-05T03:17:25+03:00 2026-12-05T03:17:25+03:00 measured: the 4-bit tied embedding is +0.0034 nats at 8,000 steps, keep it
+7e1230c6c4e5c14f542939ec99ba287dcbb678d3 2026-12-05T01:27:02+03:00 2026-12-05T01:27:02+03:00 jobs: refuse a real run whose stages carry {steps} with no --steps given
+0d19b5b93405fd3c45f0e57f2e99e8b9404653fb 2026-12-05T01:17:06+03:00 2026-12-05T01:17:06+03:00 jobs: price --qat-emb4 and the small rung's QAT factor, register emb4-8k
+bd3f7dc585b42d24c2a86f64c86164c15c42b27e 2026-12-05T01:08:43+03:00 2026-12-05T01:08:43+03:00 proofs: packing lemmas, and the math note typeset with MiKTeX
+bde0934db29683d5e174b3fa15cbc171ee9a6343 2026-12-05T01:02:12+03:00 2026-12-05T01:02:12+03:00 proofs: the same integer facts in Lean 4, checked by the kernel
+d12aeaba6a0177937c9503f746f44b6bc16a9402 2026-12-05T00:56:12+03:00 2026-12-05T00:56:12+03:00 proofs: prove the coder's collapse, doubling, exit and renorm-bound lemmas in z3
+100a42e36c5a6730bc1213b8e4f8b536176917fb 2026-12-05T00:05:54+03:00 2026-12-05T00:05:54+03:00 measure: the 4-bit embedding grid is free at 2,000 steps
+1ff93e392285de0ee068c5c880dd7a6621ccfddb 2026-12-04T23:28:24+03:00 2026-12-04T23:28:24+03:00 bench: graph_step captures, measures a null, and names the int-path blocker
+94f345f79e085cf4ef166483c4c7ecdc067b5f13 2026-12-04T21:01:38+03:00 2026-12-04T21:01:38+03:00 WIP on master: 731c4f7 bench: joules per full training step, not just per GEMM
+ee388c5be9ba06c8e588d5b19277bb558dde058a 2026-12-04T21:01:38+03:00 2026-12-04T21:01:38+03:00 index on master: 731c4f7 bench: joules per full training step, not just per GEMM
+731c4f7615ed2c5e370e438fb4036bb430766ccc 2026-12-04T21:00:46+03:00 2026-12-04T21:00:46+03:00 bench: joules per full training step, not just per GEMM
+79539389ee405e804ca6a69ada9e01befb4d198b 2026-12-04T20:20:04+03:00 2026-12-04T20:20:04+03:00 bench: measure GPU joules per MAC, ternary int against fp32
+1961b52fdab0de7a4e47188a9ee348f53285be04 2026-12-04T16:24:28+03:00 2026-12-04T16:24:28+03:00 fix(docs): the peak working set column was two processes; decode is 13,960-15,840 KiB, encode 14,012-15,964; fp control at 4,000 steps 0.9674 prices the grid at +0.0506
+69101775e7f89973f98095fe696a554fcb5630e8 2026-12-04T15:21:23+03:00 2026-12-04T15:21:23+03:00 feat(bench): paired fp control at 0.9755 nats attributes the 2,000-step miss to the grid (+0.0560) and not the schedule
+da7aff10858bab2a2cb035430132549bb67d26f0 2026-12-04T14:02:44+03:00 2026-12-04T14:02:44+03:00 feat(bench): 4,000 steps of ternarise-then-continue reach 1.0180 nats, crossing the 1.03 keep line
+ba3edfa998579e4ecda3c2967ea7559bbfb80dfe 2026-12-04T13:03:44+03:00 2026-12-04T13:03:44+03:00 feat(bench): load a Llama checkpoint into TinyLM, gated at 4.8e-05 against transformers
+a49c20a80e41fe71f67ef0320a07f1d8a6a4b6ce 2026-12-04T12:43:08+03:00 2026-12-04T12:43:08+03:00 feat(wasm): rope positions and grouped KV heads in the kernel
+6991b79c721c585eb95142934de036571b11b6b0 2026-12-04T12:05:15+03:00 2026-12-04T12:05:15+03:00 docs: publish the plan, the measurements and the pages only
+e50a151263b806083efe7dba1cf4519c7970d74b 2026-12-04T09:42:34+03:00 2026-12-04T09:42:34+03:00 chore: untrack internal logs, rasters and agent docs
+3de5888760701888ff2e80bd2dc6bd197477fe1d 2026-11-30T05:04:21+03:00 2026-11-30T05:04:21+03:00 halfstep: publish the working tree
+f7c8f5697fc96e517bbb9b96ca41d8895e8aac04 2026-11-30T04:55:49+03:00 2026-11-30T04:55:49+03:00 halfstep: publish the working tree
+18d5bd6362006e04fa70c41144cd70b6ee5715b7 2026-11-30T04:24:16+03:00 2026-11-30T04:24:16+03:00 halfstep: publish the working tree
+b57974e8e040e76d230402acfad553e244f399b7 2026-11-30T04:19:44+03:00 2026-11-30T04:19:44+03:00 halfstep: publish the working tree
+798356e271cdb3c1763673fe05648172b28719f9 2026-11-30T00:40:35+03:00 2026-11-30T00:40:35+03:00 halfstep: publish the working tree
+116d3655f17f4c61c90f7775d51122b452037915 2026-11-30T00:17:57+03:00 2026-11-30T00:17:57+03:00 halfstep: publish the working tree
+1cd075f398cd4f7e3fcd0bf5b14f7bb29deeb464 2026-11-29T23:19:54+03:00 2026-11-29T23:19:54+03:00 halfstep: publish the working tree
+027b01d9bc378f618885efca362df03b33637632 2026-11-29T22:55:19+03:00 2026-11-29T22:55:19+03:00 halfstep: publish the working tree
+8471440e4dee732d71aea435edf47b8b28faf2e1 2026-11-29T22:55:02+03:00 2026-11-29T22:55:02+03:00 halfstep: publish the working tree
+45440ae181d1f4478bd29989cee5c19d76545692 2026-11-29T22:53:57+03:00 2026-11-29T22:53:57+03:00 demo: fresh seed per click, and the token slider now grows the prose; README drops the CLI name
+ce1cf702d6b9f55ac5da2804e3a1ce626bbd0645 2026-11-29T21:52:33+03:00 2026-11-29T21:52:33+03:00 docs: one-click demo page and its public copy; README attribution and demo instructions
+4d84eed494dd6a6d35ac22d8dc416718e73c6624 2026-11-29T21:33:47+03:00 2026-11-29T21:33:47+03:00 halfstep: browser demo (wasm kernel, BPE tokenizer, one-click page), arch screen, MATH 1.52
+4265b03a5b23c8044bf068810721c08bedd841b1 2026-11-27T00:04:41+03:00 2026-11-27T00:04:41+03:00 docs: handoff for the next session -- running GPU chain, how to judge it, and the rules that stopped wasted runs
+3900608ada349ceebe27136084f354693f642c72 2026-11-27T00:04:02+03:00 2026-11-27T00:04:02+03:00 docs: MATH tier-0 rows for the Muon MAC count and the linear p-drift law
+d4f74124ac0a558d84cc373ad06594f0a0fff31c 2026-11-27T00:03:12+03:00 2026-11-27T00:03:12+03:00 bench: Muon reuse arms (recompute the polar every 2 or 4 steps) and a CPU test for the cache; eight arms at equal wall clock
+ee6c7bdb6ccae699729fdd3b08b80dd5a17dd420 2026-11-27T00:01:43+03:00 2026-11-27T00:01:43+03:00 docs: the boundary threshold mass grows linearly in step count, which is why an aggressive amplitude leaves its optimum band by itself
+ca7d493d48594b6a7a8bb5be3d463770ade76297 2026-11-27T00:01:11+03:00 2026-11-27T00:01:11+03:00 bench: Muon overhead is 20.6% of a reference step and is pure MACs; sketched polar has cosine 0.000 to the exact one, so the cheap-polar family is closed
+a3a77d094f4a9ad5ff5214271007aef2f9f367d4 2026-11-26T23:56:29+03:00 2026-11-26T23:56:29+03:00 docs: PLAN X.5 Muon second pass - refit coefficients beat stock at one fewer iteration; fusion is not the lever
+4f5f2b70cee828d19b9f17056446fd829b43747f 2026-11-26T23:55:55+03:00 2026-11-26T23:55:55+03:00 bench: Muon's orthogonalisation is a scalar polynomial map; the stock coefficients are tuned for five steps and saturate at four, so a four-step refit is 2.6x tighter at 80% cost; equal-wall-clock arms queued
+fe4e1f41c7a467573f85ebc21a5ee632fb368d08 2026-11-26T23:39:01+03:00 2026-11-26T23:39:01+03:00 bench: the boundary cliff is a collapse (flip rate falls 100x at a=1), not excess churn
+1e32aac889c9005c8abcbc7a1073db435413d6f3 2026-11-26T23:37:00+03:00 2026-11-26T23:37:00+03:00 bench+trainer: corner audit on the ternary hot path (E1/E3 exact, E2 free, the (g/b)^2 term is not), boundary controller holding the amplification G, PLAN Part X (MegaAlgo)
+638073ae6e7a694793ce19916ec34fe5cd50b7cb 2026-11-26T22:55:36+03:00 2026-11-26T22:55:36+03:00 bench: positive-control suite for every mining tool, priced before launch; power is a property of the effect shape; the interaction blind spot hides no telemetry channel
+a0f24758d60e6b66699d1a3c7af62cedede8154b 2026-11-26T21:40:28+03:00 2026-11-26T21:40:28+03:00 bench: rewrite the boundary surface in the predicted amplification; s has no main effect, a*s does (t 2.54, resid below the seed gap)
+030ee21380e5f80eb690fbbefa097d888c3cc358 2026-11-26T21:35:55+03:00 2026-11-26T21:35:55+03:00 bench: closed form for the boundary lever's peak gradient multiplier (1+a)/(1+a(2p-1)) -- the a=1.0 cliff is the row normalisation, and the (a,s) surface must interact
+7b761af1ed8c40a1214da1c6923ab92b8c85bda0 2026-11-26T21:32:52+03:00 2026-11-26T21:32:52+03:00 docs: the amplitude curve has an interior optimum near 0.9 and a 0.204-nat cliff at 1.0 -- the plane's corner is falsified
+1a7421a3563d281e219a1bc2ff93f86dddc16a5f 2026-11-26T21:19:12+03:00 2026-11-26T21:20:05+03:00 docs: PLAN IX.7 status + IX.8 the setting the surface proposes and the two arms that gate it
+03dd40efb41efd8021ce12873aeb38de09f6f9b4 2026-11-26T21:18:07+03:00 2026-11-26T21:18:07+03:00 docs: pooled 64-arm boundary plane (-0.1013 a, +0.2339 s) and why the same knobs vanish in the cross-rule matrix
+d73afd837be1497510a1e8d5bf9c712a677b9147 2026-11-26T21:15:30+03:00 2026-11-26T21:15:30+03:00 docs: PLAN IX.7 status -- S1 landed, S2 failed with a passing control, the dense sweep is the route that works (plane in a and s)
+3e15bcf7c0cca5b9301143dbe399f20ac04c47e8 2026-11-26T21:14:06+03:00 2026-11-26T21:14:06+03:00 docs: the boundary surface is a plane in (amplitude, width) and the width is worth as much as the amplitude; amplitude slope is not reproducible across tables
+35e2112d38e6cfc48441624f0c73d69ce0b517e6 2026-11-26T21:04:38+03:00 2026-11-26T21:04:38+03:00 bench: refuse a boundary amplitude outside [0, 1] before paying for the points (ternary_boundary raises above 1)
+227952b09d8246faf711eb1f88ff0e9795dc064d 2026-11-26T21:01:15+03:00 2026-11-26T21:01:15+03:00 docs: the designed LHS table prices the ternary boundary amplitude as a line (MAE 0.0057) and shows the ordering in a is stable across the run, not horizon-dependent
+559166b15c294beb733303db3f1609bb839d72f7 2026-11-26T20:49:52+03:00 2026-11-26T20:49:52+03:00 bench: designed LHS knob sweep + surface reader (quad/GAM/tree/PySR) with positive and flat controls; dead-knob guard; first table: loss is linear in the ternary boundary amplitude, and the optimum moves with horizon
+658c69a753fb589f7965699fc0645d28e5798a12 2026-11-26T19:57:05+03:00 2026-11-26T19:57:05+03:00 bench: pose the inverse problem on the banked design matrix (ridge 0.2123 vs the 0.008 gate, control passes, 2 rows per varied knob value against 11 needed)
+cb2a4668792f3c1e3fd261d8e8849a2878e91832 2026-11-26T19:47:25+03:00 2026-11-26T19:47:25+03:00 plan: Part IX math methodology (inverse problem, one job+control+gate per package); bench/knob_table.py builds logs/arms.jsonl (163 rows) and its self-test shows a quadratic surface finds a known knob optimum where a tree surrogate lands 0.018 below truth
+4e5594f88e1ee8cfc675de1e6516548779afcc1d 2026-11-26T19:34:47+03:00 2026-11-26T19:34:47+03:00 plan: Part VIII.D corrects the two suggestion analyses (distillation blocked by vocab 50304 vs 8192; MTP mechanism 3 falsified by our own extra Block, mechanism 2 supported by the lambda monotonicity, mechanism 1 priced at 32 min)
+4fc2e29d84a6a0f98decf33a10ccef9f443340d8 2026-11-26T19:27:43+03:00 2026-11-26T19:27:43+03:00 plan: Part VIII triages the third suggestion set (MTP and equal-size distillation already closed, EMA/SubLN/RoPE/gated attention/KV sharing/asymmetric K8-V4/GRPO priced with gates)
+4c0747a5135d70dd1d87b9a44adc306cc901c586 2026-11-26T19:09:05+03:00 2026-11-26T19:09:05+03:00 math: no telemetry channel adds information beyond the loss curve; a 6-number curve summary beats the 28-point curve
+94904fd8b69e3f7c206e13d2146fc15f8f253f52 2026-11-26T19:07:38+03:00 2026-11-26T19:07:38+03:00 math: five structure finders on the 123-channel telemetry db - leave-one-run-out favours rules, leave-one-ARM-out reverses it (arm identification, not a law)
+59acaed907d630afd55e4d20cb31c5e929200466 2026-11-26T18:35:42+03:00 2026-11-26T18:35:42+03:00 measure: batch-16 penalty is +0.083 nats after the head-cache fix (was +0.25 with the stale int8 head)
+ccadfeec53645f5a296ed85094f507b1be657e46 2026-11-26T17:48:54+03:00 2026-11-26T17:48:54+03:00 fix: the int8 head cached its weight on _version, which a fused kernel write never bumps (200-step loss 7.7452 -> 4.0387)
+c154022c186b5bc640afe6f458349725935faadc 2026-11-26T17:18:26+03:00 2026-11-26T17:18:26+03:00 fix: keep rule_* updates on the torch path behind int gradients (the fused kernel stalls there: 7.75 vs 4.11 nats at step 200)
+34270e93cde1fa3fdb97416f1242726bd5259308 2026-11-26T16:22:04+03:00 2026-11-26T16:22:04+03:00 notes: six numeric probes find no int-path bug (dw 1.3%, dx exact, tiny int+GQA trains); int_head is the whole GQA forward cost
+be739416803e93866ec9432534146a0f056dd76a 2026-11-26T15:39:17+03:00 2026-11-26T15:39:17+03:00 docs: v25's exported ladder shows the Kaggle deficit is present at the first checkpoint and constant, not a late plateau
+df4b467c03910cccea0ee373ec39d3c8978d9b85 2026-11-26T15:27:16+03:00 2026-11-26T15:27:16+03:00 docs: after the optimiser kernel the step has a GPU wall and a CPU wall at the same height; --compile is 1.53x slower and loss-invalid on the int path
+b0f9cf659e0bf224ab975d2497c121de87a0b7b4 2026-11-26T15:19:42+03:00 2026-11-26T15:19:42+03:00 bench: patch_delta --only {blocks,tables} (split the rank-r patch by tensor family); ignore fetched kaggle/v25
+e65fff29551000b178e06118bfdf9acefd632e78 2026-11-26T15:19:29+03:00 2026-11-26T15:19:29+03:00 trainer: fused optimiser kernel -- 280.8 -> 204.3 ms per reference step (1.37x), launches 5,488 -> 1,095
+4d719d2293c51d74461323436edfe28c3efacb35 2026-11-26T13:39:05+03:00 2026-11-26T13:39:05+03:00 bench: fit_scales rebuilds a file's own structure (any GQA artifact raised Missing key qkv.weight); trainer: --fresh-opt discards saved moments on resume
+fd282953be48c0ddbda1fe9a417f6adb62ad84cc 2026-11-26T12:50:41+03:00 2026-11-26T12:50:41+03:00 bench: why int8 KV is free - 4.2x damping KV->block output, quadratic in logit drift, and the exactness is not QAT
+219dd50b097b1f8f477c7059b86ea4559b6e9274 2026-11-26T12:42:41+03:00 2026-11-26T12:42:41+03:00 bench: K3 stacks with GQA - int8 KV free on the n_kv=2 checkpoint too, 15.3x fewer cache bytes; bit-width frontier is per-model
+064531bec6853c7c39cb4f1b10799643854ee379 2026-11-26T11:14:23+03:00 2026-11-26T11:14:23+03:00 bench: K3 closed PASS - int8 KV costs 0.000033 nats for -74% cache bytes, 4 bits 0.0027, 3 bits fails
+9d25cc2a5ee17374e3992b08863c9df7bac95528 2026-11-26T11:10:32+03:00 2026-11-26T11:10:32+03:00 bench: A10 closed FAIL - relative-weight-noise drift is an architecture statistic, not a ternary-readiness test
+6f7929ce96c52c050a0077fb7223829bf6de83ae 2026-11-26T11:06:15+03:00 2026-11-26T11:06:15+03:00 bench: A8 energy per token (3.378 mJ marginal) and A9 KV decay (K low-rank, V not)
+d963ebee0b1f36db23b68c7447e3ae11344debfe 2026-11-26T10:53:16+03:00 2026-11-26T10:53:16+03:00 bench: lever 5 closed - the ranking surrogate exists and cannot resolve micro arms (0.543, MAE 0.160 vs spread 0.133)
+345ab39752aa2e948f1b63dace86e334aceff21a 2026-11-26T10:15:40+03:00 2026-11-26T10:15:40+03:00 kaggle: cfg_v25 runs batch 4 per rank (global 8, 94,000 steps = the shipped token budget) with checkpointing off; T3.1 closed - 429 ms/step is determinism plus a sustained run
+1f61d7ca96b10de1d43aac0166d6bf062c877147 2026-11-26T09:47:28+03:00 2026-11-26T09:47:28+03:00 bench: the quantiser width law (k* vs deployed) and the ternary code entropy from one measured number
+f74e78749120c0b7fe059ba55cbed788c982e474 2026-11-26T09:43:09+03:00 2026-11-26T09:43:09+03:00 bench: the grid width rule in closed form (optimal to 8 levels, 18.6% wide at 255, priced at 0.0002 nats)
+fae9ae355dffc33fa7692ffa852279a44f2a633e 2026-11-26T09:33:34+03:00 2026-11-26T09:33:34+03:00 bench: quantiser error in closed form (1/L rounding + clipping), superseding the fitted sqrt law
+074335f51b3571f10dbde809ec67df980740da8d 2026-11-26T09:30:45+03:00 2026-11-26T09:30:45+03:00 docs: what a reference integer step's 235 ms of GPU time is made of (2855 launches, no host gap)
+21f5bd086d3febbd7e747df6cdc1429eaefa556c 2026-11-26T09:29:26+03:00 2026-11-26T09:29:26+03:00 bench: tokens law (0.151 exponent, LOO 0.018), and the LR anneal is worth 0.12 nats off the curve
+f9cbbd4a8328c5779656896a12279c23864c9b2b 2026-11-26T09:24:57+03:00 2026-11-26T09:24:57+03:00 bench: the integer recipe has its own time line (0.485x slope, quantiser intercept) and a real run costs 1.73x the measured step
+0a2af9e66c0c6a617079206a928a91233b61da78 2026-11-26T09:17:43+03:00 2026-11-26T09:17:43+03:00 bench: the time identity (0.482 ms/G-MAC + 9.94 ms/k-token + 15 ms), its priced knobs, and the 14.5-day cost of the 147M endpoint
+3c820b6a79db174724bde47e6917f22fdc7c2bc6 2026-11-26T09:13:01+03:00 2026-11-26T09:13:01+03:00 bench: vram identity validated on a 70.4M arm (LOO 0.6%); endpoint fits at global batch 4 only
+9dcc6fd022911925b4b004e5700b28bb09dddb1e 2026-11-26T09:08:22+03:00 2026-11-26T09:08:22+03:00 bench: the VRAM identity (11.8 B/param + 65.8 B per activation + 15.6 B per logit, LOO 0.7%) and what it says about the 147M endpoint
+b3f760f6e6d4d39cba2bd44623030315c69bc115 2026-11-26T08:52:48+03:00 2026-11-26T08:52:48+03:00 bench: real GSM8K golds are 7 nodes deep and value search explodes at the depth where it would help (enum_real); MATH.md 0.19
+8f7c42dbc9abd6ef52e4908cd4562d5021654104 2026-11-26T08:43:18+03:00 2026-11-26T08:43:18+03:00 bench: refit ternary codes at zero bytes (closed negative: the 2-bit grid is 23.4x coarser than the correction that helps); MATH.md 0.18 grid-resolution law
+3fbaf02c6c8a268d492495234984c87b9a002905 2026-11-26T08:32:50+03:00 2026-11-26T08:32:50+03:00 docs: the Kaggle reference run is 0.27 nats behind local and the doubled global batch is why; every future kernel runs --batch 4 per rank
+cd168e7ce058b8fb814c9706ffdbd5eb19b6d6b7 2026-11-26T07:49:59+03:00 2026-11-26T07:49:59+03:00 export: duck-type the ternary-name set (a QAT-wrapped model silently shipped fp16, 42.3 vs 5.55 MiB); record that the Kaggle reference run is 0.27 nats behind local and the recipe is not the suspect
+00bd909d99977a6174b757e4296c9fdc0c85cff1 2026-11-26T07:31:29+03:00 2026-11-26T07:31:29+03:00 bench: sample the decoder instead of reading greedy text - distinct-n at 400 tokens has 1-2% headroom, so the 4-bit embedding's damage is invisible to it at 8, 16 or 64 samples; the level law cross-checks on a second run database
+16ecc492e04b2ef85fa0c46acc9c3b763de9a8ba 2026-11-26T05:12:09+03:00 2026-11-26T05:12:09+03:00 bench: the paired evaluation is 47x finer than the per-file error bar (a document is worth 1/19.4 tokens), the low-rank delta is one direction with rank 2 the sweet spot
+a64475f583bc7ce9743f77a788a3f012680f6d49 2026-11-26T04:59:53+03:00 2026-11-26T04:59:53+03:00 bench: five structure finders on the banked curves - the level identifies the arm at 4.67x chance, the matrix-profile discord height adds 8% to the ridge, three methods are void under their own positive control
+afcce58a4fb5bd23eec22731d655d26924764910 2026-11-26T03:09:33+03:00 2026-11-26T03:09:33+03:00 bench: the quadratic instrument prices a given direction to 6e-05 and misprices an optimised one by 40x; CG-Newton route closed with its harness and test
+add8a0d93fd4ebc4cdc0bf716f46f4ae4d4f3028 2026-11-26T02:32:23+03:00 2026-11-26T02:32:23+03:00 bench: an HVP prices the scale-refit gain exactly (-0.01549 predicted vs -0.01555 measured), rejects a row-shuffled control, and pins its own break point in a test
+928ac90af14be50ad253629d249eeb91eeaf4487 2026-11-26T02:12:41+03:00 2026-11-26T02:12:41+03:00 bench: the delta patch passes a magnitude-matched null (+0.0097) and a temperature sweep (T=1.00, patched ahead at every T); tests for the int8 budget and the file surgery
+79f885091a1c372129d2414ede384381adf5c1ed 2026-11-26T02:02:15+03:00 2026-11-26T02:02:15+03:00 enum: score enumerated candidates with the model's own log-prob (reranker, not solver)
+ce6b66bb18fc0b51a7ff42aa5db4ab2c294f950b 2026-11-26T01:41:02+03:00 2026-11-26T01:41:02+03:00 bench: the head of a ranker's recall curve is one parameter (geometric rate p from recall@32 predicts k=1/8 within 0.012-0.022); tail is heavier so mean rank 228 not 63
+b9125777ab0f75cf21cca85a3a176297cd181fb2 2026-11-26T01:29:35+03:00 2026-11-26T01:29:35+03:00 docs: a statistic narrower than its plateau cannot replace a fitted constant (lever 3 closed); MATH.md and MEASURED record the spread test
+58e233093e795bc4e36323ca228b22c277bddbbe 2026-11-26T01:28:09+03:00 2026-11-26T01:28:09+03:00 bench: price the candidate ranker for T22.11 - cheapest heuristic keeps the gold in the top 32 of 4,000 for 40% of rows (43x random), top-32 recall is not the obstacle, ordering is
+b2ff7b5cc956a532c1a99f3403ebbcf465d09fb7 2026-11-26T01:16:57+03:00 2026-11-26T01:16:57+03:00 docs: MATH.md catalogue (tier 0 useful / tier 1 trivia), ten math levers in the plan, candidate enumeration priced
+73cf1620521e9d57c7ef47f728bc70f4edc3b1ef 2026-11-26T00:44:33+03:00 2026-11-26T00:44:33+03:00 bench: symbolic-regression engine sweep - the RIES control matches 12/12 random targets at 1e-3, so no measured constant is identifiable to closed form; exhaustive enumeration leaves two approximations (MRE ~ 94/sqrt(L), EM ~ 0.98-0.115 log S) and nothing better; gplearn cross-checks the plateau
+744330fc647917aa64fc663a3205a36d3f595558 2026-11-26T00:12:13+03:00 2026-11-26T00:12:13+03:00 bench: Part III class B measured - batch law holds at the early noise scale, per-row gains do not compound (1.078 vs naive 16.32), KV formula exact per element (allocator 1.56x), aug is directional not a bigger step (+0.0011 predicted vs -0.0851 measured), structure-diversity law holds in trend (S=1..4171 -> EM .989..039, one 128->512 inversion on 3 seeds, real corpus floor 0.015 at S=3302)
+97f6132e6d4da89cd5ee975b7e5fc0547d7528f6 2026-11-25T23:31:53+03:00 2026-11-25T23:31:53+03:00 plan: Part III - the corpus transfer floor as a settled row, and M9 as a priced structure-diversity law that T22.12 depends on
+80b3e603454ecd5eecb5dc3abd30b91f2e14f477 2026-11-25T23:29:10+03:00 2026-11-25T23:29:10+03:00 plan: T22.11 candidate enumeration + checker, T22.12 repeat the structure in the data, T22.13 two-stage parse diagnostic; all gated against the measured 0.015 retrieval floor
+e27ac23e88d9172e1f3d136cd251089f80b2d882 2026-11-25T23:27:10+03:00 2026-11-25T23:27:10+03:00 bench: parameter-free retrieval on distilled GSM8K scores 0.015 EM (top-1) vs the 13M model's 0.02 held-out - the 4171 rows hold 3302 distinct expressions, so the wall is data structure, not capacity
+b91f7881f5ba9dceb0090eb1471b33dd5b70f61e 2026-11-25T23:24:25+03:00 2026-11-25T23:24:25+03:00 kaggle: cfg_v25 = v24 at 47000 steps, the same 385,024,000 tokens as the shipped 1-epoch run
+89cc49d79f748d765c5aa900f53bae7cd4d7e801 2026-11-25T23:17:29+03:00 2026-11-25T23:17:29+03:00 kaggle: push --from-cfg pushes the json the dry run used; v24 = reference + n_kv 2 + rule_grad + boundary, 72000 steps (1.53 passes); correct the quota accounting (2xT4 bills one hour per clock hour)
+f7ddfe75750014b77585a3eb01c1598392f7b130 2026-11-25T22:59:41+03:00 2026-11-25T22:59:41+03:00 bench: combo on Kaggle scores 1.9237 nats at 5.55 MiB - the 54% param cut costs 0.419, closed at this token budget; steopt resume with a different rule no longer raises KeyError
+04210982a1c470c3cd87e1f7e893552655793b1a 2026-11-25T22:19:11+03:00 2026-11-25T22:19:11+03:00 bench: distil GSM8K to symbolic expressions - grammar transfers (1.00 valid), mapping does not (0.00-0.02 held-out EM at 13M); number-resampled corpora and a numeric-alphabet control
+93c6fb496579cb3e61c072f07422c4f3bf9e9428 2026-11-25T20:57:42+03:00 2026-11-25T20:57:42+03:00 data: GSM8K-shaped generator, real-row tool grammar, and the measured verdict that the axis is gated on capacity and human prose
+2c981b05930a0ea5f37c0831a6ea4f50da18c58e 2026-11-25T19:27:40+03:00 2026-11-25T19:27:40+03:00 thinking axis: fp32 control at 5.31M reproduces the arithmetic failure exactly, so ternary is not the cause
+5a0161c9c7a3f027cabb5d692d2886a9399de8f6 2026-11-25T18:48:57+03:00 2026-11-25T18:48:57+03:00 thinking axis: the micro arithmetic arm parses and picks the operator perfectly and computes nothing; a calculator tool takes EM 0.010 -> 0.990 at equal tokens
+1d313431ef9ce4f4d18d3b38477bf8589caa8a14 2026-11-25T18:21:29+03:00 2026-11-25T18:21:29+03:00 thinking axis: GSM8K floor measured at 0.000, an exact-label arithmetic generator with a whitelisted evaluator, and math shards
+0110c93db29be4f5c7e005814255ac06b7378bb4 2026-11-25T18:00:40+03:00 2026-11-25T18:00:40+03:00 export: an artifact carries the structure its shapes cannot show (depth sharing leaves none), and bench.score rebuilds it
+3e27b9d6ad4db26844ed8ce12d7e2c29458dbbee 2026-11-25T17:23:19+03:00 2026-11-25T17:23:19+03:00 kaggle: launch the combo body (13.5M params, -54%) with the levers and n_kv 2; plain-GQA variant kept for attribution
+e5729fdc0d28c1138734a3dc3630caf3a6b82316 2026-11-25T17:15:27+03:00 2026-11-25T17:15:27+03:00 train: --n-kv reaches the trainer and the kernel, cfg carries n_kv 2 (-12.5% params, measured free on two corpora)
+bc7d8916ba1eab46348be4f98f5f3e88f373d73c 2026-11-25T17:10:26+03:00 2026-11-25T17:10:26+03:00 measure: vocab 4096 closed on BPB, GQA confirmed on a second corpus, the scale refit is not a temperature fix and the diagonal bound gets its sign wrong
+19471c1922d75bbcac072221a96695fe528426a3 2026-11-25T16:17:13+03:00 2026-11-25T16:17:13+03:00 artifact: post-hoc row-scale refit is free and worth -0.0158 nats at identical bytes; greedy coherence is shown to be chaos-dominated by a jitter control
+e7b97dec3975dc32b335aee0fc031b9f8bffcfb8 2026-11-25T14:52:54+03:00 2026-11-25T14:52:54+03:00 docs: the artifact's capability row from lm_eval sits beside its BPB row
+841f648c861a4c6a1ad5cf00160eb545951fe9cb 2026-11-25T14:41:52+03:00 2026-11-25T14:41:52+03:00 tests: one shared-card guard so throughput and lock tests skip instead of failing while another job owns the GPU
+822abb71100f1e2af00e5d8e3af418b1ba3238d5 2026-11-25T14:31:08+03:00 2026-11-25T14:31:08+03:00 kaggle: cfg_combo as the second hand-launchable config, dry-run verified through the cfg.json path
+b4313a0250f72610c95e92a90fe414563fc56b29 2026-11-25T14:29:41+03:00 2026-11-25T14:29:41+03:00 tools: kaggle_dry --from-cfg proves a hand-launched Run All finds cfg.json and builds the lever argv
+c31a696bc24720ef8ff9f8826c669416129249b3 2026-11-25T14:28:38+03:00 2026-11-25T14:28:38+03:00 bench: P19.1 lm-eval wrapper plus the capability baseline - the shipped artifact is at or below chance on piqa 0.545, arc_easy 0.185, winogrande 0.470, lambada 0.175
+79526008000974e06b43036e4f0060d5232e5af9 2026-11-25T14:18:43+03:00 2026-11-25T14:18:43+03:00 bench: T11.5 fit_scales - hold every code fixed and fit only the 54,272 row scales, with a CPU test that the manifold is preserved
+db01010d996829ffa4e47c72ba60d93dc3a6ec2d 2026-11-25T14:03:47+03:00 2026-11-25T14:03:47+03:00 kaggle: a hand-launched kernel reads its config from the code dataset (find_cfg fallback + cfg.json for the levers retrain), documented in the runbook; the code dataset is refreshed
+0ed77f802a5d1266e8fd2b72f8e62253832d1b2e 2026-11-25T14:01:20+03:00 2026-11-25T14:01:20+03:00 notes: measured cost bookkeeping (978 s per reference seed-run, not 490; 2x correction on the registered queue)
+a28cf2a925f2c3d68eddddb1b2ba5067a4aac7b9 2026-11-25T13:38:20+03:00 2026-11-25T13:38:20+03:00 bench: a vocabulary override (trainer/configs.with_vocab, rule_screen --vocab) so the T10.3 4096-vocab arm has a 4096 head; wt2_4k tokenizer and shards built; the protocol is BPB at equal steps, pre-declared
+34f522a3ed3a71af3d3030d281c69ee286f62533 2026-11-25T13:34:18+03:00 2026-11-25T13:34:18+03:00 docs: graveyard rows for the closed channels (aug_sched, aug_p3, curvature probe, curve-shape law, telemetry at 12 arms, diag_sweep) and the artifact's out-of-domain BPB in the paper
+a75a9129def53095f2f1a625b59f229d69f22105 2026-11-25T13:28:52+03:00 2026-11-25T13:28:52+03:00 trainer: the searched rule and the ternary boundary reach the real trainer and the Kaggle push (--opt/--boundary/--thresh, 20-step TINY run + kernel argv test); register kaggle-retrain-levers; wikitext-103 test shards score the artifact out of domain at 3.0865 BPB against bz2's 2.199, so it is a domain compressor; the stack is flat from 700 to 2100 steps
+36a51c33d49b58012d508535e4c2cf837bc9c335 2026-11-25T12:31:49+03:00 2026-11-25T12:31:49+03:00 bench: telemetry closes as capability-only at 12 arms (channels are the arm's own early loss), curve-shape law loses to the ridge, curvature probe closed, half-set selection is exact; the searched rule plus a tight ternary boundary stack to -0.19 nats and replicate at three rungs and two corpora
+3f6d629d1e6810effb8d6fc947fa31ea728f463d 2026-11-25T04:51:33+03:00 2026-11-25T04:51:33+03:00 bench: calibration on summary features (spearman 0.441), generic-compressor floor (model 3.2x better than xz), curvature is orthogonal to weight magnitude; A1 kill gate adopted; A5 curvature probe and M6 selection check built
+3ab080ba03af80a11278efbe28504426d74dd5f5 2026-11-25T04:08:11+03:00 2026-11-25T04:08:11+03:00 diag: trust-ratio census, prediction confidence, per-group update size, flip balance and gradient heavy tail -- the telemetry block, gated on one 22-min re-collect
+82ef5ad917d1f14f9f7db4c5fd4fde78eff60b38 2026-11-25T03:47:42+03:00 2026-11-25T03:47:42+03:00 bench: sketch telemetry fails its gate (capability only), loss curve is a power law, kill gate at 1.5 se is free, and the model is not a better compressor than xz; activation channel built
+432f116aafef13dcf0ec00e251fcae993570895f 2026-11-25T03:20:34+03:00 2026-11-25T03:20:34+03:00 bench: the training curve is a power law, not an exponential -- 0.1892 vs 0.3354 of curve sd, and tau is not estimable from a prefix
+662656a8a96134543152677aa9072f36347185c4 2026-11-25T03:11:17+03:00 2026-11-25T03:11:41+03:00 sketch: bounded in-run telemetry -- a +-1 projection instead of a stream (83 GB/run raw, 0.66 MB sketched)
+a709dd5599784713fd65c9a03c9fcdfbd96c8e99 2026-11-25T02:54:41+03:00 2026-11-25T02:54:41+03:00 bench: reuse the control instead of re-buying it -- determinism makes a cached run exact, and the cache key covers the flag
+b2cde020470911f43c188bf7386780018fe7db67 2026-11-25T02:38:45+03:00 2026-11-25T02:38:45+03:00 bench: measure the screening protocol itself -- three windows beat one number, two seeds beat three, and the harness floor is 0.008 nats
+68e07828e0637579ea2feecf3f6e88df6e4fe8e1 2026-11-25T02:31:11+03:00 2026-11-25T02:31:11+03:00 docs: Part V -- derived constants, mechanism tests and the missing axes; correct the ledger's closing claim (aug is a 12-minute math win)
+6a5854f08a1f56efc9a2163c4cbaccc4063c25a0 2026-11-25T02:26:10+03:00 2026-11-25T02:26:10+03:00 docs: plan parts II-IV -- NN axis, math axis (settled/priced/speculative), KV axis and an efficiency ledger
+7aca096814f3672a91f40c28b3f7290abedecf08 2026-11-25T02:19:07+03:00 2026-11-25T02:19:07+03:00 docs: graveyard of closed paths with the number that closed each, and one merged tiered plan
+498aec162aaad973e852430efa8015689a550185 2026-11-25T02:12:25+03:00 2026-11-25T02:12:25+03:00 tools: doctor runs the bench lint and fails on a finding, so a stale runner cannot reach the GPU
+c4ed34c4f58b6dbf457578ecc16f8b9f4054e32d 2026-11-25T02:09:12+03:00 2026-11-25T02:09:12+03:00 tools: static checks for the three bench-bug classes ruff cannot see; fix write-before-print ordering in three runners
+fe61102dbe08ce5ea483303ccb279797b26285ac 2026-11-25T02:01:37+03:00 2026-11-25T02:01:37+03:00 plan: P21.5 closed -- post-hoc ternary of a real fp16 model is capacity-bound, not solver-bound
+7f29b67b2009ee3eda4e738c1411acbfc7de9457 2026-11-25T01:59:37+03:00 2026-11-25T01:59:37+03:00 bench: post-hoc ternary of a real fp16 model -- a solver's ceiling is 1.3x PPL against a 5,300x collapse
+909e2c15675c15972cd4efff8db7bee740b329af 2026-11-25T00:37:19+03:00 2026-11-25T00:37:19+03:00 bench: the ternary dead zone is MSE-optimal at 0.9 and val-null at every value; aug wins in plain fp32 too, so it is not a quantisation effect
+0d03070b9b5e098c0753a529e7b8e08b12e8895b 2026-11-25T00:11:44+03:00 2026-11-25T00:11:44+03:00 plan: Tier 21 -- seven open problems with falsifiers, and the closed-do-not-retry table with the number that closed each idea
+d98bc8e3df012cbd9618458ac6dbf04ce1716e53 2026-11-24T23:56:39+03:00 2026-11-24T23:56:39+03:00 plan: Tier 20 -- the 25-problem closed-form map triaged into answered / priced / blocked / out
+4898d78640f18cee6cca9c193e7b070919948eeb 2026-11-24T23:49:25+03:00 2026-11-24T23:49:25+03:00 plan: Tier 19 publication path -- benchmark axis, reference-scale rule confirmation, submission assembly, and the citation ledger
+db591210d2bbbe434590f25d2f5b3a01035a989b 2026-11-24T23:34:39+03:00 2026-11-24T23:34:39+03:00 bench: the rule's constant has a broad interior optimum (0.06-0.25) and breaks above 0.3; same-arm repeatability is 0.008 nats
+0b55c8d015f43c4aa2013433d23736b7feaa1385 2026-11-24T23:17:06+03:00 2026-11-24T23:17:06+03:00 bench: the grad rule reduces to Adam + c*normalised gradient (aug ties the searched form); its constant is not derivable from an Adam dump; gain transfers to the wt2 small rung at the same size
+0a06485fd28575ec3b868809c353f696f46c818e 2026-11-24T22:23:06+03:00 2026-11-24T22:23:06+03:00 bench: three closed forms on the ternary threshold -- depth invariance, flip-rate law, and the searched rule as a soft trust region
+adcc044e4d366b1b87d1289daf64c12b7f7615cf 2026-11-24T22:02:32+03:00 2026-11-24T22:02:32+03:00 bench: searched update rule beats AdamW at micro (-0.0923, not an lr effect); the chooser is a two-term law (LOO 0.0133 vs OLS 0.0169)
+8e2a8e7d6f324c9a334cc9738246044706c9c09c 2026-11-24T21:28:19+03:00 2026-11-24T21:28:19+03:00 bench: recover the update rule exactly (R2 1.000000) and compare symbolic engines; ramp_a does not transfer to the small rung
+92b7397a644d346713fc62eb5273c971fcc6f2da 2026-11-24T20:10:09+03:00 2026-11-24T20:10:09+03:00 MEASURED: controller falsifier, RHO-1 rejection, diag summary result
+ba396036ec544f897e918e4e6eb27597d4b745d8 2026-11-24T20:10:01+03:00 2026-11-24T20:10:01+03:00 advisor: diag_summary 15 aggregates beat raw 192 features (LOO 0.0246->0.0144); mixed-width design matrix; falsifier+rho-1 results in NOTES
+2eb50015a05c2e0ed1651151bdc92708a78cc6ff 2026-11-24T17:55:47+03:00 2026-11-24T17:55:47+03:00 T14.10 online supervisor harness (bench/controller.py): live actions on (c,a,s,lr) with measured-box clipping, trust gate validated, staged action space; T14.11 three-page factorisation parked
+9d8bb1134afecb4a4e2777286eed39085534a020 2026-11-24T17:42:20+03:00 2026-11-24T17:42:20+03:00 plan T14.9: enriched gymnasium observation vector, built, measurement pending
+00b56d4c1035085a880eff6e341c6e5c13604927 2026-11-24T17:41:13+03:00 2026-11-24T17:41:13+03:00 enriched diag: per-linear code stats, per-group grad/Adam norms + cos(g,m), token-loss distribution; advisor adapts feature names to the row
+1e195ce2f1eed09fdf5a5b1b8e5b903d45fe0fbe 2026-11-24T17:19:58+03:00 2026-11-24T17:19:58+03:00 dola probe: dead, early layers 3.8-4.8 nats worse
+6c78cc048b7a5def214f78dd753189c29d007bf1 2026-11-24T16:43:19+03:00 2026-11-24T16:43:19+03:00 notes: live loop 10-iteration sweep
+ae5c65eb3e50280eebf883178992214effcbfdcb 2026-11-24T13:57:45+03:00 2026-11-24T13:57:45+03:00 notes: live loop findings
+a6b5ce4ab1a95a3babe5c963d2cdad91d52c3f54 2026-11-24T13:57:13+03:00 2026-11-24T13:57:13+03:00 live proposer loop: two-phase kill at 200 steps, label fixes, wt2_valid val
+c8c74e942d2d526a314d49bb48cbafa41955353d 2026-11-24T12:45:41+03:00 2026-11-24T12:45:41+03:00 plan: T15.6f kaggle v18 measured, batch-rule pricing for pushes
+54ed35331204149565e60b04817dc21fa0e8d251 2026-11-24T12:43:37+03:00 2026-11-24T12:43:37+03:00 measured: kaggle v18 (2 epochs at global batch 16) scores 1.5973 vs shipped 1.5050
+688fd7c2ccd7b1bd515ff290521704d670c8ef07 2026-11-24T12:05:43+03:00 2026-11-24T12:05:43+03:00 chore: regenerate skeleton
+95b65ce42da3eec4899f2169359425cb8569c91c 2026-11-24T12:05:20+03:00 2026-11-24T12:05:20+03:00 measured: both gradient-side rules transfer from wikitext-2 to TinyStories
+cfcda9c50e5d3fddca8664b6b75e83ecc077d6ee 2026-11-24T06:51:53+03:00 2026-11-24T06:51:53+03:00 feat(bench): settings proposer, post-hoc merge test, amplitude x width interaction
+ccdde710b1a373aec6524f15a20f063f8aec3bb0 2026-11-24T04:53:17+03:00 2026-11-24T04:53:17+03:00 surrogates: metadata has no law, trajectory does; reference rung confirms the rules
+b2811e01105d7e99dbfd9840b9cae1750b935c39 2026-11-24T04:16:01+03:00 2026-11-24T04:16:01+03:00 plan: cost T17.1 as build plus run, not run alone
+7aab8ada4957f90696dd2d57feec272cee17ac94 2026-11-24T04:15:51+03:00 2026-11-24T04:15:51+03:00 plan: Tier 17, on-the-fly layer sharing, priced as a 4-minute merge evaluation first
+d53e24d2a96a7ed8a94547ca8da2981093a2b023 2026-11-24T03:42:45+03:00 2026-11-24T03:42:45+03:00 T15.6a: bump width swept twice; s=0.05 best, 0.05-0.15 a plateau; ref run at 0.05
+205b703d1e56fa1a63c421a0cda275a77efe4546 2026-11-24T03:04:21+03:00 2026-11-24T03:04:21+03:00 jobs: keep a bench's own step default, add the s sweep as t15.6a, test the cost estimate
+7b3d7695d19de9ab0dfa8b6d70caa66c531de32a 2026-11-24T02:59:37+03:00 2026-11-24T02:59:37+03:00 jobs: cost estimates account for the arm count; t15.6-ref is 89 min, not 22
+d496e318e145a8b6acf2b2d8d04f0db67b49b6de 2026-11-24T02:54:54+03:00 2026-11-24T02:54:54+03:00 plan: T16.1 respecified to a 0.01-nat gate, because the whole prize is 0.019
+d5328c6a745beb5458131ea3288ac152ca807068 2026-11-24T02:46:06+03:00 2026-11-24T02:46:06+03:00 README: link the paper correctly
+56e9eee58e8d04680238023de45ea6d822b6cd64 2026-11-24T02:45:55+03:00 2026-11-24T02:45:55+03:00 docs: working paper on the distilled ternary update law and the boundary surrogate
+cffce0930dc377f9cd15154aa48e7204a3372df3 2026-11-24T02:29:52+03:00 2026-11-24T02:29:52+03:00 plan: Tier 16, rank the five paradigms by cost per ceiling
+46cd9d018ce0a547e33df1e82e8580d7995bb642 2026-11-24T02:29:39+03:00 2026-11-24T02:29:39+03:00 qat: measure the combo's real 8.9% overhead and the compile fusion (1.58x wall clock)
+8d836bfcf1dfef9995515e591728b0f4b3339e33 2026-11-24T02:00:36+03:00 2026-11-24T02:00:36+03:00 rule_screen: combine grad rule with boundary STE (-28.9% steps, 1.20x wall clock)
+7e24a8f3d78465ad40a082bd1202aaa215661382 2026-11-24T01:41:36+03:00 2026-11-24T01:41:36+03:00 qat: boundary-aware STE surrogate (T15.6, -0.0637 nats at micro) + plan T15.1/T15.3 build tasks
+832ab52e50a7473d2d789a22b08420463fce14bb 2026-11-24T01:22:23+03:00 2026-11-24T01:22:23+03:00 plan: triage the eight proposed techniques against recorded numbers (Tier 15)
+6af8074055312b7b8e07a51869dd2d25a0c3cf78 2026-11-24T01:16:06+03:00 2026-11-24T01:16:06+03:00 plan: T14.3b horizon and T14.3c transfer checks, registered as jobs
+6f50afdd21520dc6ae6ff6dcb57cc898303cd783 2026-11-24T01:13:43+03:00 2026-11-24T01:13:43+03:00 steopt: match the LR control on the rule's own update norm (1.152x)
+0c6ae9facc1834c1e62a2f970ee5ff44bd3e3c5b 2026-11-24T01:00:08+03:00 2026-11-24T01:00:08+03:00 steopt: LR-matched and coefficient controls; grad rule is real but sub-gate
+ca09f7b251382f4cc163c2e1fe64fbc7ee13e417 2026-11-24T00:29:53+03:00 2026-11-24T00:29:53+03:00 steopt: swappable update rules; screen says only the PySR gradient term helps (-18% steps)
+8de904a46be1d46cf5f6e58a1abdda977becd628 2026-11-23T23:52:03+03:00 2026-11-23T23:52:03+03:00 bench: dump a real ternary step's update rule and recover it with PySR
+59b29663633ea036387282f118e71820d6ac816a 2026-11-23T23:39:26+03:00 2026-11-23T23:39:26+03:00 close two symbolic avenues with measurement: polynomial exp costs +21 nats on real logits and every exp surrogate is 5-17x slower than one SFU pass; the page head's 39% MAC share is only 3.9% of step time, so its 42.7x cut caps at 3.8%
+6392992141e60c711323d21f630e48abd58eaf15 2026-11-23T23:34:34+03:00 2026-11-23T23:34:34+03:00 plan Tier 14: novel functions instead of rewrites - page head priced at the reference rung (3 seeds, gate +0.02), residual/temperature repair, ternary update-rule search, exp replacement against the measured +0.00877 baseline
+3b59927253252f85a5826d0af78d60d1fa048d5c 2026-11-23T23:25:51+03:00 2026-11-23T23:25:51+03:00 mathdump: two rewrite passes on the dump (CSE 28 duplicates / 0 MACs, no cheaper reassociation) - the step's arithmetic is minimal for the functions it computes
+ae59fcca763f5024da37e1b026afd1a4ecd55e89 2026-11-23T23:23:09+03:00 2026-11-23T23:23:09+03:00 mathdump: run one training step through make_fx and emit it as verified numpy math (forward 317 nodes, step 661 nodes, 75 aten targets); the tied head is 39% of the step's 1.019 G-MAC
+96c1cfae637b2273211a44c4c8bc923860488118 2026-11-23T23:02:18+03:00 2026-11-23T23:02:18+03:00 price embedding damage three ways in closed form: all three are wrong, the mask stays a measured sweep
+a7548bd4bf5680dad655e53943443e238b8f62c3 2026-11-23T22:54:39+03:00 2026-11-23T22:54:39+03:00 screen: SwiGLU at the reference rung (15M tokens, int path), and fix the None step count in the banner
+4082e0882b593ae17e611aead82c6a6842affbbf 2026-11-23T22:36:47+03:00 2026-11-23T22:36:47+03:00 symbolic: PySR on a measured target (per-row damage-optimal ternary gamma) - optimum is real, prediction is not, both arms cost nats
+a6c2cfcfb041a023a1f74b79aef7104dc56e5b37 2026-11-23T22:19:36+03:00 2026-11-23T22:19:36+03:00 plan: T11.5 - the embedding codebook null (measured) and the deployed-scale fit (priced, 15 min GPU) with the axis closure
+091a63af1e6a199f55ef55c833f7a2f75e1b642b 2026-11-23T22:05:09+03:00 2026-11-23T22:05:09+03:00 mathlab: the shipped 4-bit embedding grid beats a per-row Lloyd codebook (+0.005 nats at +183 KB); void check reproduces the artifact exactly
+7c0482aa076ba9f12f1cb2bd1626627ca5a6b0b9 2026-11-23T21:59:45+03:00 2026-11-23T21:59:45+03:00 bench/score.py: one protocol per row (nats, BPB, tok/byte, artifact sha) - shipped file re-measures 1.5050 / 0.5159, the recorded 1.5042 was 0.0008 stale
+cdb10654fb838527b7a73bedc986c624ab554e52 2026-11-23T21:39:22+03:00 2026-11-23T21:39:22+03:00 plan: put T13.8 before T13.9 so Tier 13 reads in order
+fccc59cd057c3a0b79a6006e8b8d5fb8ea9ca11e 2026-11-23T21:39:15+03:00 2026-11-23T21:39:15+03:00 plan: checker bench becomes T13.8 so the tier numbers read in order
+33fb0ead74f2afc5ee4c5fba45407aaedb4b07ca 2026-11-23T21:39:09+03:00 2026-11-23T21:39:09+03:00 plan: T13.12 the checker bench, the zero-GPU item that T13.9 and T13.3 both need
+b87224adb093262b6f17a3f6e00b818183dead99 2026-11-23T21:30:03+03:00 2026-11-23T21:30:03+03:00 plan: renumber the Tier 13 ordering section last
+ab336dbd90661e14d722a90acdbd05d000c21f57 2026-11-23T21:29:50+03:00 2026-11-23T21:29:50+03:00 plan: T13.9 search plus a checker (the item that tests the 150M claim) and T13.10 latent recurrence
+55e122f2405d12ce7c95fe6ebc3861430c721fa6 2026-11-23T21:22:00+03:00 2026-11-23T21:22:00+03:00 plan: T13.7 the $0 endpoint (147M/3B, 8 weeks of quota) with an equal-quota 60M control and a 9-min probe first
+83a31eca0dd27b1c790aa5f60e414a96693dc2bc 2026-11-23T21:15:21+03:00 2026-11-23T21:15:21+03:00 plan: Tier 13, the open-model route priced (int4 2 h, QLoRA, one GRPO round, rent rows, tensor-core lever); plan back to ASCII
+6031913a72b57571f022491cd4e1bc7fb0a1242a 2026-11-23T20:57:49+03:00 2026-11-23T20:57:49+03:00 docs: kaggle plan - what a week, a month and two months of quota buys on a general corpus
+0fdc2b0c673f2a678a91171fe34502139ce76154 2026-11-23T20:52:32+03:00 2026-11-23T20:52:32+03:00 handoff: jobs next (the order to spend GPU time in) and a kernel dry test that covers the new kaggle flags
+cf81d24f2e0f5c29a02b4a292d22182b63dc883a 2026-11-23T20:49:37+03:00 2026-11-23T20:49:37+03:00 handoff: Kaggle route for the two ship jobs, remote jobs refuse --dry, verify returns a real verdict
+2cf73e8d6a37ed5310701d56e5aa2ea80b38213a 2026-11-23T20:45:09+03:00 2026-11-23T20:45:09+03:00 handoff: tools/jobs.py registry + docs/RUNBOOK.md, one command per pending experiment with a cost and a gate
+bcf49be9ee934c9c992797cb6cef09f9b34c6a82 2026-11-23T20:22:35+03:00 2026-11-23T20:22:35+03:00 plan+arms: T12.6 GQA quality arm at reference scale (3,662 steps, gate 0.02 nats paired)
+a4363e74f14b61f38d4264030d1fea38917d1c7e 2026-11-23T20:08:46+03:00 2026-11-23T20:08:46+03:00 docs: GQA lowers peak VRAM 75 MiB at batch 8, measured
+3e132427b64523968b8eb0af3aec483a60982b51 2026-11-23T20:06:31+03:00 2026-11-23T20:06:31+03:00 plan: record the GQA-vs-combo decision with its costs and gate
+aca659f8eb105c0eb93e2ff104d8229beab2730f 2026-11-23T19:58:22+03:00 2026-11-23T19:58:22+03:00 perf: GQA (params only), bf16/fp16 attention rejected, four-row quantiser kernels fix a wide-row truncation
+9c31c9865e2067bb96aa9b3ffdefc9d64bebc279 2026-11-23T19:33:52+03:00 2026-11-23T19:33:52+03:00 perf: profile the 1026 ms step - attention bwd 65 ms, GEMMs 113 ms, no large local win left
+12938577d1723e7a4b79ba826c006afd6bfa76ad 2026-11-23T19:33:09+03:00 2026-11-23T19:33:09+03:00 perf: price the loader (0.5%) and the SDPA backend (no-op), add build-time calibration
+e188a47393e9c3ef40ff91374d0c9cf537bbe01d 2026-11-23T19:20:19+03:00 2026-11-23T19:20:19+03:00 plan: Tier 12 prices Muon, ReLU2 and qk_norm on a real shard slice (4 h at 15M, 6.5 h at 25M)
+76d8b4729b60c523a2b75dc49b8d6f9b1052d47f 2026-11-23T19:18:49+03:00 2026-11-23T19:18:49+03:00 plan: T8.5 prices the memorisation caveat as a clean 1-vs-3 pass A/B (61 min GPU)
+5c1ff1c819e8a3557e55506cd22f3ea0d7decf45 2026-11-23T18:57:03+03:00 2026-11-23T18:57:03+03:00 F2b: three passes over a 12M stream still follow the compute law; Adam8 quality arm is a null
+d148685780751ac0f0a2647a3db0885bcc5a1799 2026-11-23T17:52:30+03:00 2026-11-23T17:52:30+03:00 opt8: store sqrt(v) so a sparse gradient stream keeps 0.02 of AdamW's update, not 0.61
+e0722f5c120437dd5e834ee3c0fd331bf1ba72e4 2026-11-23T17:42:50+03:00 2026-11-23T17:42:50+03:00 T9.5: price dp4a attention with existing kernels - forward 4.5x slower than SDPA, item closed
+f11a98a1b5e0dd30a35acaea1bc005f6fb0b7bb3 2026-11-23T17:38:14+03:00 2026-11-23T17:38:14+03:00 T9.2: int8 dp4a chunked head, measured at 298.1 ms vs 266.2 flat - capacity lever, not speed
+9f1064ddbd5ca5da1a9813a2e2d3a0b494d64cce 2026-11-23T17:30:57+03:00 2026-11-23T17:30:57+03:00 plan: Tier 11, the bytes-versus-nats frontier and the best lossy combination
+560c9da95cd183e36bfd9d0d63d7a429fc245661 2026-11-23T17:28:40+03:00 2026-11-23T17:28:40+03:00 qat: train the embedding at the 4-bit absmax grid it ships in (--qat-emb4); plan Tier 10 priced
+287dfaec070b7708d91499977743ab5e2bfb8ea9 2026-11-23T17:22:42+03:00 2026-11-23T17:22:42+03:00 price every ternary packing scheme on the shipped codes: all within 1.2% of the entropy bound, none worth a format change
+4e604ae5ea12e7b2bb59f1aa8b22ea4fb1cfc4fb 2026-11-23T16:31:43+03:00 2026-11-23T16:31:43+03:00 opt8 arm reachable from the trainer: 846 vs 1010 MiB peak, 7667 vs 10373 tok/s measured
+0aac324a110c096cc9f890536fb22e54ca306c90 2026-11-23T16:27:31+03:00 2026-11-23T16:27:31+03:00 opt8: fp8 m plus log2 v, 2.19 B/param at 0.99 of fp32 Adam; export idempotence fix and tests; docs/REPORT.md
+5a41840e11244ed67589ba50685575be03476696 2026-11-23T16:07:52+03:00 2026-11-23T16:07:52+03:00 repo: track the shipped artifact, untrack the 195 MB loop4 checkpoint
+067c273116be700017b90b3f90952aa4097fd9b2 2026-11-23T16:04:59+03:00 2026-11-23T16:04:59+03:00 plan: T9.5 price a dp4a attention kernel before writing one
+99397c0b103d3688eba5869066c2d66f3f259a96 2026-11-23T16:01:04+03:00 2026-11-23T16:01:04+03:00 plan: T9.4 log-domain 8-bit Adam state
+3f723cebefa9e046838e027faf56691b77218ab4 2026-11-23T15:54:52+03:00 2026-11-23T15:57:21+03:00 mathlab: six dead ends retested on the real weights
+b029333d4903a2bd61edb37d37b110f5dbb99537 2026-11-23T15:27:08+03:00 2026-11-23T15:27:08+03:00 plan: T9.3 becomes a measured ledger (20 rules) with the stack consequence
+c4c6b2f034f78ff332fff71eb442073f2789feab 2026-11-23T15:19:35+03:00 2026-11-23T15:19:35+03:00 testbed: channel scales, asymmetric ternary, bf16 CE, rotation outliers, EF/SR, fp8, GELU/exp
+cd32563ec26723600e2f7692be33999e83a03f1e 2026-11-23T15:13:54+03:00 2026-11-23T15:13:54+03:00 testbed: activation/weight bit sweeps, bf16 residual, group scales on ternary masters
+79eea28eb6dd667cbf8f2aa17200f775df46735f 2026-11-23T15:09:34+03:00 2026-11-23T15:09:57+03:00 math testbed: fold, pow2 scale, int8 attention, FAVOR+ error vs feature norm
+faec632b130e721a93ec1ddff122de58e933db14 2026-11-23T15:00:32+03:00 2026-11-23T15:00:32+03:00 chunked CE: assert the graph never retains the logit tensor instead of reading the allocator
+469521f3fb1d31a6efc18db4492caea5e9b31318 2026-11-23T14:54:32+03:00 2026-11-23T14:54:32+03:00 chunked cross entropy (capacity lever, measured) and a float64 math testbed pinned to the real model
+b81aaf5ba5d0027558c7efe7f0d7b4a11779e6b2 2026-11-23T14:25:19+03:00 2026-11-23T14:25:19+03:00 measure whether softmax needs a running max: attention no, cross-entropy yes
+65e5d67bdedd85984fefd67691b12396e354f732 2026-11-23T14:13:24+03:00 2026-11-23T14:13:24+03:00 plan: ascii-only, no stray em dash
+84c5ab45cea8aea6116b7d4948d6c65c4ff797ab 2026-11-23T14:12:59+03:00 2026-11-23T14:12:59+03:00 plan: price the block-side escape-row build, note it cannot shrink the artifact
+1995897c3e34715c4fc2a179311c40e90efb4cdf 2026-11-23T14:07:27+03:00 2026-11-23T14:07:27+03:00 embedding allocation curve: 30% at 8 bits ships at 7.45 MiB; Fisher scale is a wash at that point; the diagonal bound cannot choose the fraction
+7d115f0ccef0a26d717144afc4c2871ba5f9983b 2026-11-23T13:43:33+03:00 2026-11-23T13:43:56+03:00 ship the mixed-precision embedding: model_ref_codes.npz is 7.14 MiB at 1.5061, int8 build archived
+55f81c4f2233a30d9d1721cdf04b955512728dbb 2026-11-23T13:36:23+03:00 2026-11-23T13:36:23+03:00 mixed-precision embedding from diagonal Fisher: 8.86 -> 7.14 MiB for +0.0019 nats
+2b1461cdd93501345fa5f9b2cfc46b9cf502677b 2026-11-23T12:37:42+03:00 2026-11-23T12:37:42+03:00 plan: record F2 as falsified and add F2b (3-pass point) to Tier 8
+99b01e4a5171c41e59d18602c5b097b9f0290b32 2026-11-23T12:34:49+03:00 2026-11-23T12:34:49+03:00 repetition equals fresh tokens at equal compute (12M twice 2.1278 vs 24M fresh 2.1252): the regime is a compute law, not a data law
+f19c37ccfd67e44831886565f0c7df0c143aa51d 2026-11-23T11:51:19+03:00 2026-11-23T11:51:19+03:00 F2: a second pass over 12M tokens is -0.2964 nats, 2x the log-linear law and 4.5x the fitted beta; the data term is a fresh-token term
+89cc54a69385bcd0d5222e471d03d8ec375a2eed 2026-11-23T05:14:53+03:00 2026-11-23T05:14:53+03:00 batch axis closed at one token budget: batch 8 is the optimum, the ramp is dominated (+0.091), b4 saturates
+a71b2354fd42924639d44e8adef8a12e9ee1d649 2026-11-23T04:31:15+03:00 2026-11-23T04:31:15+03:00 gradient noise scale: the batch knee moves 5x-45x during a run, so the batch schedule is the untested lever
+6cde0b4eeb278b102f25c81eceadff8ba337d6cd 2026-11-23T03:51:30+03:00 2026-11-23T03:51:30+03:00 docs: the fisher bound as a nats-per-MB byte budget
+156c2f2d98599f5acb8712822eb5cc656438b6f5 2026-11-23T03:51:12+03:00 2026-11-23T03:51:12+03:00 fisher bound: prices quantisation to 20%, underprices coherent directions 17x (mechanism proven)
+1f81a1ab86580df4e1e5d782f00a719cea8a5aa9 2026-11-23T03:22:06+03:00 2026-11-23T03:22:06+03:00 derivable quantiser math measured: least-squares gamma lowers recon MSE 15% and costs 2.2 nats
+3628c0474322faec50eb9667d971f53d163a20c5 2026-11-23T03:12:46+03:00 2026-11-23T03:12:46+03:00 plan: Tier 8, three falsifiers for the loss law (variance term, beta, alpha transfer)
+aa6fe16bd573bfda1c2f0db340c47899579da8cc 2026-11-23T03:08:55+03:00 2026-11-23T03:08:55+03:00 the loss as an attackable law: coupled variance term, out-of-sample beta, and the transfer failure
+68da61c6291b51563e8d637d53f5fcd726ea5d02 2026-11-23T02:51:59+03:00 2026-11-23T02:51:59+03:00 sysmodel: the whole stack as one equation, calibrated to 0.015 nats on the one anchor it predicts
+068a0cbd1e20e59abd2bcc6449edc3471da8560f 2026-11-23T02:37:30+03:00 2026-11-23T02:37:30+03:00 docs: regenerate INDEX after tier 7
+2d02e3947a05d5c6667995876ec1de690c304fda 2026-11-23T02:37:25+03:00 2026-11-23T02:37:25+03:00 plan: tier 7, the repetition test and the 2-epoch decision (A/B/C priced, not started)
+55eb31c5520c73ccd2229caeb7ad0d18972befe5 2026-11-23T02:27:09+03:00 2026-11-23T02:27:09+03:00 kaggle v16 on 2xT4: 34.5k tok/s, 3.1 h, val 1.6808 at half the updates; pipeline proven
+9e5ce4aff2d615962e49312ceb8843065cb76279 2026-11-23T02:04:08+03:00 2026-11-23T02:04:08+03:00 notes: ultimate-artifact scope, BPB anchors, MoE decision rule
+06bea481f1089b3cdd66df0c0cd9efc57b33fd6b 2026-11-23T02:04:03+03:00 2026-11-23T02:04:03+03:00 plan: ultimate artifact, the BPB floor, and why MoE ships after the grouped GEMM
+3a8bb42f6338285f820159bfcf8ca26c4d43dc69 2026-11-23T01:53:28+03:00 2026-11-23T01:53:28+03:00 artifact metrics: one command, one table, plus what is and is not measurable
+3bdaef3f0b123a2f35438a9d47a1c260760fbde4 2026-11-23T01:42:21+03:00 2026-11-23T01:42:21+03:00 quote the artifact loss with its eval protocol everywhere
+d597077537c227747ef119b1c0367f369e10e054 2026-11-23T01:41:07+03:00 2026-11-23T01:41:07+03:00 artifact metrics in bits per byte; the archived loss is a 16-batch sample
+33b6965619a8032ac43464ac79bdbba6c0c535fb 2026-11-23T01:15:40+03:00 2026-11-23T01:15:40+03:00 mtp measured at micro (+2.05 nats, rejected); tensor-core probe 1.1% of peak; 300M plan items
+9d3a67009320867766fe447ad62c36c299a602c2 2026-11-23T00:28:27+03:00 2026-11-23T00:28:27+03:00 four Google ideas measured: sparsity, MTP, fp16 masters, 8-bit Adam (rejected)
+07577c153ababada1bca5de6787f817677a45e76 2026-11-22T23:55:51+03:00 2026-11-22T23:55:51+03:00 exact Hadamard rotation needs a mean-free norm; static act scales are free and buy 5% of the step
+b5632044203a396052b53ed58bdfe517a8a10f28 2026-11-22T23:32:15+03:00 2026-11-22T23:32:15+03:00 sharing one axis: the FFN carries depth capacity, distinct attention costs nothing (-24.8% params, null)
+e07b57dbfd193483c75ebe06eea64167fe93860a 2026-11-22T22:54:23+03:00 2026-11-22T22:54:23+03:00 additive codebook embedding measured dead: worse than int8 at equal bytes
+fa89033fe8b9813beccdb2a5f0895c904a7ec360 2026-11-22T22:21:16+03:00 2026-11-22T22:21:16+03:00 tensor-core GEMM probe for T4: mma.sync.m8n8k16 s8, IMMA verified in SASS, gated on a Kaggle session
+9cf14dc71a159fbee6aa5ea2e1b1a766f32102e6 2026-11-22T21:46:34+03:00 2026-11-22T21:46:34+03:00 deflake the two-stream bound, regenerate the skeleton
+4143396ca3867e93f269a019a4db45fee1652a42 2026-11-22T21:42:05+03:00 2026-11-22T21:42:05+03:00 merge the three attention/residual copies, audit #10
+a8c38d4f692df3744e123b4325a61fb50f4ee6bf 2026-11-22T21:31:01+03:00 2026-11-22T21:31:01+03:00 gpulock: one GPU job per machine, audit #6
+e20b2bc4d40e8c87b9eb693d273fc2e82b8af545 2026-11-22T20:28:53+03:00 2026-11-22T20:28:53+03:00 kaggle_drive: fail loudly when the dataset version upload fails
+922de8e959b6eeca017bef7a94a613da70ed046a 2026-11-22T20:26:50+03:00 2026-11-22T20:26:50+03:00 ddp: relaunch with the caller's argv, not sys.argv (kaggle kernel has none)
+db17d3a9142b35829859f216b4259109fc842be1 2026-11-22T18:07:52+03:00 2026-11-22T18:07:52+03:00 loop4 batch sweep: the 1.29x is batch-8-specific, still 162 MiB smaller
+864511323ad651528ee1c1a6d68c7e054b51a98e 2026-11-22T18:00:54+03:00 2026-11-22T18:00:54+03:00 loop4 under the integer path: 1.29x throughput, -171 MiB, -42.5% params
+0abba15a9da198f74b92c6401faa00a8c8cab8bc 2026-11-22T17:56:51+03:00 2026-11-22T17:56:51+03:00 docs: record the dual-GPU path and the three build-only Kaggle failures
+608fb4160af7e936c3e2b71507f036b61453a072 2026-11-22T17:21:46+03:00 2026-11-22T17:21:46+03:00 kaggle: dual-GPU data parallelism, portable EXPORT macro, launchable kernel
+d87793d9578cd05992f9a974f5035161b3ad3698 2026-11-22T13:34:45+03:00 2026-11-22T13:34:45+03:00 kaggle: linux library path, --batch flag, local dry-run harness, kernel argv split
+c8d37675d403b7e4a85717396d6e72c92844617c 2026-11-22T12:56:00+03:00 2026-11-22T12:56:00+03:00 record the launch-gap measurement: graphs have 2.7% of the step at most
+21875383fd3cab984f7149c8dacdea913ae5d76e 2026-11-22T12:55:11+03:00 2026-11-22T12:55:11+03:00 vectorise the quantiser kernels: bit-exact, 129 -> 108 ms of the step
+6145e12a637c8029036d6d5676cc515eed8617dd 2026-11-22T12:16:00+03:00 2026-11-22T12:16:00+03:00 swiglu under the integer path: gain halves and throughput drops with three launches
+b9dbda43e33818a1c2df4350fc02021857a32afa 2026-11-22T11:04:11+03:00 2026-11-22T11:04:11+03:00 swiglu: -0.055 nats at equal params on two rungs, flag off by default
+3a2f08dd689f343f4210319e4895f48c441fe192 2026-11-22T01:57:44+03:00 2026-11-22T01:57:59+03:00 iteration speed: run the three GEMM verifiers concurrently, one-command step timer
+5d55ce75ed6bb5a508a9a91b16848ce10bdf1b3d 2026-11-22T01:41:57+03:00 2026-11-22T01:41:57+03:00 forward GEMM tile sweep: 4x8 with BM 64 is optimal at the model's shapes too
+5877cb146fef7b294ee89992cd6b214df9cbd6d9 2026-11-22T01:35:47+03:00 2026-11-22T01:35:47+03:00 record the quantiser experiments that did not pay and the forward GEMM shape rates
+d9792245f36847433f940fae04364f2e2421a8cb 2026-11-22T01:29:04+03:00 2026-11-22T01:29:04+03:00 fused attention: forward at the ceiling, backward out of reach; int_dw 1.11x at batch 32
+783fdf80215b82e99580c3202b666ed1b0ab4406 2026-11-22T01:20:13+03:00 2026-11-22T01:20:13+03:00 fused attention forward: correct against SDPA, 5.5x too slow
+a149b06651c99145cb997a5a971ad6b4e93f7b96 2026-11-22T00:57:50+03:00 2026-11-22T00:57:50+03:00 feat: train.py --layers/--depth for depth-sharing runs
+28ebe95c4deb0e3b425eb51419c2b1368a12feb2 2026-11-22T00:26:35+03:00 2026-11-22T00:26:35+03:00 measure: wide batch wins at equal wall clock; train.py gains --int and --act-ckpt
+b84f61136f66bea0764ea9cd8f2b9f87129de2fe 2026-11-22T00:03:56+03:00 2026-11-22T00:05:56+03:00 measure: wide batch trades updates for throughput (+0.19 nats at equal tokens)
+74e79671e96f3b4a2a953675454a81308a69e6fc 2026-11-21T23:34:09+03:00 2026-11-21T23:34:09+03:00 fix: pack ternary/int8 weights under no_grad, measure batch 32 + checkpointing
+5e2b24c38a71759403e67bd2011784c1890880b8 2026-11-21T23:25:58+03:00 2026-11-21T23:25:58+03:00 int8-weight GEMM kernels + integer head: 1.37x, +0.08 nats (inside the gate)
+c29fb2caf5fdd6c1419d3c598221a00dcf28bf4b 2026-11-21T22:10:49+03:00 2026-11-21T22:10:49+03:00 integer tied head: 1.31x but +0.43 nats (ternary codebook); fix the per-tensor quantiser that cost +0.5 nats
+7c1258d2b276321b3e504187b85e3d69b6285f4d 2026-11-21T21:36:18+03:00 2026-11-21T21:36:18+03:00 integer training step: int_gemm + int_dw wired, 1.19x, and the +1.44 wgrad gap does not reproduce
+35041236a447067589e472d9474143ee72274831 2026-11-21T19:38:24+03:00 2026-11-21T19:38:24+03:00 integer linear as a torch autograd Function: kernels 4.2x, layer 0.98x, and where the win went
+4a3910921e477d3a3b74fa4fcd0e81f04cd80046 2026-11-21T19:34:14+03:00 2026-11-21T19:34:14+03:00 drop the host-copy shape benchmark: the device-resident .cu benches supersede it
+e2d663f206f24e278cc316eb5e009a6ae4944605 2026-11-21T19:34:04+03:00 2026-11-21T19:34:04+03:00 stage A: integer GEMM at the step's real shapes
+37d7fb34d6cd34fae8ac701d687af80e79a26041 2026-11-21T19:26:39+03:00 2026-11-21T19:26:39+03:00 record the optimiser split and reject compiled AdamW
+101b2ae51cf2e0c077d29284d309e6e71159b0c2 2026-11-21T19:13:01+03:00 2026-11-21T19:13:01+03:00 perf: tiny rung, non-deterministic iteration recipe, nvcc build cache
+8b26feb5665e509481b880a1f31a1495726543fd 2026-11-21T18:15:17+03:00 2026-11-21T18:15:17+03:00 Build routed experts, and measure that torch MoE cannot be the sparse path
+affb623dda288b3f1313778389f8cc9c350445c4 2026-11-21T18:02:20+03:00 2026-11-21T18:02:20+03:00 Add an fp16 autocast arm, measure it, and draft the 1B BitNet design
+edaaaa60a55dbca22258361678338f437ba28011 2026-11-21T17:17:13+03:00 2026-11-21T17:17:13+03:00 Compress the v2 plan from 190 KB to 11 KB
+2be80b2afd1d66cda7cc049b676b093c6b6bfcbc 2026-11-21T17:11:35+03:00 2026-11-21T17:11:35+03:00 Cut the cost of orienting in this repo from 134k tokens to 14k
+d70cf8124555cad56f57535b010bfa6391b83bc0 2026-11-21T16:58:29+03:00 2026-11-21T16:58:29+03:00 Make batching the default, with GPU serialization as the only exception
+fa673bf96c519b2d4380e8c480698d01021bb733 2026-11-21T16:56:00+03:00 2026-11-21T16:56:00+03:00 Write the tooling posture into AGENTS.md
+e00be87eb8eb8afd7ceaaa5882cc427cff5b0562 2026-11-21T16:52:21+03:00 2026-11-21T16:52:21+03:00 Track the shipped artifacts and the tokenizers
+a0e3dd54915b5cd02e19ddd81031209ce8b319ac 2026-11-21T16:51:42+03:00 2026-11-21T16:51:42+03:00 ASCII-only NOTES (em dash slipped in)
+6530bb0f5a74a48246a7613b8e638cbc94d1e1ba 2026-11-21T16:51:35+03:00 2026-11-21T16:51:35+03:00 Correct the Kaggle record: gated, not dead
+9a6c5ab399ab3c38da0b89da48c80d2aaa6f93d5 2026-11-21T16:50:22+03:00 2026-11-21T16:50:22+03:00 Persist the run rules and session state
+a253a519f6b77a681977b397268a8fc3c270cf01 2026-11-21T16:48:25+03:00 2026-11-21T16:48:25+03:00 Test the retrieval guard, and stop the skip from writing a false zero row
+56d6024ddce95abb2707cc66c30dad86fca9beaf 2026-11-21T16:44:23+03:00 2026-11-21T16:44:23+03:00 Delete the two superseded export scripts
+eb5b095ea394b7778c51e44635627d70637db13a 2026-11-21T16:29:20+03:00 2026-11-21T16:29:27+03:00 Initial import: measurement stack, trainer, benches, audit fixes
