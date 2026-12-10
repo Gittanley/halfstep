@@ -206,7 +206,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (12303 lines, 774.4 KB)
+## docs/MEASURED.md (12336 lines, 776.6 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -669,12 +669,13 @@ authoritative for numbers.
   2026-12-06 -- improving CAT-Q: 4x calibration, and a 400-step repair  #:12232
   2026-12-06 -- CAT-Q group size and the repair phase, on the borrowed base's own scale  #:12250
   2026-12-09 -- CAT-Q does NOT transfer to SmolLM2-135M by post-training (Kaggle 2xT4)  #:12271
+  2026-12-09 -- smol135b-sft rerun: warm-start QAT with the geometry guard  #:12304
 
-## docs/NUMBERS.md (72 lines, 10.6 KB)
+## docs/NUMBERS.md (73 lines, 11.0 KB)
   Numbers  #:1
   1. What is measured  #:14
-  2. Check it yourself  #:52
-  3. The pages  #:63
+  2. Check it yourself  #:53
+  3. The pages  #:64
 
 ## docs/OPERATORS.md (90 lines, 10.6 KB)
   OPERATORS -- the operator ledger and the end-to-end step  #:1

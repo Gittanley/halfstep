@@ -12301,3 +12301,36 @@ Verdict: cheap post-training ternarisation of SmolLM2-135M is DEAD on this budge
 route needs real recovery training (QAT from birth on a borrowed base, or a long fine-tune under
 the quantiser) -- i.e., the P12.5 path, not CAT-Q. Recorded honestly as the negative the
 price list promised.
+## 2026-12-09 -- smol135b-sft rerun: warm-start QAT with the geometry guard
+
+Protocol: Kaggle 2xT4, two subprocess arms of `trainer.train --rung smol135b --warm-start warm.pt
+--shards shards_wiki --eval-shards shards_wiki_valid --steps 3000 --lr 0.0003 --batch 8 --seq 512
+--ctx 512 --amp fp16 --no-deterministic --device cuda`, qat arm adds `--qat weights`, BOTH now pass
+`--pos-enc rope` (run 1 omitted it; the CLI default alibi silently rebuilt the rope-trained
+SmolLM2 and both arms trained on a broken forward - that run is void, its +0.8256 was two
+alibi-broken models repairing, not a ternary price). Corpus wikitext-2 built in-kernel:
+2,554,857 train / 303,267 valid tokens. Eval = trainer.eval.eval_loss, fp32 no-grad, 20 fixed
+batches of 8x512. ~76 min session.
+
+| arm     | step 0  | 500    | 1000   | 1500   | 2000   | 2500   | 3000   |
+|---------|---------|--------|--------|--------|--------|--------|--------|
+| fp      | 3.0580  | 2.8991 | 3.0151 | 3.0667 | 3.1264 | 3.2686 | 3.3298 |
+| qat     | 19.5129 | 4.8470 | 4.2288 | 4.0443 | 3.9646 | 3.9750 | 3.9796 |
+
+fp step 0 = 3.0580 matches the local fp32 read of the same warm state (3.0539 local shards,
+3.0617 kernel shards), so the run-1 anomaly is fully attributed to the pos_enc stomp; there is
+no fp16-eval inflation (eval_loss never enters the autocast context).
+
+VERDICT fp 3.3298 -> qat 3.9796 = **+0.6498 nats** over 3,000 steps; at best-val points
+(fp 2.8991@500, qat 3.9646@2000) +1.0655. fp overfits after step 500 on this 2.5M-token corpus
+(val 2.8991 -> 3.3298 while train falls); qat starts from the ternary hole (19.51) and is still
+descending at 2,000, flat after - extending this horizon does not recover fp.
+
+Reading: QAT warm-start price at 135M is +0.65 nats vs +0.0096 from-birth at 29.6M (~68x).
+It beats CAT-Q joint fit (+2.1452) and raw ternary init (16.1), so quantiser-in-graph beats
+post-hoc fitting, but the borrowed-base route cannot reach the from-birth price by fine-tuning
+alone. The remaining levers are corpus (2.5M tokens is tiny against 49k vocab) and horizon.
+
+Kernel log: kaggle/sft_run2/floatops-smol135-sft.log. The guard that would have refused run 1
+at startup is tests/test_train_flags.py::test_warm_start_refuses_a_geometry_mismatch
+(trainer/train.py::_check_warm_geometry).

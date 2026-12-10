@@ -96,6 +96,7 @@
 <tr><td>the ternary rule has a cheaper exact form</td><td class="n">(r&gt;=t)-(r&lt;=-t)<br>19 instructions vs 71</td>
           <td class="note">z3-proved for all reals, 400,009-point float32 grid, unicorn retired-instruction count</td></tr>
         <tr><td>CAT-Q moved to SmolLM2-135M</td><td><b>does not transfer</b>: fp 3.1733 &rarr; ternary init 16.0862 &rarr; best post-training <b>5.3185 nats</b> (+2.15 from fp; our 14M model was +0.19); layer-wise reconstruction a complete null (final = init to 4 digits)</td><td><code>kaggle/catq_smol/catq_smol_layer.py</code> on 2xT4</td></tr>
+        <tr><td>QAT warm-start on SmolLM2-135M</td><td>quantiser in the graph beats CAT-Q: fp <b>3.3298</b> &rarr; qat <b>3.9796</b> = <b>+0.6498 nats</b> over 3,000 steps (best-val +1.0655); the from-birth price at 29.6M is +0.0096 (~68x)</td><td><code>kaggle/catq_sft/sft_smol.py</code> on 2xT4</td></tr>
 <tr><td>the MIDI model</td><td class="n">1,890,560 params, 0.45 MiB<br>1.3696 bits/token</td>
           <td class="note">vs order-3 Markov 2.905; two pieces below</td></tr>
         <tr><td>new pieces, sampled in the tab</td><td class="n">480 tokens in 0.5 s (921 tok/s)<br>1,200 in 0.6 s (2,058 tok/s)</td>
