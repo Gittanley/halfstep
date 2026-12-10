@@ -4390,7 +4390,7 @@ that needs the body.
   def commits(limit=200)  #:17  
   def main()  #:33  
 
-# tools/check.py (219 lines)
+# tools/check.py (222 lines)
   DATA = ...  #:25
   ARTIFACTS = ...  #:26
   QUEUE = ...  #:27
@@ -4403,21 +4403,21 @@ that needs the body.
   SCANNED_PY = ...  #:42
   def _run(argv: list[str], limit: int = 800) -> tuple[int, str]  #:45  
   def g_files() -> str | None  #:53  
-  def g_skeleton() -> str | None  #:60  
-  def g_queue() -> str | None  #:65  
-  def g_paused() -> str | None  #:81  
-  def g_runlog() -> str | None  #:88  
-  def g_artifacts() -> str | None  #:98  
-  def _silent_in_python(path: pathlib.Path) -> list[str]  #:103  
-  def _silent_in_shell(path: pathlib.Path) -> list[str]  #:118  
-  def g_silent() -> str | None  #:129  
-  def g_lint() -> str | None  #:145  
-  def g_laws() -> str | None  #:150  
-  def g_tests() -> str | None  #:164  
-  GATES = ...  #:172
-  def g_formulas() -> str | None  #:184  
-  END_GATES = ...  #:193
-  def main(argv: list[str] | None = None) -> int  #:196  
+  def g_skeleton() -> str | None  #:63  
+  def g_queue() -> str | None  #:68  
+  def g_paused() -> str | None  #:84  
+  def g_runlog() -> str | None  #:91  
+  def g_artifacts() -> str | None  #:101  
+  def _silent_in_python(path: pathlib.Path) -> list[str]  #:106  
+  def _silent_in_shell(path: pathlib.Path) -> list[str]  #:121  
+  def g_silent() -> str | None  #:132  
+  def g_lint() -> str | None  #:148  
+  def g_laws() -> str | None  #:153  
+  def g_tests() -> str | None  #:167  
+  GATES = ...  #:175
+  def g_formulas() -> str | None  #:187  
+  END_GATES = ...  #:196
+  def main(argv: list[str] | None = None) -> int  #:199  
 
 # tools/jobs.py (1400 lines)
   LOG_DIR = ...  #:36

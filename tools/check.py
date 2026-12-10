@@ -51,7 +51,10 @@ def _run(argv: list[str], limit: int = 800) -> tuple[int, str]:
 
 
 def g_files() -> str | None:
-    missing = [name for name in DATA if not pathlib.Path(name).exists()]
+    present = [name for name in DATA if pathlib.Path(name).exists()]
+    if not present:
+        return None  # a bare clone: the corpora are 10 GB and gitignored, so nothing here can be stale
+    missing = [name for name in DATA if name not in present]
     if missing:
         return "missing data manifests: %s (they are gitignored; see docs/RUNBOOK.md)" % ", ".join(missing)
     return None

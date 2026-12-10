@@ -35,14 +35,18 @@ the same pages from this clone: `python -m http.server 8799 -d web`, then open <
 ## Try it in two minutes
 
 ```bash
-# 1. the gates this repo runs on itself (doc freshness, artifact checks, lint, laws)
-python -m tools.check                  # ~10 s, prints "VERDICT PASS"
+pip install -r requirements.txt       # torch, numpy, sentencepiece; 4 GB with CUDA
 
-# 2. the whole suite: 923 tests, ~6 min on this machine
-python -m pytest tests -q
-
-# 3. the laws, re-derived from the recorded curves (~1 s, CPU)
+# 1. the laws, re-derived from the recorded curves (~1 s, CPU, no data needed)
 python -m bench.law_check             # prints "VERDICT PASS: 26 identities"
+
+# 2. the gates this repo runs on itself (doc freshness, artifact checks, lint, laws)
+python -m tools.check                 # ~10 s, prints "VERDICT PASS"
+
+# 3. the suite: 923 tests, ~6.5 min. In a bare clone 816 pass, 13 skip, and 93 fail
+#    for one reason: they read the 10 GB corpora or the local nvcc builds, both gitignored.
+#    docs/RUNBOOK.md rebuilds them.
+python -m pytest tests -q
 ```
 
 The browser demo has its own section below, after the measurements: the model's prose is the weakest
