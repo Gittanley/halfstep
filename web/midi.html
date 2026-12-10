@@ -46,7 +46,7 @@
 </head>
 <body>
 <main>
-  <h1>Two pieces, and a third you ask for, from 1.9M ternary parameters</h1>
+  <h1>Two pieces, and a third you ask for, from 3.7M ternary parameters</h1>
   <p class="sub">the model wrote the notes; this page plays the .mid files it wrote, in the tab, with a small
     synth. <a href="index.html">the text model</a>, <a href="compress.html">the compressor</a>,
     <a href="numbers.html">the evidence</a>. The third card samples new pieces on this machine.</p>
@@ -54,10 +54,10 @@
   <div class="card" id="piece-a">
     <div class="row">
       <strong>piece A</strong>
-      <span class="note">seed 7, temp 0.95, 869 notes, 110 bpm, 34.2 s, pitches 5-97</span>
+      <span class="note">seed 7, temp 0.95, 869 notes, 120 bpm, 30.0 s, pitches 5-97</span>
     </div>
     <div class="row" style="margin-top:10px">
-      <button data-mid="midi_a.mid" data-bpm="110">Play</button>
+      <button data-mid="midi_a.mid" data-bpm="120">Play</button>
       <button data-stop disabled>Stop</button>
       <a class="note" href="midi_a.mid" download>the .mid</a>
     </div>
@@ -68,10 +68,10 @@
   <div class="card" id="piece-b">
     <div class="row">
       <strong>piece B</strong>
-      <span class="note">seed 21, temp 0.80, 1,123 notes, 92 bpm, 27.9 s, pitches 32-80</span>
+      <span class="note">seed 21, temp 0.80, 1,123 notes, 120 bpm, 20.2 s, pitches 32-80</span>
     </div>
     <div class="row" style="margin-top:10px">
-      <button data-mid="midi_b.mid" data-bpm="92">Play</button>
+      <button data-mid="midi_b.mid" data-bpm="120">Play</button>
       <button data-stop disabled>Stop</button>
       <a class="note" href="midi_b.mid" download>the .mid</a>
     </div>
@@ -82,7 +82,7 @@
   <div class="card" id="make">
     <div class="row">
       <strong>make a new one</strong>
-      <span class="note">sampled here, in the tab, from the same 0.53 MiB ternary table the two pieces came
+      <span class="note">sampled here, in the tab, from the same 1.00 MiB ternary table the two pieces came
         from. nothing is uploaded and no audio is fetched: the tokens are sampled in wasm and the .mid is
         assembled in JS.</span>
     </div>
@@ -106,21 +106,21 @@
   <div class="wrap">
     <table>
       <tbody>
-        <tr><th>parameters</th><td class="n">1,890,560 (1,837,312 non-embedding)</td></tr>
-        <tr><th>on disk</th><td class="n">0.45 MiB packed ternary, 4.245 bits/param; checkpoint 7.2 MiB fp32</td></tr>
-        <tr><th>training</th><td class="n">32,477 steps, 206 ms/step, 1.00 epoch of the 532M-token corpus</td></tr>
-        <tr><th>sampling</th><td class="n">60.4 tokens/s on one CPU core = 20.1 notes/s</td></tr>
-        <tr><th>held-out, bits/token</th><td class="n">ours <b>1.3696</b> / order-3 Markov 2.905 / order-2 3.158 / order-1 3.157 / order-0 4.660 / uniform 7.700</td></tr>
-        <tr><th>corpus</th><td class="n">39,898 files, 532,025,962 tokens, 1,015 MiB (51,829 exact duplicates dropped)</td></tr>
+        <tr><th>parameters</th><td class="n">3,664,320 (3,587,520 non-embedding)</td></tr>
+        <tr><th>on disk</th><td class="n">1.00 MiB packed ternary; checkpoint 14.7 MiB fp32</td></tr>
+        <tr><th>training</th><td class="n">43,000 steps, 361 ms/step, 1.00 epoch of the 709M-token corpus</td></tr>
+        <tr><th>held-out, bits/token</th><td class="n">ours <b>1.2583</b> / order-2 Markov 3.2961 / order-0 5.4743</td></tr>
+        <tr><th>held-out, bits/note</th><td class="n">ours <b>5.033</b> / order-2 Markov 13.184 (4 tokens per note)</td></tr>
+        <tr><th>corpus</th><td class="n">39,898 files, 709,354,650 tokens, 1,353 MiB (51,829 exact duplicates dropped)</td></tr>
       </tbody>
     </table>
   </div>
-  <p class="note">One token is not one note: the stream is three tokens per note (delta, pitch, velocity), so
-    1.3696 bits/token is 4.109 bits/note. The comparison to order-3 Markov is the one that matters: 2.905
-    bits/token for a table with no neural net and no weights to ship.</p>
+  <p class="note">One token is not one note: the stream is four tokens per note (delta, pitch, velocity,
+    duration), so 1.2583 bits/token is 5.033 bits/note. The comparison that matters is against the
+    order-2 Markov table with no neural net and no weights to ship: 3.2961 bits/token = 13.184 bits/note.</p>
 
   <h2>Reproduce</h2>
-  <pre>python -u -m zoo.midi_model --steps 6000 --d 256 --layers 4 --save _tmp/midi_ternary.pt
+  <pre>python -u -m zoo.midi_model --steps 43000 --d 320 --layers 5 --save _tmp/midi_v2.pt
 python -m zoo.midi_render _tmp/midi_piece_a.mid --bpm 110</pre>
   <p class="note">The second line needs the generated file; it is the same renderer the .wav comparisons were
     measured with. This page does not use the .wav: it parses the .mid with <code>web/midi.js</code> (the same
@@ -164,9 +164,9 @@ tIn.addEventListener("input", sync);
 sync();
 
 genBtn.addEventListener("click", async () => {
-  const want = Number(nIn.value);          // notes, 3 tokens each
+  const want = Number(nIn.value);          // notes, 4 tokens each
   const temp = Number(tIn.value);
-  const tokens = want * 3;
+  const tokens = want * 4;
   genBtn.disabled = true;
   statusEl.textContent = "loading the 0.53 MiB ternary table...";
   try {

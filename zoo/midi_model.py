@@ -1,7 +1,9 @@
 """A ternary composer: the MIDI dump as a token stream, the repo's own STE/scales model on top.
 
-Currency is bits per stream token, because one note is three tokens (delta, note, velocity). To beat:
-order-2 Markov **3.191 bits/token** measured on 398 files, order-1 3.475, order-0 4.660.
+Currency is bits per note, because one note is four tokens (delta, note, velocity, duration). The
+three-token stream could not express how long a note lasts, so a chord, a pedal point and a staccato
+were one object; the duration token is the fix. To beat: the three-token order-2 Markov baseline was
+3.191 bits/token = 9.573 bits/note, so every number below is stated per note.
 
     python -m zoo.midi_model --prepare 4000      # tokenise (CPU, once)
     python -m zoo.midi_model --steps 200         # does the path run
@@ -21,7 +23,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from bench.midi_corpus import parse, tokens
+from bench.midi_corpus import parse
 from trainer.data import Shards
 from trainer.model import ModelCfg, TinyLM
 from trainer.qat import apply_qat
@@ -32,10 +34,12 @@ DUMP = (
 )
 TRAIN = "data/shards_midi"
 VALID = "data/shards_midi_valid"
-# delta 0-63, note 64-191, velocity 192-199, file separator 200; 208 keeps it byte-friendly
-VOCAB = 208
-SEP = 200
-BASELINE_ORDER2 = 3.191
+# delta 0-63, note 64-191, velocity 192-199, duration 200-231, file separator 232; 240 is byte-friendly
+VOCAB = 240
+DUR = 200
+DUR_BUCKETS = 32
+SEP = 232
+BASELINE_ORDER2 = 3.191 * 3  # bits per note, from the three-token stream this replaced
 
 
 def _vlq(n: int) -> bytes:
@@ -59,16 +63,30 @@ def write_midi(path: pathlib.Path, notes: list[tuple[int, int, int]], division: 
     events: list[tuple[int, int, bytes]] = []
     # one voice per pitch: a re-strike before the previous note-off would overwrite the reader's open note
     # and lose a note on the way back in, so the second strike is dropped instead
+    # A note lasts until that pitch sounds again, capped at two quarters: the stream carries no duration,
+    # and one constant length made a chord, a pedal point and a staccato the same object.
+    cap = 2 * division
+    height = [max(0, min(127, int(n[1]))) for n in notes]
+    length = [0] * len(notes)
+    nxt: dict[int, int] = {}
+    for i in range(len(notes) - 1, -1, -1):
+        pitch, tick = height[i], int(notes[i][0])
+        gap = nxt[pitch] - tick if pitch in nxt else cap
+        # a note from the model carries its own duration; a bare triple falls back to the gap
+        own = int(notes[i][3]) if len(notes[i]) > 3 else 0
+        length[i] = max(1, min(cap, own)) if own > 0 else max(1, min(cap, gap))
+        nxt[pitch] = tick
     sounding: dict[int, int] = {}
-    for tick, pitch, vel in notes:
-        p_int = max(0, min(127, int(pitch)))
+    for i, note in enumerate(notes):
+        p_int, tick, vel = height[i], int(note[0]), note[2]
         if sounding.get(p_int, -1) > tick:
             continue
-        sounding[p_int] = tick + division // 4
+        sounding[p_int] = tick + length[i]
         events.append((tick, 1, bytes((0x90, p_int, max(1, min(127, int(vel)))))))
-        events.append((tick + division // 4, 0, bytes((0x80, p_int, 0))))
+        events.append((tick + length[i], 0, bytes((0x80, p_int, 0))))
     events.sort()
-    track, last = bytearray(), 0
+    # tempo at tick 0: without it a DAW opens at 120 and the page assumes 120 by accident
+    track, last = bytearray(_vlq(0) + bytes((0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20))), 0
     for tick, _order, msg in events:
         track += _vlq(tick - last) + msg
         last = tick
@@ -96,35 +114,41 @@ def sample(model, start: np.ndarray, n_tokens: int = 1200, temp: float = 0.9, se
     return out
 
 
-def ids_to_notes(ids: list[int], division: int = 480) -> list[tuple[int, int, int]]:
-    """Token ids back to (tick, note, vel), resynchronising on the way.
+def ids_to_notes(ids: list[int], division: int = 480) -> list[tuple[int, int, int, int]]:
+    """Token ids back to (tick, note, vel, dur_ticks), resynchronising on the way.
 
-    Generation does not promise the seed stream's phase, so a triple is only accepted when all three ranges
-    are right (delta 0-63, note 64-191, velocity 192-199); otherwise the window slides by one. Velocity
-    buckets are 8 wide, so a bucket's centre is its value.
+    Generation does not promise the seed stream's phase, so a quadruple is only accepted when all four
+    ranges are right (delta 0-63, note 64-191, velocity 192-199, duration 200-231); otherwise the window
+    slides by one. Velocity buckets are 8 wide, so a bucket's centre is its value; a duration bucket is
+    one delta step wide.
     """
     step = max(1, division // 24)
     tick, notes = 0, []
     i = 0
-    while i + 2 < len(ids):
-        d, note, vel = ids[i], ids[i + 1], ids[i + 2]
-        if 0 <= d < 64 and 64 <= note < 192 and 192 <= vel < 200:
+    while i + 3 < len(ids):
+        d, note, vel, dur = ids[i], ids[i + 1], ids[i + 2], ids[i + 3]
+        if 0 <= d < 64 and 64 <= note < 192 and 192 <= vel < 200 and DUR <= dur < DUR + DUR_BUCKETS:
             tick += int(d) * step
-            notes.append((tick, note - 64, min(127, (vel - 192) * 16 + 16)))
-            i += 3
+            notes.append((tick, note - 64, min(127, (vel - 192) * 16 + 16), max(1, (int(dur) - DUR) * step)))
+            i += 4
         else:
             i += 1
     return notes
 
 
 def to_ids(rec: dict) -> np.ndarray:
-    """(delta, note, vel) triples -> one id stream: delta | 0, note | 64, vel | 192, then a separator."""
-    raw = tokens(rec)
-    out = np.empty(len(raw) // 3 * 3 + 1, np.uint16)
-    for i in range(0, len(raw) - 2, 3):
-        out[i] = raw[i]
-        out[i + 1] = 64 + raw[i + 1]
-        out[i + 2] = 192 + raw[i + 2]
+    """One note -> four ids: delta | 0, note | 64, velocity bucket | 192, duration bucket | 200."""
+    div = max(1, rec["division"])
+    step = max(1, div // 24)
+    notes = rec["notes"]
+    out = np.empty(len(notes) * 4 + 1, np.uint16)
+    last = 0
+    for i, (tick, note, vel, dur, _chan) in enumerate(notes):
+        out[4 * i] = min(63, max(0, (tick - last) // step))
+        out[4 * i + 1] = 64 + min(127, int(note))
+        out[4 * i + 2] = 192 + min(7, int(vel) * 8 // 128)
+        out[4 * i + 3] = DUR + min(DUR_BUCKETS - 1, max(0, int(dur) // step))
+        last = tick
     out[-1] = SEP
     return out
 
@@ -175,7 +199,7 @@ def prepare(files: int, dump: str = DUMP, valid_share: float = 0.05, seed: int =
             "tokens": int(ids.size),
             "tokens_per_byte": 0.0,
             "vocab": VOCAB,
-            "note": "MIDI: delta|0-63, note|64-191, vel|192-199, separator 200",
+            "note": "MIDI: delta|0-63, note|64-191, vel|192-199, dur|200-231, separator 232",
             "dtype": "uint16",
             "tokens_per_shard": int(ids.size),
             "shards": [{"file": "shard-000000.bin", "tokens": int(ids.size), "offset": 0}],
@@ -227,6 +251,10 @@ def fit(args) -> int:
         loss.backward()
         opt.step()
         sched.step()
+        if args.save and args.save_every and step % args.save_every == 0:
+            # a 5-hour run that loses its only checkpoint to a crash is a wasted 5 hours
+            torch.save({"model": model.state_dict(), "cfg": vars(model.cfg), "step": step},
+                       f"{args.save}.{step:06d}.pt")
         if step % args.log_every == 0 or step == 1:
             b = evaluate(model, valid, args.batch, args.seq, 4, dev)
             print(
@@ -236,8 +264,8 @@ def fit(args) -> int:
             )
     bits = evaluate(model, valid, args.batch, args.seq, 20, dev)
     print(
-        f"\nheld-out {bits:.4f} bits/token = {bits * 3:.3f} bits/note; "
-        f"order-2 Markov {BASELINE_ORDER2} -> {BASELINE_ORDER2 - bits:+.4f} bits/token"
+        f"\nheld-out {bits:.4f} bits/token = {bits * 4:.3f} bits/note; "
+        f"three-token order-2 Markov {BASELINE_ORDER2:.3f} -> {BASELINE_ORDER2 - bits * 4:+.4f} bits/note"
     )
     if args.save:
         torch.save({"model": model.state_dict(), "cfg": vars(model.cfg), "bits": bits}, args.save)
@@ -290,6 +318,7 @@ def main(argv=None) -> int:
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--log-every", type=int, default=200)
     ap.add_argument("--save", default="")
+    ap.add_argument("--save-every", type=int, default=5000, help="0 = only at the end")
     ap.add_argument("--compose", default="", help="write a composition to this .mid")
     ap.add_argument("--load", default="_tmp/midi_ternary.pt", help="checkpoint for --compose")
     ap.add_argument("--compose-tokens", type=int, default=1200)

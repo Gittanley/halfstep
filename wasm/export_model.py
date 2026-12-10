@@ -122,7 +122,9 @@ def build(cfg, sd, state, out, emb_bits=8):
     if cfg.pos_enc == "table" and "pos.weight" not in state:
         raise SystemExit("a table model must store pos.weight; this artifact does not")
     out.write(MAGIC)
-    out.write(struct.pack("<7i", 5, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
+    # version 4: header version, rms flag present; rope/n_kv (v5) are not written because no shipped model
+    # uses rope (export_model refuses it) and the wasm binary on disk speaks v4 at most.
+    out.write(struct.pack("<7i", 4, cfg.vocab, cfg.ctx, cfg.d, cfg.layers, cfg.heads, cfg.ffn))
     out.write(
         struct.pack(
             "<5i",
@@ -133,8 +135,6 @@ def build(cfg, sd, state, out, emb_bits=8):
             int(cfg.norm == "rms"),
         )
     )
-    # v5 appends the two ints the rope path needs: a flag, and the KV head count (0 = one per query head)
-    out.write(struct.pack("<2i", int(cfg.pos_enc == "rope"), int(cfg.n_kv or 0)))
     gqa = bool(cfg.n_kv) and cfg.n_kv != cfg.heads
     if gqa and cfg.heads % cfg.n_kv:
         raise SystemExit("heads=%d does not divide into n_kv=%d groups" % (cfg.heads, cfg.n_kv))

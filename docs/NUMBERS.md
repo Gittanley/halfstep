@@ -47,7 +47,7 @@ rather than dropped.
 | the grid's price at 4,000 steps, matched | fp control 0.9674 vs ternary 1.0180 = **+0.0506** nats (was +0.0560 at 2,000); it shrinks 0.0054 per doubling while the fp control gains 0.0081, so most of the 4k arm's gain was the longer cosine | `PYTHONPATH=. python -m tools.jobs run fp-decide4k --steps 4000 --seeds 1 --yes` | `logs/fp-decide4k-20261204-153208.log` |
 | the ternary rule has a cheaper exact form | `(r>=t)-(r<=-t)`: 19 retired instructions vs 71, **z3-unsat** to differ for all reals | `_tmp/qformula.py` (z3 + numpy grid + unicorn) | MEASURED `## 2026-12-02` row F14 |
 | the int32 accumulate cannot overflow at our shapes | 1,024-term row, `big > 2**31-1 or big < -2**31` -> **unsat** | `_tmp/proof_probe.py` | same |
-| MIDI model, on disk | 1,890,560 params, **0.45 MiB** packed ternary, 1.3696 bits/token vs order-3 Markov 2.905 | `python -m zoo.midi_model --steps 6000 --d 256 --layers 4 --save _tmp/midi_ternary.pt`, then `zoo/midi_render.py` | MEASURED `## 2026-12-02 16:0x` |
+| MIDI model, on disk | 3,664,320 params, **1.00 MiB** packed ternary, 1.2583 bits/token vs order-2 Markov 3.2961 | `python -m zoo.midi_model --steps 43000 --d 320 --layers 5 --save _tmp/midi_v2.pt`, then `python -m wasm.export_model` | MEASURED `## 2026-12-10` |
 | MIDI generation in the tab | 480 tokens in 0.5 s (921 tok/s), 1,200 in 0.6 s (2,058 tok/s); 0.53 MiB table fetched, nothing uploaded | `node _tmp/check_midi_gen.mjs`, `node _tmp/time_midi_gen.mjs` | MEASURED `## 2026-12-04 03:5x` |
 
 ## 2. Check it yourself

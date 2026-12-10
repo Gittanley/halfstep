@@ -12334,3 +12334,39 @@ alone. The remaining levers are corpus (2.5M tokens is tiny against 49k vocab) a
 Kernel log: kaggle/sft_run2/floatops-smol135-sft.log. The guard that would have refused run 1
 at startup is tests/test_train_flags.py::test_warm_start_refuses_a_geometry_mismatch
 (trainer/train.py::_check_warm_geometry).
+## 2026-12-10 -- the MIDI generator's notes get a length, a tempo and eight intros
+
+`docs/MIDI.md` stage 1, measured in the page (headless Chrome, one thread, `_tmp/midi_stage1.mjs`
+imports `web/midi_gen.js` and `web/midi.js`, 480 tokens = 160 notes per run, temp 0.90, three seeds).
+
+Four changes, all in the writer, the page synth and the seed table. The model and the two shipped
+`.mid` files are untouched.
+
+- **A note lasts until that pitch sounds again**, capped at two quarters (`2 * division`), floor 1 tick.
+  Before: `division / 4` for every onset, so a chord, a pedal point and a staccato were one object.
+  Measured on seed 11: 5 distinct lengths in the first 40 notes, 20 to 960 ticks.
+- **The page's synth floor drops 0.36 s -> 0.09 s** (`web/midi_play.js`). The old floor was longer than
+  any note the file contained, so the change above would not have been audible in the page at all.
+- **Eight corpus prefixes of 64 tokens instead of one** (`SEEDS` in `web/midi_gen.js`, each starting a
+  fresh piece in `data/shards_midi_valid`). Longest common prefix between two seeds: **0 and 1 token**,
+  against 64 before, so the opening phrase is no longer the same every click.
+- **A tempo event at tick 0** (120 BPM, 500,000 us per quarter). The file now states what the page
+  assumes; a DAW no longer agrees by accident.
+
+Yield was the gate for the writer: `idsToNotes` turns 480 tokens into **149 notes on every arm**, and the
+file holds **125 / 139 / 112** of them for seeds 11 / 22 / 33 (before this change the constant length
+dropped re-strikes, and 160 requested notes played 147). The notes that do not reach the file are the same
+pitch struck twice on one tick, which one voice per pitch cannot express; every other onset is kept.
+
+**Top-k was measured and removed.** Truncating the distribution to 32 tokens changed nothing that
+survives the noise: note yield 149/160 on both arms, notes in the file 125/139/112 against 109/138/80
+(mean +16, sd 15.5, t = 1.8, n = 3), and self-NLL of the tab's own 480-token samples **+0.1508
+bits/token mean** across three paired seeds with per-seed deltas of -0.4034, +0.4324 and +0.4235, i.e.
+the sign flips seed to seed (`_tmp/midi_selfnll.py` against `_tmp/midi_ternary.pt`). A knob with no
+measured effect is not shipped; the sampler stays temperature-only.
+
+Speed of the reverted (no sort) path: 480 tokens in 0.43-0.44 s, about 1,100 tok/s, against 921-2,058
+tok/s for the 160- and 400-note runs recorded on 2026-12-04. Not a speed change.
+
+Not done: the two shipped pieces still carry the old constant durations, and the eight velocity buckets
+are still a model limit. Both are stage 2 / follow-on in `docs/MIDI.md`.

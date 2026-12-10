@@ -10,6 +10,7 @@ import subprocess
 
 import pytest
 
+from bench.midi_corpus import parse
 from zoo.midi_model import write_midi
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -41,3 +42,25 @@ def test_the_browser_writes_the_same_bytes(tmp_path):
     )
     subprocess.run(["node", str(script)], check=True, capture_output=True)
     assert js_file.read_bytes() == py_file.read_bytes()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
+def test_the_file_states_a_tempo_and_varies_note_length(tmp_path):
+    """One constant length made a chord, a pedal point and a staccato the same object."""
+    js_file = tmp_path / "js.mid"
+    script = tmp_path / "w.mjs"
+    script.write_text(
+        "import { writeMidi } from " + repr((ROOT / "web" / "midi_gen.js").as_uri()) + ";\n"
+        "import fs from 'node:fs';\n"
+        "fs.writeFileSync("
+        + repr(str(js_file))
+        + ", Buffer.from(writeMidi("
+        + repr([{"tick": t, "note": n, "vel": v} for t, n, v in NOTES])
+        + ")));\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["node", str(script)], check=True, capture_output=True)
+    rec = parse(str(js_file))
+    assert rec["tempo"] == 120
+    assert len({n[3] for n in rec["notes"]}) >= 3, rec["notes"]
+    assert len(rec["notes"]) == 6, rec["notes"]  # a length that stops at the next onset never clips one

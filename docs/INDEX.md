@@ -129,7 +129,7 @@ authoritative for numbers.
   1.55  A parameter-free position bias is worth more than any optimiser or quantisation lever measured here, and  #:909
   1.56 A position table is a fitting cost, not a representation limit  #:932
 
-## docs/MEASURED.md (12336 lines, 776.6 KB)
+## docs/MEASURED.md (12372 lines, 779.2 KB)
   Measured results: the training stack  #:1
   2026-11-30 22:0x -- learned slopes compose with the held-G controller (id 155)  #:3
   2026-11-30 17:0x -- ALiBi is a rung-graded lever, not a free win (id 150)  #:29
@@ -593,6 +593,16 @@ authoritative for numbers.
   2026-12-06 -- CAT-Q group size and the repair phase, on the borrowed base's own scale  #:12250
   2026-12-09 -- CAT-Q does NOT transfer to SmolLM2-135M by post-training (Kaggle 2xT4)  #:12271
   2026-12-09 -- smol135b-sft rerun: warm-start QAT with the geometry guard  #:12304
+  2026-12-10 -- the MIDI generator's notes get a length, a tempo and eight intros  #:12337
+
+## docs/MIDI.md (136 lines, 8.6 KB)
+  The MIDI generator: what it is, what is wrong with it, and the two stages that fix it  #:1
+  What exists now  #:7
+  What is wrong, in the order a listener hears it  #:25
+  Stage 1: no retraining, no new artifact (~90 minutes, CPU only)  #:44
+  Stage 2: retrain with a duration token (done 2026-12-10)  #:93
+  Not in scope  #:121
+  Verification for the whole of stage 1  #:126
 
 ## docs/NUMBERS.md (74 lines, 11.1 KB)
   Numbers  #:1

@@ -3675,13 +3675,20 @@ that needs the body.
   def test_absmax_keeps_the_larger_magnitude_element()  #:44  
   def test_one_dimensional_tensors_are_always_averaged()  #:53  
 
-# tests/test_midi_gen_js.py (43 lines)
-  ROOT = ...  #:15
-  NOTES = ...  #:16
-  @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH") def test_the_browser_writes_the_same_bytes(tmp_path)  #:27  
+# tests/test_midi_gen_js.py (66 lines)
+  ROOT = ...  #:16
+  NOTES = ...  #:17
+  @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH") def test_the_browser_writes_the_same_bytes(tmp_path)  #:28  
+  @pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH") def test_the_file_states_a_tempo_and_varies_note_length(tmp_path)  #:48  
 
 # tests/test_midi_render.py (22 lines)
   def test_render_writes_audio_for_a_parsed_note(tmp_path)  #:13  
+
+# tests/test_midi_tokens.py (41 lines)
+  REC = ...  #:9
+  def test_one_note_is_four_tokens_and_the_stream_stays_in_vocab()  #:18  
+  def test_the_round_trip_keeps_pitch_and_stays_inside_one_bucket()  #:27  
+  def test_a_bad_token_slides_instead_of_losing_the_rest()  #:37  
 
 # tests/test_model_lslope.py (40 lines)
   def _model(enc)  #:13  

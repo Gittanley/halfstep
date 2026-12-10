@@ -87,7 +87,8 @@ export function mount(card, { statusEl } = {}) {
     const nodes = [];
     for (const n of notes) {
       const start = t0 + n.tick * spt;
-      const hold = Math.max(0.36, Math.min(2.0, (n.dur ?? division / 4) * spt));
+      // the floor only guards against a zero-length note: a longer floor hid the file's durations
+      const hold = Math.max(0.09, Math.min(2.0, (n.dur ?? division / 4) * spt));
       const amp = 0.45 * (n.vel / peak);
       const osc = ctx.createOscillator();
       osc.setPeriodicWave(wave);
