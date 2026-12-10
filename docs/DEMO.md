@@ -9,10 +9,10 @@ python -m http.server 8799 -d web     # http://localhost:8799/
 
 | file | bytes | what it is |
 |---|---:|---|
-| `web/model.bin` | 8,902,700 | the model: 2-bit ternary codes for every body matrix, fp32 scale per row, 4-bit embeddings (decoded once at init) |
-| `web/hst.wasm` | 36,550 | the kernel (`wasm/hst.c`): `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory -nostdlib -Wl,--no-entry -Wl,--initial-memory=134217728 -Wl,--max-memory=268435456 -Wl,--export=__heap_base -Wl,--export=hst_init ...`; header version 4 adds an `rms` flag, version 3 files still load |
+| `web/model.bin` | 8,902,704 | the model: 2-bit ternary codes for every body matrix, fp32 scale per row, 4-bit embeddings (decoded once at init) |
+| `web/hst.wasm` | 46,898 | the kernel (`wasm/hst.c`): `zig cc --target=wasm32-freestanding -O3 -msimd128 -mbulk-memory -nostdlib -Wl,--no-entry -Wl,--initial-memory=134217728 -Wl,--max-memory=268435456 -Wl,--export=__heap_base -Wl,--export=hst_init ...`; header version 4 adds an `rms` flag, version 3 files still load |
 | `web/vocab.json` | 164,530 | the model's own 8192-piece SentencePiece table with its scores |
-| `web/vocab.js` | 2,630 | the BPE encoder/decoder, reimplemented in JavaScript |
+| `web/vocab.js` | 3,227 | the BPE encoder/decoder, reimplemented in JavaScript |
 
 ## The second page: compress text in the tab (`web/compress.html`)
 
@@ -86,7 +86,8 @@ into a single `web/halfstep.html` (11.53 MiB) whose inline module also starts ge
 double-clicking the file produces prose with no server and no network. Verified from `file://` in headless
 Chrome: state `generating`, 64 tokens, **85.6 tok/s**, 5.1 G-MAC/s, correct prose.
 The same file is published at <https://gittanley.github.io/halfstep-demo/> (measured there through CDP:
-87.9 tok/s, 5.2 G-MAC/s). The training repository itself stays private.
+87.9 tok/s, 5.2 G-MAC/s). The training repository is public at
+<https://github.com/Gittanley/halfstep>.
 
 
 ## 2026-11-29 23:5x -- what the page's loss number means, and the two fixes behind the prose

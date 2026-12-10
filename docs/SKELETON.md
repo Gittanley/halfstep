@@ -4582,21 +4582,22 @@ that needs the body.
   def cmd_serve(args: argparse.Namespace) -> int: # noqa: PLR0912 - the loop is the four threat branches  #:919  
   def main(argv: list[str] | None = None) -> int: # noqa: PLR0915 - one flat verb table  #:979  
 
-# tools/skeleton.py (161 lines)
-  ROOT = ...  #:20
-  CODE_DIRS = ...  #:21
-  DOC_FILES = ...  #:22
-  DOC_DIRS = ...  #:24
-  DOC_SKIP_NAMES = ...  #:25
-  CU_RE = ...  #:26
-  CU_SKIP = ...  #:27
-  def _first_line(text, limit=120)  #:30  
-  def _signature(lines, node)  #:37  
-  def _py(path, rel, doc=True)  #:47  
-  def _cu(path, rel)  #:77  
-  def build_skeleton()  #:90  
-  def build_index()  #:114  
-  def main(argv=None)  #:141  
+# tools/skeleton.py (172 lines)
+  ROOT = ...  #:21
+  CODE_DIRS = ...  #:22
+  DOC_FILES = ...  #:23
+  DOC_DIRS = ...  #:25
+  DOC_SKIP_NAMES = ...  #:26
+  CU_RE = ...  #:27
+  CU_SKIP = ...  #:28
+  def _first_line(text, limit=120)  #:31  
+  def _signature(lines, node)  #:38  
+  def _py(path, rel, doc=True)  #:48  
+  def _cu(path, rel)  #:78  
+  def build_skeleton()  #:91  
+  def _tracked_files() -> set[str] | None  #:115  
+  def build_index()  #:122  
+  def main(argv=None)  #:152  
 
 # tools/spawn.py (35 lines)
   NO_WINDOW = ...  #:11

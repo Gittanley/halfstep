@@ -53,7 +53,7 @@ rather than dropped.
 ## 2. Check it yourself
 
 ```bash
-python -m tools.check                                   # 11 gates, 858 tests, ~5.5 min
+python -m tools.check                                   # 8 gates, 923 tests, ~6 min
 python -m pytest tests -q -k "not bit_exact and not no_register_spill and not chunked_tokenisation and not reproduces_the_recorded"   # 160 s
 python -u -m zoo.byte_lm_archive --model _tmp/enwik8_d384_30k.pt --d 384 --layers 6 \
     --data data/shards_enwik8_test --n 2000 --device cpu --exact --roundtrip --out _tmp/check.bin
@@ -70,4 +70,5 @@ node _tmp/check_midi_gen.mjs                            # the generator card: sa
 | `web/midi.html` | two 1.9M-parameter ternary pieces, played from their `.mid` files by a small in-page synth; a third card samples new ones here |
 | `web/numbers.html` | this list, with the commands |
 
-Pages fetch their binaries; no weights are inlined in HTML, and nothing typed leaves the tab.
+These pages fetch their binaries. `web/halfstep.html` is the one-click variant with the model inlined, and
+nothing typed leaves the tab on either form.

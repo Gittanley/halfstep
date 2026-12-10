@@ -14,9 +14,9 @@ browser tab at 70-120 tokens/s on one CPU core.
 
 Two things live here:
 
-1. **A measured ternary training stack.** `trainer/` (PyTorch), `bench/` (~70 measurement programs),
+1. **A measured ternary training stack.** `trainer/` (PyTorch), `bench/` (~190 measurement programs),
    `tools/` (scheduler, preflight gates, timers), `docs/` (math, measurements, plan, literature).
-2. **A browser demo of the result.** `web/` — an 8.49 MiB ternary model, a 31 KB WebAssembly kernel with
+2. **A browser demo of the result.** `web/` — an 8.49 MiB ternary model, a 46 KB WebAssembly kernel with
    no libc, and a SentencePiece BPE encoder reimplemented in JavaScript.
 
 ## Demos in a browser tab
@@ -38,11 +38,11 @@ the same pages from this clone: `python -m http.server 8799 -d web`, then open <
 # 1. the gates this repo runs on itself (doc freshness, artifact checks, lint, laws)
 python -m tools.check                  # ~10 s, prints "VERDICT PASS"
 
-# 2. the tests that touch the model, the optimizer and the laws (~30 s)
+# 2. the whole suite: 923 tests, ~6 min on this machine
 python -m pytest tests -q
 
 # 3. the laws, re-derived from the recorded curves (~1 s, CPU)
-python -m bench.law_check             # prints "VERDICT PASS: 23 identities"
+python -m bench.law_check             # prints "VERDICT PASS: 26 identities"
 ```
 
 The browser demo has its own section below, after the measurements: the model's prose is the weakest
@@ -83,7 +83,7 @@ python -m wasm.bundle_page             # builds web/halfstep.html (11.5 MiB, sel
 start web/halfstep.html                # or double-click it: it starts generating prose immediately
 ```
 
-`web/halfstep.html` embeds the 8.49 MiB model, the 31 KB kernel and the tokenizer table, so it runs from
+`web/halfstep.html` embeds the 8.49 MiB model, the 46 KB kernel and the tokenizer table, so it runs from
 `file://` with no server, one thread, no WebGPU: **75 tok/s, 4.5 G-MAC/s, ~32 MiB of memory**, and its
 logits match PyTorch to 6.7e-06. The split version (`web/index.html`) fetches `web/model.bin`,
 `web/hst.wasm` and `web/vocab.json` over HTTP and is the faster way to iterate. The BPE encoder is
@@ -144,11 +144,11 @@ Honest inventory, because a repo written by a machine must not overclaim:
 ```
 trainer/     model, QAT (ternary/int8), optimizers (AdamW, Muon + batched Newton–Schulz),
              controllers (mass, open-loop, step mask), export, eval, training loop
-bench/       ~70 measurement programs: laws, ladders, screens, artifact repair, tokenizer checks
+bench/       ~190 measurement programs: laws, ladders, screens, artifact repair, tokenizer checks
 tools/       scheduler with a GPU lock and a job queue, preflight gates, timers, memory guard
 wasm/        hst.c (freestanding WebAssembly kernel), JS harness, model/vocab exporters
 web/         the demo page, the exported model and vocabulary
-tests/       578 tests: laws, optimizers, export round trips, tokenizer parity, gates
+tests/       923 tests: laws, optimizers, export round trips, tokenizer parity, gates
 docs/        MATH.md (laws + falsifiers), MEASURED.md (runs and verdicts), PLAN.md, GRAVEYARD.md, ...
 ```
 

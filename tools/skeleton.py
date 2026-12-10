@@ -16,11 +16,12 @@ import argparse
 import ast
 import pathlib
 import re
+import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CODE_DIRS = ("trainer", "bench", "tests", "tools")
 DOC_FILES = ("README.md", "AGENTS.md")
-# everything in docs/ is published; INDEX.md and SKELETON.md are the generated pair, not inputs
+# only tracked docs are published; INDEX.md and SKELETON.md are the generated pair, not inputs
 DOC_DIRS = ("docs",)
 DOC_SKIP_NAMES = ("INDEX.md", "SKELETON.md")
 CU_RE = re.compile(r"^(__global__|__device__|extern \"C\"|int|void|static)\b.*\(")
@@ -111,6 +112,13 @@ def build_skeleton():
     return "\n".join(rows) + "\n"
 
 
+def _tracked_files() -> set[str] | None:
+    out = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False
+    )
+    return set(out.stdout.split()) if out.returncode == 0 else None
+
+
 def build_index():
     rows = [
         "# Doc index",
@@ -123,6 +131,9 @@ def build_index():
     files = [ROOT / f for f in DOC_FILES if (ROOT / f).exists()]
     for d in DOC_DIRS:
         files += sorted(p for p in (ROOT / d).glob("*.md") if p.name not in DOC_SKIP_NAMES)
+    tracked = _tracked_files()
+    if tracked is not None:  # a reader of the public repo cannot open a file that was never committed
+        files = [p for p in files if p.relative_to(ROOT).as_posix() in tracked]
     for path in files:
         rel = path.relative_to(ROOT).as_posix()
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
