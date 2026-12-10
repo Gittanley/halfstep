@@ -19,6 +19,19 @@ Two things live here:
 2. **A browser demo of the result.** `web/` — an 8.49 MiB ternary model, a 31 KB WebAssembly kernel with
    no libc, and a SentencePiece BPE encoder reimplemented in JavaScript.
 
+## Demos in a browser tab
+
+Three pages, no server logic, no installation. Each one downloads its own artifact and runs it locally.
+
+| demo | what it does | link |
+|---|---|---|
+| text model | the 29.6M ternary model writes TinyStories prose, ~100 tok/s on one thread | <https://gittanley.github.io/halfstep-demo/> |
+| MIDI generator | the same kernel at d256/layers4/vocab208 samples new piano pieces and plays them | <https://gittanley.github.io/halfstep-demo/midi.html> |
+| neural compressor | a 6.3M byte-level model codes text to 1.76 bits/byte and checks gzip on the same input | <https://gittanley.github.io/halfstep-demo/compress.html> |
+
+Every measurement behind those pages is on <https://gittanley.github.io/halfstep-demo/numbers.html>. To run
+the same pages from this clone: `python -m http.server 8799 -d web`, then open <http://localhost:8799/>.
+
 ## Try it in two minutes
 
 ```bash
